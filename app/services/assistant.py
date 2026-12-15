@@ -24,6 +24,9 @@ class DatabaseAssistant:
         metadata_answer = self._answer_metadata_count(question, schema_snapshot)
         if metadata_answer is not None:
             return metadata_answer
+        table_answer = self._answer_table_candidates(question, schema_snapshot)
+        if table_answer is not None:
+            return table_answer
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
         messages = [
@@ -74,6 +77,57 @@ class DatabaseAssistant:
                     "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
+
+    @staticmethod
+    def _answer_table_candidates(question, snapshot):
+        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
+        asks_table_name = (
+            any(term in normalized for term in ("اسم", "نام", "کدوم", "کدام", "چیست", "چیه"))
+            and any(term in normalized for term in ("جدول", "تیبل", "table"))
+        )
+        asks_sales = any(term in normalized for term in ("فروش", "sales", "sale"))
+        if not (asks_table_name and asks_sales):
+            return None
+
+        catalog = snapshot.get("catalog", {})
+        objects = catalog.get("objects", [])
+        candidates = []
+        seen = set()
+        for obj in objects:
+            if obj.get("type") != "U":
+                continue
+            schema = str(obj.get("schema_name") or "")
+            name = str(obj.get("name") or "")
+            if not (schema.casefold().startswith("sls") or
+                    any(term in name.casefold() for term in ("sales", "sale"))):
+                continue
+            full_name = f"{schema}.{name}" if schema else name
+            if full_name.casefold() not in seen:
+                seen.add(full_name.casefold())
+                candidates.append(full_name)
+
+        candidates.sort(key=str.casefold)
+        if not candidates:
+            return {
+                "answer": "در کاتالوگ اسکن‌شده، جدول کاربری منطبق با نام‌گذاری فروش پیدا نشد.",
+                "sql": None, "data": {"source": "saved_database_catalog", "candidates": []},
+                "chart": None,
+            }
+        shown = candidates[:40]
+        answer = (
+            "جدول‌های کاربری موجود در Schemaهای با پیشوند SLS یا دارای نام Sales/Sale "
+            "در کاتالوگ دیتابیس پیدا شدند. این‌ها نامزدهای مرتبط با فروش هستند؛ "
+            "از روی نام به‌تنهایی نمی‌توان یک جدول را به‌عنوان جدول اصلی فروش تأیید کرد:\\n"
+            + "\\n".join(f"- [{name}]" for name in shown)
+        )
+        if len(candidates) > len(shown):
+            answer += f"\\nو {len(candidates) - len(shown)} جدول دیگر."
+        return {
+            "answer": answer, "sql": None,
+            "data": {"source": "saved_database_catalog", "candidate_count": len(candidates),
+                     "candidates": shown},
+            "chart": None,
+        }
 
     @staticmethod
     def _answer_metadata_count(question, snapshot):
