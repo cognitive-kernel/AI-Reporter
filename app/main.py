@@ -196,7 +196,7 @@ def ask_database(request: AskRequest):
             knowledge_store=store, snapshot_id=snapshot_id)
         # A saved table profile is sufficient for semantic table discovery.
         # Avoid opening a SQL Server connection once that profile exists.
-        profile_cached = store.get_cached_analysis(snapshot_id, "table_profile", "all_tables_v2") is not None
+        profile_cached = store.get_cached_analysis(snapshot_id, "table_profile", "database_wide_profile_v3") is not None
         needs_live_connection = not (
             assistant._asks_table_discovery(request.question) and profile_cached
         )
