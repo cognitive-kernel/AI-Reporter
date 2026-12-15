@@ -7,7 +7,7 @@ class FakeOllama:
     def __init__(self, replies):
         self.replies = list(replies)
 
-    def chat(self, model, messages):
+    def chat(self, model, messages, response_format=None):
         return self.replies.pop(0)
 
 
