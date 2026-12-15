@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.analysis.data_profiler import DataProfiler
 from app.hardware import detect_hardware, recommend_model
 from app.knowledge import KnowledgeStore
 from app.ollama import OllamaClient
@@ -154,7 +155,20 @@ def scan_database(request: ConnectionRequest):
         snapshot = inspect_database(connection)
         snapshot["source"] = _database_identity(request)
         snapshot_id = store.save_snapshot(snapshot)
+        # Build the database-wide, value-shape knowledge index during scanning,
+        # not on the first user question. Only aggregate shape metadata is persisted.
+        profile = DataProfiler().profile(connection, snapshot)
+        store.save_cached_analysis(
+            snapshot_id, "table_profile", DataProfiler.VERSION, profile
+        )
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
+            "profile_summary": {
+                "indexed_table_count": profile["indexed_table_count"],
+                "profiled_table_count": profile["profiled_table_count"],
+                "failed_table_count": profile["failed_table_count"],
+                "truncated": profile["truncated"],
+                "raw_values_disclosed": profile["raw_values_disclosed"],
+            },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
             "catalog_counts": {key: len(value) for key, value in snapshot["catalog"].items()},
