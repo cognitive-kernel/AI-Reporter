@@ -132,12 +132,26 @@ class DatabaseAssistant:
     @staticmethod
     def _asks_table_discovery(question):
         normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        asks_table = any(term in normalized for term in ("جدول", "تیبل", "table", "مخزن", "محل نگهداری"))
-        asks_identity = any(term in normalized for term in ("اسم", "نام", "کدام", "کدوم", "چیست", "چیه", "پیدا", "تشخیص", "کجاست", "which", "identify", "find"))
-        return asks_table and asks_identity
+        asks_table = any(term in normalized for term in (
+            "جدول", "تیبل", "table", "مخزن", "محل نگهداری", "آبجکت", "object"
+        ))
+        discovery_intent = any(term in normalized for term in (
+            "اسم", "نام", "کدام", "کدوم", "چیست", "چیه", "پیدا", "تشخیص",
+            "شناسایی", "معرفی", "مشخص", "تعیین", "مرتبط", "وابسته",
+            "رابطه", "روابط", "ارتباط", "ساختار", "کجاست", "which",
+            "identify", "find", "related", "relationship", "structure",
+            "describe", "explain"
+        ))
+        # A domain-qualified table/column request is discovery even when the
+        # user phrases it as an imperative (for example: "tables related to sales").
+        domain_terms = (
+            "فروش", "فاکتور", "سفارش", "خرید", "انبار", "موجودی",
+            "sales", "invoice", "order", "purchase", "inventory", "stock"
+        )
+        return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
 
     def _discover_table_role(self, connection, question, snapshot):
-        cache_key = question.strip().casefold()
+        cache_key = "semantic_discovery_v2:" + question.strip().casefold()
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "database_wide_profile_v3")
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
@@ -198,7 +212,15 @@ class DatabaseAssistant:
             source_id, target_id = id_by_identity.get(source), id_by_identity.get(target)
             if source_id in candidate_ids or target_id in candidate_ids:
                 if source_id and target_id:
-                    relationship_graph.append({"from_table_id": source_id, "to_table_id": target_id})
+                    relationship_graph.append({
+                        "from_table_id": source_id,
+                        "to_table_id": target_id,
+                        "foreign_key": {
+                            key: value for key, value in fk.items()
+                            if key not in {"parent_schema", "parent_table",
+                                           "referenced_schema", "referenced_table"}
+                        },
+                    })
                 if len(relationship_graph) >= 120:
                     break
         compact_candidates = []
@@ -223,13 +245,7 @@ class DatabaseAssistant:
             ),
         }
         try:
-            prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)
-            if len(prompt_json) > 90000:
-                prompt["candidates"] = compact_candidates[:20]
-                prompt["relationship_graph"] = relationship_graph[:80]
-                for candidate in prompt["candidates"]:
-                    candidate["columns"] = candidate["columns"][:20]
-                prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)[:90000]
+            prompt_json = self._fit_discovery_prompt(prompt, max_chars=90000)
             raw = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "You are a database forensic analyst. Analyze semantic object names, "
@@ -245,6 +261,42 @@ class DatabaseAssistant:
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
         return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}}, "chart": None}
+
+    @staticmethod
+    def _fit_discovery_prompt(prompt, max_chars=90000):
+        # Reduce structured evidence before serialization. Never slice JSON text:
+        # doing so can silently corrupt the payload and discard its closing syntax.
+        compact = json.loads(json.dumps(prompt, ensure_ascii=False, default=str))
+        while len(json.dumps(compact, ensure_ascii=False, default=str)) > max_chars:
+            candidates = compact.get("candidates", [])
+            if candidates and any(item.get("columns") for item in candidates):
+                for item in candidates:
+                    columns = item.get("columns", [])
+                    if len(columns) > 8:
+                        item["columns"] = columns[:max(8, len(columns) // 2)]
+                continue
+            if len(candidates) > 8:
+                compact["candidates"] = candidates[:max(8, len(candidates) // 2)]
+                continue
+            graph = compact.get("relationship_graph", [])
+            if len(graph) > 20:
+                compact["relationship_graph"] = graph[:max(20, len(graph) // 2)]
+                continue
+            # Keep table identity and core evidence; discard bulky optional metadata.
+            for item in candidates:
+                item.pop("columns", None)
+                item.pop("sampled_rows", None)
+                item.pop("approximate_row_count", None)
+            compact["relationship_graph"] = [
+                {"from_table_id": edge.get("from_table_id"),
+                 "to_table_id": edge.get("to_table_id")}
+                for edge in compact.get("relationship_graph", [])
+            ]
+            break
+        serialized = json.dumps(compact, ensure_ascii=False, default=str)
+        if len(serialized) > max_chars:
+            raise AssistantError("Discovery evidence exceeds the configured prompt budget")
+        return serialized
 
     @staticmethod
     def _parse_discovery(raw):
