@@ -58,3 +58,49 @@ def test_schema_retriever_searches_all_objects_and_matches_persian_synonyms():
     assert any(item["column_name"] == "QuantityOnHand"
                for item in result["relevant_columns"])
     assert len(result["object_index"]) == 301
+
+
+
+def test_table_discovery_recognizes_persian_imperative_sales_request():
+    question = (
+        "جدول‌ها و ستون‌های مرتبط با فروش را در دیتابیس "
+        "شناسایی کن و روابط مستقیم و غیرمستقیم آن‌ها را توضیح بده."
+    )
+    assert DatabaseAssistant._asks_table_discovery(question) is True
+
+
+def test_table_discovery_recognizes_english_domain_requests():
+    assert DatabaseAssistant._asks_table_discovery(
+        "Find the tables related to sales and explain their relationships"
+    ) is True
+
+
+def test_discovery_prompt_budget_keeps_valid_json_and_table_identity():
+    import json
+
+    prompt = {
+        "question": "sales",
+        "candidates": [
+            {
+                "table_id": f"T{i:05d}",
+                "schema": "dbo",
+                "table": f"SalesTable{i}",
+                "columns": [
+                    {"column": f"Column{j}", "semantic_tokens": ["column"],
+                     "description": "x" * 100}
+                    for j in range(60)
+                ],
+            }
+            for i in range(50)
+        ],
+        "relationship_graph": [
+            {"from_table_id": f"T{i:05d}", "to_table_id": f"T{i+1:05d}",
+             "foreign_key": {"constraint_name": "FK_" + "x" * 100}}
+            for i in range(100)
+        ],
+    }
+    serialized = DatabaseAssistant._fit_discovery_prompt(prompt, max_chars=12000)
+    parsed = json.loads(serialized)
+    assert len(serialized) <= 12000
+    assert parsed["candidates"]
+    assert parsed["candidates"][0]["table_id"] == "T00000"
