@@ -47,26 +47,21 @@ def test_metadata_table_count_uses_table_details():
     assert "3" in result["answer"]
 
 
-def test_sales_table_name_question_uses_catalog_without_llm():
-    snapshot = {
-        "catalog": {
-            "objects": [
-                {"schema_name": "SLS3", "name": "PriceList", "type": "U"},
-                {"schema_name": "SLS3", "name": "Invoice", "type": "U"},
-                {"schema_name": "dbo", "name": "Customers", "type": "U"},
-                {"schema_name": "SLS3", "name": "SalesView", "type": "V"},
-            ]
-        }
-    }
-    result = DatabaseAssistant._answer_table_candidates(
-        "تیبل فروش اسمش چیه؟", snapshot
-    )
-    assert result is not None
-    assert result["data"]["candidates"] == ["SLS3.Invoice", "SLS3.PriceList"]
-    assert result["sql"] is None
+def test_sales_table_discovery_is_routed_to_data_analysis_not_name_matching():
+    assert DatabaseAssistant._asks_table_discovery("تیبل فروش اسمش چیه؟") is True
+    assert DatabaseAssistant._asks_table_discovery("تعداد جدول‌ها چقدر است؟") is False
 
 
-def test_table_name_handler_ignores_unrelated_questions():
-    assert DatabaseAssistant._answer_table_candidates(
-        "تعداد جدول‌ها چقدر است؟", {"catalog": {"objects": []}}
-    ) is None
+def test_discovery_parser_accepts_qwen_think_block_and_json():
+    raw = '<think>analysis</think>\\n{"role":"unknown","tables":[]}'
+    assert DatabaseAssistant._parse_discovery(raw)["role"] == "unknown"
+
+
+def test_discovery_parser_rejects_non_object_response():
+    with pytest.raises(AssistantError):
+        DatabaseAssistant._parse_discovery('["not", "an", "object"]')
+
+
+def test_discovery_parser_rejects_missing_json():
+    with pytest.raises(AssistantError):
+        DatabaseAssistant._parse_discovery("No structured answer")
