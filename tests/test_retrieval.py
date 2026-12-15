@@ -1,3 +1,5 @@
+import json
+
 from app.knowledge.retrieval import SchemaRetriever
 
 
@@ -38,3 +40,9 @@ def test_empty_catalog_returns_empty_context():
     assert SchemaRetriever().retrieve({"catalog": {}}, "any question") == {
         "object_index": [], "relevant_objects": [], "relevant_columns": []
     }
+
+
+def test_prompt_context_is_valid_json_and_respects_limit():
+    result = SchemaRetriever.to_prompt_json({"object_index": [{"name": "A"}] * 100}, max_chars=50)
+    assert len(result) <= 50
+    assert isinstance(json.loads(result), dict)

@@ -1,0 +1,38 @@
+from app.sqlserver.introspection import CATALOG_QUERIES, inspect_database
+
+
+class FakeCursor:
+    description = [("value",)]
+
+    def __init__(self):
+        self.current_query = ""
+        self.closed = False
+
+    def execute(self, query):
+        self.current_query = query
+        assert query.lstrip().upper().startswith("SELECT")
+        if "sys.sequences" in query:
+            raise RuntimeError("catalog not available")
+
+    def fetchall(self):
+        return [("visible",)]
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self):
+        self.fake_cursor = FakeCursor()
+
+    def cursor(self):
+        return self.fake_cursor
+
+
+def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
+    connection = FakeConnection()
+    result = inspect_database(connection)
+    assert "sequences" not in result["catalog"]
+    assert result["unavailable"] == [{"area": "sequences", "error": "RuntimeError"}]
+    assert len(result["catalog"]) == len(CATALOG_QUERIES) - 1
+    assert connection.fake_cursor.closed is True
