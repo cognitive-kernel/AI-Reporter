@@ -85,8 +85,8 @@ class DataProfiler:
         ranked = []
         profiled = 0
         failures = []
+        connection.timeout = 5
         cursor = connection.cursor()
-        cursor.timeout = 5
         try:
             for table_index, table in enumerate(tables[:self.max_tables], start=1):
                 schema = str(table.get("schema_name") or "")
