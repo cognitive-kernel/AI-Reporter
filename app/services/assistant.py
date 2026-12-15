@@ -107,16 +107,55 @@ class DatabaseAssistant:
         if not profile["candidates"]:
             return {"answer": "برای تشخیص نقش جدول‌ها داده قابل‌تحلیلی به دست نیامد.", "sql": None, "data": {"profile": profile}, "chart": None}
         id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key for key, value in profile["table_identity_map"].items()}
+        candidate_ids = {item["table_id"] for item in profile["candidates"][:20]}
         relationship_graph = []
         for fk in snapshot.get("catalog", {}).get("foreign_keys", []):
             source = (str(fk.get("parent_schema") or "").casefold(), str(fk.get("parent_table") or "").casefold())
             target = (str(fk.get("referenced_schema") or "").casefold(), str(fk.get("referenced_table") or "").casefold())
-            if source in id_by_identity and target in id_by_identity:
-                relationship_graph.append({"from_table_id": id_by_identity[source], "to_table_id": id_by_identity[target]})
-        prompt = {"question": question, "analysis_method": profile["method"], "profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "candidates": profile["candidates"], "relationship_graph": relationship_graph[:5000],
-            "instructions": "Identify the requested business-data table(s). Treat names and schemas as opaque identifiers, never semantic evidence. Use sampled value kinds, SQL data types, row counts, cardinality and FK graph. Do not call a table sales without evidence of commercial transaction semantics. Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. Confidence low/medium/high. If unsupported return role unknown. Do not infer from names."}
+            source_id, target_id = id_by_identity.get(source), id_by_identity.get(target)
+            if source_id in candidate_ids or target_id in candidate_ids:
+                if source_id and target_id:
+                    relationship_graph.append({"from_table_id": source_id, "to_table_id": target_id})
+                if len(relationship_graph) >= 120:
+                    break
+        compact_candidates = []
+        for candidate in profile["candidates"][:20]:
+            compact_candidates.append({
+                **candidate,
+                "column_profiles": candidate.get("column_profiles", [])[:16],
+            })
+        prompt = {
+            "question": question,
+            "analysis_method": profile["method"],
+            "profiled_table_count": profile["profiled_table_count"],
+            "total_table_count": profile["total_table_count"],
+            "candidates": compact_candidates,
+            "relationship_graph": relationship_graph,
+            "instructions": (
+                "Identify the requested business-data table(s). Table, schema and column "
+                "names are meaningful semantic evidence and must be considered together "
+                "with data types, sampled value kinds, row counts, cardinality and FK links. "
+                "Do not rely on names alone: confirm with structural and data-shape evidence. "
+                "Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. "
+                "Confidence low/medium/high. If evidence is insufficient return role unknown."
+            ),
+        }
         try:
-            raw = self.ollama.chat(self.model, [{"role": "system", "content": "You are a database forensic analyst. Use only supplied structural and value-shape evidence. Never infer semantics from object names. Return JSON only."}, {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, default=str)[:80000]}], response_format="json")
+            prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)
+            if len(prompt_json) > 12000:
+                prompt["candidates"] = compact_candidates[:10]
+                prompt["relationship_graph"] = relationship_graph[:40]
+                for candidate in prompt["candidates"]:
+                    candidate["column_profiles"] = candidate["column_profiles"][:8]
+                prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)[:12000]
+            raw = self.ollama.chat(self.model, [
+                {"role": "system", "content": (
+                    "You are a database forensic analyst. Analyze semantic object names, "
+                    "column names, SQL types, value-shape evidence and relationships. "
+                    "Names are evidence, not proof. Return JSON only."
+                )},
+                {"role": "user", "content": prompt_json},
+            ], response_format="json")
             analysis = self._parse_discovery(raw)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
