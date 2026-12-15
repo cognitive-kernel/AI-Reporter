@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import keyring
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -9,13 +10,16 @@ from app.hardware import detect_hardware, recommend_model
 from app.knowledge import KnowledgeStore
 from app.ollama import OllamaClient
 from app.services.assistant import AssistantError, DatabaseAssistant
+from app.settings_store import SettingsStore
 from app.sqlserver import SqlServerCredentials, SqlServerError, connect, inspect_database
 
 settings = get_settings()
-app = FastAPI(title="AI-Reporter", version="0.2.1")
+app = FastAPI(title="AI-Reporter", version="0.3.0")
 ollama = OllamaClient(settings.ollama_base_url, settings.ollama_timeout_seconds)
 store = KnowledgeStore(settings.knowledge_db_path)
+preferences = SettingsStore(settings.knowledge_db_path)
 STATIC_DIR = Path(__file__).parent / "static"
+CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
 
 
 class ConnectionRequest(BaseModel):
@@ -23,7 +27,7 @@ class ConnectionRequest(BaseModel):
     port: int = Field(default=1433, ge=1, le=65535)
     database: str = Field(min_length=1, max_length=128)
     username: str = Field(min_length=1, max_length=128)
-    password: str = Field(min_length=1, max_length=1024)
+    password: str | None = Field(default=None, max_length=1024)
     driver: str = Field(default="ODBC Driver 18 for SQL Server", max_length=128)
 
 
@@ -32,11 +36,53 @@ class AskRequest(ConnectionRequest):
     question: str = Field(min_length=1, max_length=4000)
 
 
+class PreferencesRequest(BaseModel):
+    host: str = Field(default="", max_length=255)
+    port: int = Field(default=1433, ge=1, le=65535)
+    database: str = Field(default="", max_length=128)
+    username: str = Field(default="", max_length=128)
+    password: str | None = Field(default=None, max_length=1024)
+    driver: str = Field(default="ODBC Driver 18 for SQL Server", max_length=128)
+    encrypt: bool = True
+    trust_server_certificate: bool = False
+    model: str = Field(default="", max_length=200)
+    ollama_base_url: str = Field(default="http://127.0.0.1:11434", max_length=500)
+    ollama_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    sql_query_timeout_seconds: int = Field(default=30, ge=1, le=300)
+    sql_max_rows: int = Field(default=500, ge=1, le=10000)
+
+
+def _vault():
+    backend = keyring.get_keyring()
+    if getattr(backend, "priority", 0) <= 0:
+        raise HTTPException(status_code=503,
+            detail="ذخیره امن رمز عبور در سیستم‌عامل در دسترس نیست؛ رمز عبور ذخیره نشد.")
+    return keyring
+
+
+def _saved():
+    return preferences.load()
+
+
+def _password(explicit=None):
+    if explicit:
+        return explicit
+    try:
+        return _vault().get_password(CREDENTIAL_SERVICE, "sqlserver-password")
+    except HTTPException:
+        return None
+
+
 def _credentials(request):
+    saved = _saved()
+    password = _password(request.password)
+    if not password:
+        raise HTTPException(status_code=400, detail="رمز عبور وارد یا در تنظیمات ذخیره نشده است.")
     return SqlServerCredentials(host=request.host, port=request.port,
-        database=request.database, username=request.username, password=request.password,
-        driver=request.driver, encrypt=settings.sql_encrypt,
-        trust_server_certificate=settings.sql_trust_server_certificate)
+        database=request.database, username=request.username, password=password,
+        driver=request.driver, encrypt=saved.get("encrypt", settings.sql_encrypt),
+        trust_server_certificate=saved.get("trust_server_certificate",
+            settings.sql_trust_server_certificate))
 
 
 def _database_identity(request):
@@ -48,13 +94,54 @@ def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/api/settings")
+def get_preferences():
+    saved = _saved()
+    return {**saved, "password": "", "has_password": bool(_password())}
+
+
+@app.put("/api/settings")
+def save_preferences(request: PreferencesRequest):
+    global ollama
+    values = request.model_dump(exclude={"password"})
+    if request.password:
+        vault = _vault()
+        try:
+            vault.set_password(CREDENTIAL_SERVICE, "sqlserver-password", request.password)
+        except Exception as exc:
+            raise HTTPException(status_code=503,
+                detail=f"ذخیره رمز عبور در مخزن امن سیستم‌عامل ناموفق بود: {type(exc).__name__}") from exc
+    preferences.save(values)
+    ollama = OllamaClient(values["ollama_base_url"], values["ollama_timeout_seconds"])
+    return {"saved": True, "has_password": bool(_password())}
+
+
+@app.delete("/api/settings")
+def delete_preferences():
+    preferences.clear()
+    try:
+        _vault().delete_password(CREDENTIAL_SERVICE, "sqlserver-password")
+    except keyring.errors.PasswordDeleteError:
+        pass
+    return {"deleted": True}
+
+
 @app.get("/api/health")
 def health():
+    global ollama
+    saved = _saved()
+    if saved.get("ollama_base_url"):
+        ollama = OllamaClient(saved["ollama_base_url"],
+            saved.get("ollama_timeout_seconds", settings.ollama_timeout_seconds))
     status = ollama.health()
     hardware = detect_hardware()
-    return {"ollama": status, "hardware": hardware,
-            "recommended_model": recommend_model(status.get("models", []),
-                hardware.get("ram_available_gb"), hardware.get("gpu"))}
+    recommended = recommend_model(status.get("models", []),
+        hardware.get("ram_available_gb"), hardware.get("gpu"))
+    selected = saved.get("model")
+    installed = {item.get("name") for item in status.get("models", [])
+        if isinstance(item, dict)}
+    return {"ollama": status, "hardware": hardware, "recommended_model": recommended,
+        "selected_model": selected if selected in installed else recommended}
 
 
 @app.post("/api/database/scan")
@@ -99,7 +186,8 @@ def ask_database(request: AskRequest):
     try:
         connection = connect(_credentials(request))
         assistant = DatabaseAssistant(ollama, request.model,
-            max_rows=settings.sql_max_rows, timeout=settings.sql_query_timeout_seconds)
+            max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
+            timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds))
         return assistant.answer(connection, request.question, snapshot)
     except (SqlServerError, AssistantError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
