@@ -88,12 +88,12 @@ class DatabaseAssistant:
 
     def _discover_table_role(self, connection, question, snapshot):
         cache_key = question.strip().casefold()
-        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "all_tables")
+        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "all_tables_v2")
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
             profile = DataProfiler().profile(connection, snapshot)
             if self.knowledge_store and self.snapshot_id is not None:
-                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", "all_tables", profile)
+                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", "all_tables_v2", profile)
         cached_analysis = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "semantic_discovery", cache_key)
                            if self.knowledge_store and self.snapshot_id is not None else None)
         if cached_analysis is not None:
