@@ -120,13 +120,10 @@ class SchemaRetriever:
             serialized = json.dumps(compact, ensure_ascii=False, default=str)
             if len(serialized) <= max_chars:
                 return serialized
-            if compact.get("relevant_columns"):
-                compact["relevant_columns"] = compact["relevant_columns"][:max(1, len(compact["relevant_columns"]) // 2)]
-            elif compact.get("modules"):
-                compact["modules"] = compact["modules"][:-1]
-            elif compact.get("relevant_objects"):
-                compact["relevant_objects"] = compact["relevant_objects"][:-1]
-            elif compact.get("object_index"):
-                compact["object_index"] = compact["object_index"][:max(1, len(compact["object_index"]) // 2)]
+            for key in ("relevant_columns", "modules", "relevant_objects", "object_index"):
+                values = compact.get(key, [])
+                if values:
+                    compact[key] = values[:len(values) // 2] if len(values) > 1 else []
+                    break
             else:
                 return json.dumps({"context_truncated": True}, ensure_ascii=False)
