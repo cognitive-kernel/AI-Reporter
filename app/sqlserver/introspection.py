@@ -55,10 +55,13 @@ def inspect_database(connection):
         "object_count": len(objects),
         "object_type_counts": type_counts,
         "user_table_count": len(result["catalog"].get("table_details", [])),
-        "view_count": sum(1 for obj in objects if obj.get("type") == "V"),
-        "procedure_count": sum(1 for obj in objects if obj.get("type") in {"P", "PC", "X"}),
-        "function_count": sum(1 for obj in objects if obj.get("type") in {"FN", "IF", "TF", "FS", "FT"}),
-        "trigger_count": sum(1 for obj in objects if obj.get("type") in {"TR", "TA"})
+        "view_count": type_counts.get("V", {}).get("count", 0),
+        "procedure_count": sum(type_counts.get(code, {}).get("count", 0)
+                               for code in ("P", "PC", "X")),
+        "function_count": sum(type_counts.get(code, {}).get("count", 0)
+                              for code in ("FN", "IF", "TF", "FS", "FT")),
+        "trigger_count": sum(type_counts.get(code, {}).get("count", 0)
+                             for code in ("TR", "TA"))
     }
     result["coverage"] = {"queried_areas": list(CATALOG_QUERIES),
         "unavailable_count": len(result["unavailable"]),
