@@ -84,11 +84,7 @@ class DatabaseAssistant:
             return None
 
         catalog = snapshot.get("catalog", {})
-        objects = catalog.get("objects", [])
-        table_count = sum(
-            1 for obj in objects
-            if obj.get("type") == "U" and not obj.get("is_ms_shipped", False)
-        )
+        table_count = len(catalog.get("table_details", []))
         return {
             "answer": f"تعداد جدول‌های کاربری دیتابیس برابر با {table_count:,} عدد است.",
             "sql": None,
