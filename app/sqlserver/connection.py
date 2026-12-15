@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 
 class SqlServerError(RuntimeError):
     pass
@@ -15,9 +16,11 @@ class SqlServerCredentials:
     trust_server_certificate: bool = False
 
     def validate(self):
-        for value in (self.host, self.database, self.username, self.password, self.driver):
+        for value in (self.database, self.username, self.password, self.driver):
             if not value or any(char in value for char in "\x00\r\n"):
                 raise ValueError("Connection fields must be non-empty and contain no control lines")
+        if not self.host or not re.fullmatch(r"[A-Za-z0-9_.:\\-]+", self.host):
+            raise ValueError("SQL Server host contains unsupported characters")
         if not 1 <= self.port <= 65535:
             raise ValueError("SQL Server port is out of range")
 
@@ -30,8 +33,8 @@ def connect(credentials, timeout=10):
         import pyodbc
     except ImportError as exc:
         raise SqlServerError("pyodbc is not installed") from exc
-    server = credentials.host if "," in credentials.host else f"{credentials.host},{credentials.port}"
-    parts = [f"DRIVER={{{credentials.driver}}}", f"SERVER={server}",
+    server = f"{credentials.host},{credentials.port}"
+    parts = [f"DRIVER={_odbc_value(credentials.driver)}", f"SERVER={server}",
         f"DATABASE={_odbc_value(credentials.database)}", f"UID={_odbc_value(credentials.username)}",
         f"PWD={_odbc_value(credentials.password)}",
         f"Encrypt={'yes' if credentials.encrypt else 'no'}",

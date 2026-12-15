@@ -43,7 +43,8 @@ def health():
     status = ollama.health()
     hardware = detect_hardware()
     return {"ollama": status, "hardware": hardware,
-            "recommended_model": recommend_model(status.get("models", []), hardware.get("ram_available_gb"))}
+            "recommended_model": recommend_model(status.get("models", []),
+                hardware.get("ram_available_gb"), hardware.get("gpu"))}
 
 @app.post("/api/database/scan")
 def scan_database(request: ConnectionRequest):

@@ -1,3 +1,4 @@
+import re
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
@@ -5,11 +6,30 @@ from sqlglot.errors import ParseError
 class ReadOnlySqlError(ValueError):
     pass
 
-FORBIDDEN = {"OPENROWSET", "OPENDATASOURCE", "OPENQUERY", "XP_CMDSHELL", "SP_EXECUTESQL", "EXEC", "EXECUTE"}
+FORBIDDEN_TOKENS = re.compile(
+    r"\b(OPENROWSET|OPENDATASOURCE|OPENQUERY|XP_CMDSHELL|SP_EXECUTESQL|"
+    r"WAITFOR|DBCC|BACKUP|RESTORE|RECONFIGURE|SHUTDOWN|KILL|BULK\s+INSERT|"
+    r"NEXT\s+VALUE\s+FOR|FN_XE_FILE_TARGET_READ_FILE|FN_GET_AUDIT_FILE)\b",
+    re.IGNORECASE
+)
+FORBIDDEN_FUNCTIONS = {
+    "OPENROWSET", "OPENDATASOURCE", "OPENQUERY", "XP_CMDSHELL",
+    "SP_EXECUTESQL", "FN_XE_FILE_TARGET_READ_FILE", "FN_GET_AUDIT_FILE"
+}
+FORBIDDEN_NODES = tuple(getattr(exp, name) for name in
+    ("Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter",
+     "Command", "Transaction", "Commit", "Rollback", "Grant", "Revoke", "Deny")
+    if hasattr(exp, name))
+
+def _without_literals_and_comments(sql):
+    sql = re.sub(r"/\*.*?\*/|--[^\r\n]*", " ", sql, flags=re.DOTALL)
+    return re.sub(r"N?'(?:''|[^'])*'", "''", sql, flags=re.IGNORECASE)
 
 def validate_read_only_query(sql):
     if not isinstance(sql, str) or not sql.strip() or len(sql) > 20000:
         raise ReadOnlySqlError("Query must contain 1 to 20000 characters")
+    if FORBIDDEN_TOKENS.search(_without_literals_and_comments(sql)):
+        raise ReadOnlySqlError("Query contains a prohibited SQL operation or function")
     try:
         statements = [item for item in sqlglot.parse(sql, read="tsql") if item is not None]
     except ParseError as exc:
@@ -19,18 +39,13 @@ def validate_read_only_query(sql):
     tree = statements[0]
     if not isinstance(tree, exp.Query):
         raise ReadOnlySqlError("Only SELECT queries are allowed")
-    denied = tuple(getattr(exp, name) for name in
-        ("Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter", "Command", "Transaction", "Commit", "Rollback")
-        if hasattr(exp, name))
-    if any(isinstance(node, denied) for node in tree.walk()):
-        raise ReadOnlySqlError("Prohibited SQL operation")
-    if any(node.__class__.__name__.casefold() == "into" for node in tree.walk()):
+    if tree.args.get("into") is not None:
         raise ReadOnlySqlError("SELECT INTO is prohibited")
+    if FORBIDDEN_NODES and any(isinstance(node, FORBIDDEN_NODES) for node in tree.walk()):
+        raise ReadOnlySqlError("Prohibited SQL operation")
     for node in tree.walk():
         if isinstance(node, exp.Func):
             names = {str(node.sql_name()).upper(), str(getattr(node, "name", "")).upper()}
-            if names & FORBIDDEN:
+            if names & FORBIDDEN_FUNCTIONS:
                 raise ReadOnlySqlError("Prohibited SQL function")
-        if node.__class__.__name__.casefold() == "nextvaluefor":
-            raise ReadOnlySqlError("Sequence advancement is prohibited")
     return tree.sql(dialect="tsql")
