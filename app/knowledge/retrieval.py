@@ -15,7 +15,10 @@ TABLE_CATEGORIES = (
 
 
 def _tokens(value):
-    normalized = str(value).replace("ي", "ی").replace("ك", "ک").casefold()
+    text = str(value).replace("ي", "ی").replace("ك", "ک")
+    text = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", text)
+    text = text.replace("_", " ").replace("-", " ")
+    normalized = text.casefold()
     return {token for token in re.findall(r"[\w]+", normalized) if len(token) > 1}
 
 
