@@ -149,7 +149,7 @@ class DataProfiler:
                         signals.append("identifier_field")
                     score += col_score
                     value_profiles.append({
-                        "column": f"column_{index + 1}",
+                        "column": col_name,
                         "data_type": data_type,
                         "null_count": row_count - len(non_null),
                         "distinct_sample_count": distinct,
