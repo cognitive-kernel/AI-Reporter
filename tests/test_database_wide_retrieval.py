@@ -202,3 +202,32 @@ def test_relationship_evidence_respects_hop_limit_and_path_limit():
         {"T00001", "T00004"}, max_hops=2,
     )
     assert limited["indirect_paths"] == []
+
+
+def test_discovery_answer_displays_only_catalog_proven_indirect_paths():
+    profile = {
+        "table_identity_map": {
+            "T00001": {"schema": "dbo", "table": "InvoiceLine"},
+            "T00002": {"schema": "dbo", "table": "Invoice"},
+            "T00003": {"schema": "dbo", "table": "Customer"},
+        }
+    }
+    analysis = {
+        "role": "sales",
+        "tables": [
+            {"table_id": "T00001", "reason": "invoice detail",
+             "confidence": "medium", "validation": "live_sql_verified",
+             "evidence": {"row_count": 12}},
+        ],
+        "relationship_evidence": {
+            "indirect_paths": [{
+                "table_ids": ["T00001", "T00002", "T00003"],
+                "hop_count": 2, "evidence_type": "foreign_key_path",
+            }],
+            "truncated": False,
+        },
+    }
+    answer = DatabaseAssistant._format_discovery_answer(analysis, profile)
+    assert "[dbo].[InvoiceLine]" in answer
+    assert "[dbo].[Invoice] ← [dbo].[Customer]" in answer
+    assert "مدرک: FK" in answer
