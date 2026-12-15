@@ -161,13 +161,17 @@ class DatabaseAssistant:
         cached_analysis = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "semantic_discovery", cache_key)
                            if self.knowledge_store and self.snapshot_id is not None else None)
         if cached_analysis is not None:
+            from app.analysis.table_validator import validate_discovery_candidates
+            cached_analysis = validate_discovery_candidates(
+                connection, cached_analysis, profile, snapshot, self.timeout
+            )
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
                     "data": {"analysis": cached_analysis, "profile_summary": {
                         "profiled_table_count": profile["profiled_table_count"],
                         "total_table_count": profile["total_table_count"],
                         "failed_table_count": profile["failed_table_count"],
                         "truncated": profile["truncated"], "raw_values_disclosed": False},
-                        "cache": "hit"}, "chart": None}
+                        "cache": "hit", "live_validation": True}, "chart": None}
         all_tables = profile.get("tables", [])
         if not all_tables:
             return {"answer": "هیچ جدولی در نمایه دانش ثبت نشده است.", "sql": None, "data": {"profile": profile}, "chart": None}
@@ -255,12 +259,16 @@ class DatabaseAssistant:
                 {"role": "user", "content": prompt_json},
             ], response_format="json")
             analysis = self._parse_discovery(raw)
+            from app.analysis.table_validator import validate_discovery_candidates
+            analysis = validate_discovery_candidates(
+                connection, analysis, profile, snapshot, self.timeout
+            )
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
                     self.snapshot_id, "semantic_discovery", cache_key, analysis)
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
-        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}}, "chart": None}
+        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
 
     @staticmethod
     def _fit_discovery_prompt(prompt, max_chars=90000):
