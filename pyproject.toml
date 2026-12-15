@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ai-reporter"
-version = "0.2.1"
-description = "Independent local SQL Server assistant"
+version = "0.3.0"
+description = "Independent local SQL Server assistant and reporting tool"
 requires-python = ">=3.11"
-dependencies = ["fastapi>=0.115,<1", "uvicorn[standard]>=0.30,<1", "httpx>=0.27,<1", "pydantic>=2.8,<3", "pydantic-settings>=2.4,<3", "pyodbc>=5.1,<6", "sqlglot>=25,<30", "psutil>=6,<8"]
+dependencies = ["fastapi>=0.115,<1", "uvicorn[standard]>=0.30,<1", "httpx>=0.27,<1", "pydantic>=2.8,<3", "pydantic-settings>=2.4,<3", "pyodbc>=5.1,<6", "sqlglot>=25,<30", "psutil>=6,<8", "keyring>=25,<27"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.3,<9", "pytest-cov>=5,<7", "ruff>=0.6,<1", "httpx>=0.27,<1"]
