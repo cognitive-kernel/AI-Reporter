@@ -165,6 +165,7 @@ class DatabaseAssistant:
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
+            cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot)
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
                     "data": {"analysis": cached_analysis, "profile_summary": {
                         "profiled_table_count": profile["profiled_table_count"],
@@ -255,12 +256,32 @@ class DatabaseAssistant:
             analysis = validate_discovery_candidates(
                 connection, analysis, profile, snapshot, self.timeout
             )
+            analysis = self._attach_relationship_evidence(analysis, profile, snapshot)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
                     self.snapshot_id, "semantic_discovery", cache_key, analysis)
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
         return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
+
+    @staticmethod
+    def _attach_relationship_evidence(analysis, profile, snapshot):
+        from app.analysis.relationship_graph import build_relationship_evidence
+
+        identity_map = {
+            (str(value.get("schema") or "").casefold(),
+             str(value.get("table") or "").casefold()): table_id
+            for table_id, value in profile.get("table_identity_map", {}).items()
+        }
+        candidate_ids = {
+            str(item.get("table_id"))
+            for item in analysis.get("tables", [])
+            if isinstance(item, dict) and item.get("table_id")
+        }
+        analysis["relationship_evidence"] = build_relationship_evidence(
+            snapshot, identity_map, candidate_ids, max_hops=4, max_paths=200
+        )
+        return analysis
 
     @staticmethod
     def _fit_discovery_prompt(prompt, max_chars=90000):
@@ -282,6 +303,10 @@ class DatabaseAssistant:
             if len(graph) > 20:
                 compact["relationship_graph"] = graph[:max(20, len(graph) // 2)]
                 continue
+            paths = compact.get("indirect_relationship_paths", [])
+            if len(paths) > 10:
+                compact["indirect_relationship_paths"] = paths[:max(10, len(paths) // 2)]
+                continue
             # Keep table identity and core evidence; discard bulky optional metadata.
             for item in candidates:
                 item.pop("columns", None)
@@ -291,6 +316,12 @@ class DatabaseAssistant:
                 {"from_table_id": edge.get("from_table_id"),
                  "to_table_id": edge.get("to_table_id")}
                 for edge in compact.get("relationship_graph", [])
+            ]
+            compact["indirect_relationship_paths"] = [
+                {"table_ids": path.get("table_ids"),
+                 "hop_count": path.get("hop_count"),
+                 "evidence_type": path.get("evidence_type")}
+                for path in compact.get("indirect_relationship_paths", [])
             ]
             break
         serialized = json.dumps(compact, ensure_ascii=False, default=str)
@@ -342,6 +373,21 @@ class DatabaseAssistant:
                 )
         if len(lines) == 1:
             return "مدل شناسه جدول معتبر و مستندی در پاسخ ارائه نکرد."
+        relationship_evidence = analysis.get("relationship_evidence") or {}
+        for path in relationship_evidence.get("indirect_paths", [])[:20]:
+            names = []
+            for table_id in path.get("table_ids", []):
+                identity = identity_map.get(str(table_id))
+                if identity:
+                    names.append(f"[{identity['schema']}].[{identity['table']}]")
+            if len(names) >= 3:
+                lines.append(
+                    "- مسیر غیرمستقیم مبتنی بر Foreign Key: "
+                    + " ← ".join(names)
+                    + f" ({path.get('hop_count')} مرحله؛ مدرک: FK)"
+                )
+        if relationship_evidence.get("truncated"):
+            lines.append("محدودیت: تعداد مسیرهای رابطه به سقف نمایش/تحلیل رسیده است.")
         if analysis.get("uncertainty"):
             lines.append("محدودیت: " + str(analysis["uncertainty"]))
         if profile["truncated"] or profile["failed_table_count"]:
