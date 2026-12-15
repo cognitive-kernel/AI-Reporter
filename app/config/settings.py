@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     sql_max_rows: int = Field(default=500, ge=1, le=10000)
     sql_encrypt: bool = True
     sql_trust_server_certificate: bool = False
-    knowledge_db_path: Path = Path("./data/knowledge.sqlite3")
+    knowledge_db_path: Path = Path(__file__).resolve().parents[2] / "data" / "knowledge.sqlite3"
 
 
 @lru_cache(maxsize=1)
