@@ -173,9 +173,11 @@ def database_knowledge():
 
 @app.post("/api/assistant/ask")
 def ask_database(request: AskRequest):
-    snapshot = store.latest_snapshot()
-    if snapshot is None:
+    snapshot_record = store.latest_snapshot_record()
+    if snapshot_record is None:
         raise HTTPException(status_code=409, detail="ابتدا ساختار دیتابیس را اسکن کنید.")
+    snapshot_id = snapshot_record["id"]
+    snapshot = snapshot_record["snapshot"]
     if snapshot.get("source") != _database_identity(request):
         raise HTTPException(status_code=409,
             detail="ساختار ذخیره‌شده متعلق به این دیتابیس نیست؛ ابتدا همین دیتابیس را اسکن کنید.")
@@ -185,10 +187,18 @@ def ask_database(request: AskRequest):
         raise HTTPException(status_code=400, detail="مدل انتخاب‌شده در Ollama نصب یا در دسترس نیست.")
     connection = None
     try:
-        connection = connect(_credentials(request))
         assistant = DatabaseAssistant(ollama, request.model,
             max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
-            timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds))
+            timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
+            knowledge_store=store, snapshot_id=snapshot_id)
+        # A saved table profile is sufficient for semantic table discovery.
+        # Avoid opening a SQL Server connection once that profile exists.
+        profile_cached = store.get_cached_analysis(snapshot_id, "table_profile", "all_tables") is not None
+        needs_live_connection = not (
+            assistant._asks_table_discovery(request.question) and profile_cached
+        )
+        if needs_live_connection:
+            connection = connect(_credentials(request))
         return assistant.answer(connection, request.question, snapshot)
     except (SqlServerError, AssistantError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
