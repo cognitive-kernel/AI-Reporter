@@ -2,6 +2,8 @@
 
 A standalone, local-first SQL Server discovery and reporting assistant powered by Ollama. It has no runtime, import, package, process, or network dependency on Personal-AI-assistant.
 
+**Project progress and validation tracker:** [docs/PROJECT-STATUS.fa.md](docs/PROJECT-STATUS.fa.md) — implemented work, current validation, remaining tasks, known limitations, and continuation rules.
+
 ## Requirements
 - Python 3.11+
 - Microsoft SQL Server ODBC driver
