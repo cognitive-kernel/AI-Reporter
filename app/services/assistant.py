@@ -116,10 +116,15 @@ class DatabaseAssistant:
     @staticmethod
     def _parse(raw):
         text = raw.strip()
+        import re
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
         if text.startswith("```"):
             text = text.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
+        start = text.find("{")
+        if start < 0:
+            raise AssistantError("Model did not return a JSON object")
         try:
-            value = json.loads(text)
+            value, _ = json.JSONDecoder().raw_decode(text[start:])
         except json.JSONDecodeError as exc:
             raise AssistantError("Model did not return valid JSON") from exc
         if not isinstance(value, dict) or set(value) - {"sql", "explanation", "chart"}:
