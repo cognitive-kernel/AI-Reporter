@@ -3,6 +3,7 @@ import platform
 import shutil
 import subprocess
 
+
 def _gpu_info():
     executable = shutil.which("nvidia-smi")
     if not executable:
@@ -23,12 +24,14 @@ def _gpu_info():
     except (OSError, subprocess.SubprocessError):
         return None
 
+
 def _odbc_drivers():
     try:
         import pyodbc
         return pyodbc.drivers()
     except ImportError:
         return []
+
 
 def detect_hardware():
     try:
@@ -44,6 +47,7 @@ def detect_hardware():
             "python": platform.python_version(), "cpu_count": cpu_count,
             "ram_total_gb": total, "ram_available_gb": available,
             "gpu": gpu, "odbc_drivers": _odbc_drivers()}
+
 
 def recommend_model(models, ram_available_gb, gpu=None):
     if not isinstance(ram_available_gb, (int, float)) or ram_available_gb <= 0:

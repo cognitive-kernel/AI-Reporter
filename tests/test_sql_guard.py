@@ -1,11 +1,14 @@
 import pytest
+
 from app.security import ReadOnlySqlError, validate_read_only_query
+
 
 @pytest.mark.parametrize("sql", ["SELECT name FROM sys.tables",
     "WITH cte AS (SELECT 1 AS n) SELECT n FROM cte", "SELECT TOP (5) * FROM dbo.items",
     "SELECT 'use exec openrowset' AS harmless_text"])
 def test_accepts_select(sql):
     assert validate_read_only_query(sql)
+
 
 @pytest.mark.parametrize("sql", ["DELETE FROM dbo.items", "UPDATE dbo.items SET x=1",
     "INSERT INTO dbo.items(x) VALUES(1)", "DROP TABLE dbo.items",
@@ -15,6 +18,7 @@ def test_accepts_select(sql):
 def test_rejects_non_select(sql):
     with pytest.raises(ReadOnlySqlError):
         validate_read_only_query(sql)
+
 
 def test_rejects_empty():
     with pytest.raises(ReadOnlySqlError):

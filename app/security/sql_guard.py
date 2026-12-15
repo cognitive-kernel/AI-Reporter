@@ -1,10 +1,13 @@
 import re
+
 import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 
+
 class ReadOnlySqlError(ValueError):
     pass
+
 
 FORBIDDEN_TOKENS = re.compile(
     r"\b(OPENROWSET|OPENDATASOURCE|OPENQUERY|XP_CMDSHELL|SP_EXECUTESQL|"
@@ -21,9 +24,11 @@ FORBIDDEN_NODES = tuple(getattr(exp, name) for name in
      "Command", "Transaction", "Commit", "Rollback", "Grant", "Revoke", "Deny")
     if hasattr(exp, name))
 
+
 def _without_literals_and_comments(sql):
     sql = re.sub(r"/\*.*?\*/|--[^\r\n]*", " ", sql, flags=re.DOTALL)
     return re.sub(r"N?'(?:''|[^'])*'", "''", sql, flags=re.IGNORECASE)
+
 
 def validate_read_only_query(sql):
     if not isinstance(sql, str) or not sql.strip() or len(sql) > 20000:
