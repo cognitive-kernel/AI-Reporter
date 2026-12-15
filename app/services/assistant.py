@@ -88,12 +88,12 @@ class DatabaseAssistant:
 
     def _discover_table_role(self, connection, question, snapshot):
         cache_key = question.strip().casefold()
-        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "all_tables_v2")
+        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "database_wide_profile_v3")
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
             profile = DataProfiler().profile(connection, snapshot)
             if self.knowledge_store and self.snapshot_id is not None:
-                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", "all_tables_v2", profile)
+                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", "database_wide_profile_v3", profile)
         cached_analysis = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "semantic_discovery", cache_key)
                            if self.knowledge_store and self.snapshot_id is not None else None)
         if cached_analysis is not None:
@@ -104,10 +104,43 @@ class DatabaseAssistant:
                         "failed_table_count": profile["failed_table_count"],
                         "truncated": profile["truncated"], "raw_values_disclosed": False},
                         "cache": "hit"}, "chart": None}
-        if not profile["candidates"]:
-            return {"answer": "برای تشخیص نقش جدول‌ها داده قابل‌تحلیلی به دست نیامد.", "sql": None, "data": {"profile": profile}, "chart": None}
-        id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key for key, value in profile["table_identity_map"].items()}
-        candidate_ids = {item["table_id"] for item in profile["candidates"][:20]}
+        all_tables = profile.get("tables", [])
+        if not all_tables:
+            return {"answer": "هیچ جدولی در نمایه دانش ثبت نشده است.", "sql": None, "data": {"profile": profile}, "chart": None}
+
+        # Search every indexed table and every indexed column before selecting prompt evidence.
+        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
+        tokens = set(__import__("re").findall(r"[\w]+", normalized))
+        synonym_groups = (
+            {"فروش", "فروخته", "فاکتور", "فاکتوری", "sales", "sale", "invoice", "order"},
+            {"موجودی", "مانده", "stock", "inventory", "onhand", "balance", "quantity"},
+            {"پیچ", "مهره", "واشر", "bolt", "screw", "nut", "washer"},
+            {"خرید", "خریداری", "purchase", "buy", "procurement"},
+        )
+        expanded = set(tokens)
+        for group in synonym_groups:
+            if tokens & group:
+                expanded.update(group)
+        ranked_tables = []
+        for table in all_tables:
+            table_tokens = set(table.get("semantic_tokens", []))
+            column_tokens = set()
+            for column in table.get("columns", []):
+                column_tokens.update(column.get("semantic_tokens", []))
+            score = len(expanded & table_tokens) * 12 + len(expanded & column_tokens) * 4
+            if score:
+                ranked_tables.append((score, table))
+        ranked_tables.sort(key=lambda item: (item[0], item[1].get("relationship_count", 0),
+                                               item[1].get("approximate_row_count") or 0),
+                           reverse=True)
+        if not ranked_tables:
+            ranked_tables = sorted(((0, table) for table in all_tables),
+                key=lambda item: (item[1].get("relationship_count", 0),
+                                  item[1].get("approximate_row_count") or 0), reverse=True)
+        selected_tables = [item[1] for item in ranked_tables[:40]]
+        id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key
+                          for key, value in profile["table_identity_map"].items()}
+        candidate_ids = {item["table_id"] for item in selected_tables}
         relationship_graph = []
         for fk in snapshot.get("catalog", {}).get("foreign_keys", []):
             source = (str(fk.get("parent_schema") or "").casefold(), str(fk.get("parent_table") or "").casefold())
@@ -119,14 +152,13 @@ class DatabaseAssistant:
                 if len(relationship_graph) >= 120:
                     break
         compact_candidates = []
-        for candidate in profile["candidates"][:20]:
-            compact_candidates.append({
-                **candidate,
-                "column_profiles": candidate.get("column_profiles", [])[:16],
-            })
+        for candidate in selected_tables:
+            compact_candidates.append({**candidate, "columns": candidate.get("columns", [])[:40]})
         prompt = {
             "question": question,
             "analysis_method": profile["method"],
+            "search_scope": "all indexed tables and columns; no global top-N prefilter",
+            "matched_table_count": len(ranked_tables),
             "profiled_table_count": profile["profiled_table_count"],
             "total_table_count": profile["total_table_count"],
             "candidates": compact_candidates,
@@ -142,12 +174,12 @@ class DatabaseAssistant:
         }
         try:
             prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)
-            if len(prompt_json) > 12000:
-                prompt["candidates"] = compact_candidates[:10]
-                prompt["relationship_graph"] = relationship_graph[:40]
+            if len(prompt_json) > 90000:
+                prompt["candidates"] = compact_candidates[:20]
+                prompt["relationship_graph"] = relationship_graph[:80]
                 for candidate in prompt["candidates"]:
-                    candidate["column_profiles"] = candidate["column_profiles"][:8]
-                prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)[:12000]
+                    candidate["columns"] = candidate["columns"][:20]
+                prompt_json = json.dumps(prompt, ensure_ascii=False, default=str)[:90000]
             raw = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "You are a database forensic analyst. Analyze semantic object names, "
@@ -186,8 +218,8 @@ class DatabaseAssistant:
     def _format_discovery_answer(analysis, profile):
         tables = analysis.get("tables") if isinstance(analysis.get("tables"), list) else []
         if analysis.get("role") == "unknown" or not tables:
-            return "با شواهد نمونه‌برداری فعلی نمی‌توان نقش جدول فروش را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
-        lines = ["نتیجه تحلیل داده‌های واقعی؛ نام جدول و ستون در مرحله تشخیص مخفی بوده است:"]
+            return "با شواهد نمایه کامل دیتابیس نمی‌توان نقش جدول درخواستی را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
+        lines = ["نتیجه جست‌وجو و تحلیل نمایه کامل دیتابیس:"]
         identity_map = profile.get("table_identity_map", {})
         for item in tables[:10]:
             if not isinstance(item, dict):
