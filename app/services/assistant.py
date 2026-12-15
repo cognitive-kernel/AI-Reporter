@@ -100,7 +100,7 @@ class DatabaseAssistant:
         import re
 
         normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        tokens = set(re.findall(r"[\\w]+", normalized))
+        tokens = set(re.findall(r"[\w]+", normalized))
         synonym_groups = (
             {"فروش", "فروخته", "فاکتور", "فاکتوری", "sales", "sale", "invoice", "order"},
             {"موجودی", "مانده", "انبار", "stock", "inventory", "onhand", "balance", "quantity", "qty"},
