@@ -8,7 +8,7 @@ class FakeOllama:
             "گزارش آماده است"
         ]
 
-    def chat(self, model, messages):
+    def chat(self, model, messages, response_format=None):
         return self.replies.pop(0)
 
 
