@@ -1,5 +1,6 @@
 import json
 
+from app.knowledge import SchemaRetriever
 from app.ollama import OllamaClient, OllamaError
 from app.sqlserver.query import execute_select
 
@@ -18,8 +19,8 @@ class DatabaseAssistant:
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
-        catalog = schema_snapshot.get("catalog", {})
-        schema_context = json.dumps(catalog, ensure_ascii=False, default=str)[:100000]
+        retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
+        schema_context = SchemaRetriever.to_prompt_json(retrieved)
         messages = [
             {"role": "system", "content": (
                 "You are a SQL Server reporting assistant. Return ONLY JSON with keys "

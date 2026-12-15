@@ -26,8 +26,8 @@ FORBIDDEN_NODES = tuple(getattr(exp, name) for name in
 
 
 def _without_literals_and_comments(sql):
-    sql = re.sub(r"/\*.*?\*/|--[^\r\n]*", " ", sql, flags=re.DOTALL)
-    return re.sub(r"N?'(?:''|[^'])*'", "''", sql, flags=re.IGNORECASE)
+    sql = re.sub(r"N?'(?:''|[^'])*'", "''", sql, flags=re.IGNORECASE)
+    return re.sub(r"/\*.*?\*/|--[^\r\n]*", " ", sql, flags=re.DOTALL)
 
 
 def validate_read_only_query(sql):
@@ -49,6 +49,8 @@ def validate_read_only_query(sql):
     if FORBIDDEN_NODES and any(isinstance(node, FORBIDDEN_NODES) for node in tree.walk()):
         raise ReadOnlySqlError("Prohibited SQL operation")
     for node in tree.walk():
+        if isinstance(node, exp.Table) and node.args.get("catalog") is not None:
+            raise ReadOnlySqlError("Cross-database and linked-server references are prohibited")
         if isinstance(node, exp.Func):
             names = {str(node.sql_name()).upper(), str(getattr(node, "name", "")).upper()}
             if names & FORBIDDEN_FUNCTIONS:

@@ -14,7 +14,8 @@ def test_accepts_select(sql):
     "INSERT INTO dbo.items(x) VALUES(1)", "DROP TABLE dbo.items",
     "SELECT * INTO dbo.copy FROM dbo.items", "SELECT 1; SELECT 2",
     "EXEC sys.sp_help", "SELECT * FROM OPENROWSET('x','y','z') AS r",
-    "SELECT NEXT VALUE FOR dbo.seq", "BEGIN TRANSACTION", "DBCC CHECKDB"])
+    "SELECT NEXT VALUE FOR dbo.seq", "BEGIN TRANSACTION", "DBCC CHECKDB",
+    "SELECT * FROM OtherDb.dbo.Customers"])
 def test_rejects_non_select(sql):
     with pytest.raises(ReadOnlySqlError):
         validate_read_only_query(sql)
