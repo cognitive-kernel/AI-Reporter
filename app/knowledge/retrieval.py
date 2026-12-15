@@ -40,6 +40,16 @@ class SchemaRetriever:
         objects = catalog.get("objects", [])
         columns = catalog.get("columns", [])
         question_tokens = _tokens(question)
+        synonym_groups = (
+            {"فروش", "فروشی", "فاکتور", "فاکتوری", "فروخته", "sales", "sale", "invoice", "invoices", "order", "orders"},
+            {"موجودی", "مانده", "انبار", "stock", "inventory", "onhand", "balance", "quantity", "qty"},
+            {"پیچ", "مهره", "واشر", "bolt", "screw", "nut", "washer"},
+            {"خرید", "خریداری", "purchase", "purchases", "procurement"},
+        )
+        expanded_tokens = set(question_tokens)
+        for group in synonym_groups:
+            if question_tokens & group:
+                expanded_tokens.update(group)
         columns_by_object = {}
         for column in columns:
             columns_by_object.setdefault(_object_key(column), []).append(column)
@@ -53,7 +63,14 @@ class SchemaRetriever:
                 " ".join(str(item.get("column_name", ""))
                          for item in columns_by_object.get(key, []))
             ]))
-            score = sum(1 for token in question_tokens if token in searchable)
+            name_tokens = _tokens(obj.get("name", ""))
+            score = sum(
+                12 if token in name_tokens else
+                6 if token in searchable else
+                3 if any(candidate.startswith(token) or token.startswith(candidate)
+                         for candidate in searchable) else 0
+                for token in expanded_tokens
+            )
             ranked.append((score, key, obj))
         ranked.sort(key=lambda item: (item[0], str(item[1])), reverse=True)
         if ranked and any(item[0] for item in ranked):
@@ -65,7 +82,7 @@ class SchemaRetriever:
             "object_index": [
                 {"schema_name": item.get("schema_name"), "name": item.get("name"),
                  "type_desc": item.get("type_desc")}
-                for item in objects[:self.max_index_entries]
+                for item in objects
             ],
             "relevant_objects": [item[2] for item in chosen],
             "relevant_columns": [
