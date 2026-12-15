@@ -336,7 +336,18 @@ class DatabaseAssistant:
                 continue
             identity = identity_map.get(str(item.get("table_id") or ""))
             if identity:
-                lines.append(f"- [{identity['schema']}].[{identity['table']}] — {item.get('reason', 'شواهد داده‌ای و ساختاری')} (اطمینان: {item.get('confidence', 'نامشخص')})")
+                evidence = item.get("evidence") or {}
+                live_count = evidence.get("row_count")
+                validation = "؛ شمارش زنده SQL تأیید شد" if item.get("validation") == "live_sql_verified" else ""
+                count_text = f"؛ تعداد ردیف واقعی: {live_count:,}" if isinstance(live_count, int) else ""
+                signals = evidence.get("matched_signal_groups") or []
+                signal_text = f"؛ نشانه‌های ساختاری: {', '.join(signals)}" if signals else ""
+                lines.append(
+                    f"- [{identity['schema']}].[{identity['table']}] — "
+                    f"{item.get('reason', 'شواهد داده‌ای و ساختاری')} "
+                    f"(اطمینان: {item.get('confidence', 'نامشخص')})"
+                    f"{validation}{count_text}{signal_text}"
+                )
         if len(lines) == 1:
             return "مدل شناسه جدول معتبر و مستندی در پاسخ ارائه نکرد."
         if analysis.get("uncertainty"):
