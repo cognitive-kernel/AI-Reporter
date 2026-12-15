@@ -269,7 +269,7 @@ class DatabaseAssistant:
         compact = json.loads(json.dumps(prompt, ensure_ascii=False, default=str))
         while len(json.dumps(compact, ensure_ascii=False, default=str)) > max_chars:
             candidates = compact.get("candidates", [])
-            if candidates and any(item.get("columns") for item in candidates):
+            if any(len(item.get("columns", [])) > 8 for item in candidates):
                 for item in candidates:
                     columns = item.get("columns", [])
                     if len(columns) > 8:
