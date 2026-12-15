@@ -21,8 +21,9 @@ Open http://127.0.0.1:8765. API documentation is at /docs.
 ## Workflow
 1. Open the local web UI and inspect Ollama, installed models, RAM, NVIDIA GPU (when nvidia-smi is available), and ODBC drivers.
 2. Enter SQL Server connection details and scan catalog metadata.
-3. Ask a question in Persian or another language. The selected local Ollama model generates a single SELECT query; the SQL AST guard validates it; SQL Server executes it; and the local model summarizes the bounded result.
-4. The metadata snapshot is stored in local SQLite. Query result rows and credentials are not persisted.
+3. Ask a question in Persian or another language. The selected Ollama model generates a single SELECT query; the SQL AST guard validates it; SQL Server executes it; and the local model summarizes the bounded result.
+4. A lexical schema retriever selects relevant tables, columns, relationships, and procedure definitions from the full local metadata snapshot. Procedure string literals are redacted before being sent to the model.
+5. The metadata snapshot is stored in local SQLite. Credentials and query result rows are not persisted.
 
 ## API
 - `GET /api/health`: Ollama models and hardware/driver detection.
@@ -35,4 +36,6 @@ Open http://127.0.0.1:8765. API documentation is at /docs.
 
 The scanner covers database catalog metadata including schemas, objects, columns, keys, constraints, indexes, modules, triggers, synonyms, dependencies, sequences, types, principals, permissions, extended properties, external tables, partition schemes, and full-text indexes. Some catalog areas may be unavailable due to SQL Server edition/version or permissions. Encrypted module definitions, server-level objects, SQL Agent jobs, linked-server configuration, and external systems are not fully discoverable from a database-scoped connection.
 
-This is an actively developed baseline, not a production-certified release. SQL Server integration tests, broader database-version coverage, authentication, semantic retrieval, and controlled opt-in data profiling remain future work.
+Model recommendations are heuristic: Ollama model file size is compared with currently free RAM or NVIDIA VRAM. It is a candidate suggestion, not a guarantee of inference fit or speed. The current schema retriever is lexical; semantic embeddings and controlled opt-in data profiling are not yet implemented.
+
+This is an actively developed baseline, not a production-certified release. SQL Server and Ollama integration must be validated on the target Windows machine before production use or merge to main.
