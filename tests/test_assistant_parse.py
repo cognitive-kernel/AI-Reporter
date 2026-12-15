@@ -14,3 +14,12 @@ def test_parses_fenced_json():
 def test_rejects_non_json():
     with pytest.raises(AssistantError):
         DatabaseAssistant._parse("not json")
+
+def test_parses_json_after_qwen_think_block():
+    raw = '<think>Let me reason through the request.</think>\\n{"sql":"SELECT 1","explanation":"ok"}'
+    assert DatabaseAssistant._parse(raw)["sql"] == "SELECT 1"
+
+
+def test_parses_json_after_leading_model_text():
+    raw = 'Here is the requested result:\\n{"sql":"SELECT 1","explanation":"ok"}'
+    assert DatabaseAssistant._parse(raw)["sql"] == "SELECT 1"
