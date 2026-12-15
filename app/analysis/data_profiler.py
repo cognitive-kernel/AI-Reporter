@@ -164,7 +164,7 @@ class DataProfiler:
                     score += 1
                     signals.append("populated_table")
                 ranked.append({
-                    "table_id": f"T{table_index:05d}", "_schema": schema, "_table": name, "score": score,
+                    "table_id": f"T{table_index:05d}", "schema": schema, "table": name, "_schema": schema, "_table": name, "score": score,
                     "sampled_rows": row_count, "approximate_row_count": row_estimate,
                     "relationship_count": relationship_count,
                     "signals": sorted(set(signals)),
