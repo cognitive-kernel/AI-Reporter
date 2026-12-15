@@ -113,10 +113,14 @@ class DatabaseAssistant:
         if text.startswith(chr(96) * 3):
             text = text.split("\n", 1)[-1].rsplit(chr(96) * 3, 1)[0].strip()
         start = text.find("{")
-        if start < 0: raise AssistantError("Model did not return a JSON object")
-        try: value, _ = json.JSONDecoder().raw_decode(text[start:])
-        except json.JSONDecodeError as exc: raise AssistantError("Model did not return valid JSON") from exc
-        if not isinstance(value, dict): raise AssistantError("Model discovery response has an invalid structure")
+        if start < 0:
+            raise AssistantError("Model did not return a JSON object")
+        try:
+            value, _ = json.JSONDecoder().raw_decode(text[start:])
+        except json.JSONDecodeError as exc:
+            raise AssistantError("Model did not return valid JSON") from exc
+        if not isinstance(value, dict):
+            raise AssistantError("Model discovery response has an invalid structure")
         return value
 
     @staticmethod
