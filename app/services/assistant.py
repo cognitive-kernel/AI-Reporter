@@ -21,6 +21,9 @@ class DatabaseAssistant:
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
+        metadata_answer = self._answer_metadata_count(question, schema_snapshot)
+        if metadata_answer is not None:
+            return metadata_answer
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
         messages = [
@@ -71,6 +74,27 @@ class DatabaseAssistant:
                     "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
+
+    @staticmethod
+    def _answer_metadata_count(question, snapshot):
+        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
+        asks_count = any(term in normalized for term in ("تعداد", "چند", "count", "how many"))
+        asks_tables = any(term in normalized for term in ("جدول", "تیبل", "table"))
+        if not (asks_count and asks_tables):
+            return None
+
+        catalog = snapshot.get("catalog", {})
+        objects = catalog.get("objects", [])
+        table_count = sum(
+            1 for obj in objects
+            if obj.get("type") == "U" and not obj.get("is_ms_shipped", False)
+        )
+        return {
+            "answer": f"تعداد جدول‌های کاربری دیتابیس برابر با {table_count:,} عدد است.",
+            "sql": None,
+            "data": {"table_count": table_count, "source": "saved_database_catalog"},
+            "chart": None,
+        }
 
     @staticmethod
     def _validated_chart(chart, result):
