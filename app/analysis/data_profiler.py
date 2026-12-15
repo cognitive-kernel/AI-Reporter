@@ -127,7 +127,7 @@ class DataProfiler:
                                 "distinct_sample_count": len({str(value) for value in non_null}),
                                 "sample_value_kinds": dict(kinds),
                                 "semantic_tokens": sorted(set(re.findall(
-                                    r"[\w]+", str(col["column_name"]).replace("_", " ").casefold()
+                                    r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(col["column_name"]).replace("_", " ")).casefold()
                                 ))),
                             })
                     except Exception as exc:
@@ -143,7 +143,7 @@ class DataProfiler:
                     "schema": schema,
                     "table": name,
                     "semantic_tokens": sorted(set(re.findall(
-                        r"[\w]+", f"{schema} {name}".replace("_", " ").casefold()
+                        r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", f"{schema} {name}".replace("_", " ")).casefold()
                     ))),
                     "column_count": len(table_columns),
                     "profiled_column_count": len(value_profiles),
