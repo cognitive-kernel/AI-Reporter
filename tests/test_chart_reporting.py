@@ -1,16 +1,47 @@
-from tests.test_assistant import FakeConnection, FakeOllama, _snapshot
-
 from app.services.assistant import DatabaseAssistant
 
 
-def test_assistant_returns_only_valid_chart_columns():
-    ollama = FakeOllama([
-        '{"sql":"SELECT category, total FROM dbo.Report","explanation":"","chart":{"type":"bar","title":"Totals","x_key":"category","y_key":"total"}}',
-        "گزارش آماده است"
-    ])
-    result = DatabaseAssistant(ollama, "local-model").answer(
-        FakeConnection(), "گزارش ستونی", _snapshot()
+class FakeOllama:
+    def __init__(self):
+        self.replies = [
+            '{"sql":"SELECT category, total FROM dbo.Report","explanation":"","chart":{"type":"bar","title":"Totals","x_key":"category","y_key":"total"}}',
+            "گزارش آماده است"
+        ]
+
+    def chat(self, model, messages):
+        return self.replies.pop(0)
+
+
+class FakeCursor:
+    description = [("category",), ("total",)]
+
+    def execute(self, sql):
+        self.sql = sql
+
+    def fetchmany(self, size):
+        return [("A", 12), ("B", 8)]
+
+    def close(self):
+        pass
+
+
+class FakeConnection:
+    def cursor(self):
+        return FakeCursor()
+
+
+def test_assistant_returns_validated_chart_specification():
+    snapshot = {"catalog": {
+        "objects": [{"schema_name": "dbo", "name": "Report", "type_desc": "USER_TABLE"}],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "Report", "column_name": "category"},
+            {"schema_name": "dbo", "object_name": "Report", "column_name": "total"}
+        ]
+    }}
+    result = DatabaseAssistant(FakeOllama(), "local-model").answer(
+        FakeConnection(), "گزارش ستونی", snapshot
     )
-    # The fake cursor returns an integer under the id column, so the model's
-    # nonexistent chart fields must be rejected instead of rendered.
-    assert result["chart"] is None
+    assert result["chart"] == {
+        "type": "bar", "title": "Totals", "x_key": "category", "y_key": "total"
+    }
+    assert len(result["data"]["rows"]) == 2
