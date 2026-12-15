@@ -208,14 +208,9 @@ def ask_database(request: AskRequest):
             max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
             timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
             knowledge_store=store, snapshot_id=snapshot_id)
-        # A saved table profile is sufficient for semantic table discovery.
-        # Avoid opening a SQL Server connection once that profile exists.
-        profile_cached = store.get_cached_analysis(snapshot_id, "table_profile", "database_wide_profile_v3") is not None
-        needs_live_connection = not (
-            assistant._asks_table_discovery(request.question) and profile_cached
-        )
-        if needs_live_connection:
-            connection = connect(_credentials(request))
+        # Semantic discovery always performs live read-only SQL validation, even
+        # when its profiling snapshot and model analysis are cached.
+        connection = connect(_credentials(request))
         return assistant.answer(connection, request.question, snapshot)
     except (SqlServerError, AssistantError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
