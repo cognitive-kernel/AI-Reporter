@@ -66,3 +66,60 @@ def test_profiles_tables_even_when_names_have_no_business_keywords():
     result = DataProfiler().profile(connection, snapshot)
     assert result["table_identity_map"][result["candidates"][0]["table_id"]]["table"] == "t_908"
     assert "numeric_measure" in result["candidates"][0]["signals"]
+
+
+class FailingCursor(FakeCursor):
+    def execute(self, query):
+        raise RuntimeError("permission denied")
+
+
+class FailingConnection:
+    def cursor(self):
+        return FailingCursor()
+
+
+def test_profiler_records_query_failures_without_leaking_error_details():
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "t"}],
+        "columns": [{"schema_name": "s", "object_name": "t",
+                     "column_name": "c", "data_type": "int"}],
+        "foreign_keys": [],
+    }}
+    result = DataProfiler().profile(FailingConnection(), snapshot)
+    assert result["profiled_table_count"] == 0
+    assert result["failed_table_count"] == 1
+    assert result["failures"] == [{"schema": "s", "table": "t",
+                                   "error": "RuntimeError"}]
+
+
+def test_profiler_skips_tables_without_safe_columns():
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "no_columns"},
+            {"schema_name": "s", "table_name": "sensitive_only"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": "sensitive_only",
+             "column_name": "password_hash", "data_type": "nvarchar"},
+        ],
+        "foreign_keys": [],
+    }}
+    result = DataProfiler().profile(FakeConnection(), snapshot)
+    assert result["profiled_table_count"] == 0
+    assert result["candidates"] == []
+
+
+def test_profiler_marks_truncated_catalog_and_limits_table_scan():
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "first"},
+            {"schema_name": "s", "table_name": "second"},
+        ],
+        "columns": [{"schema_name": "s", "object_name": "first",
+                     "column_name": "amount", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+    result = DataProfiler(max_tables=1).profile(FakeConnection(), snapshot)
+    assert result["truncated"] is True
+    assert result["total_table_count"] == 2
+    assert result["profiled_table_count"] == 1
