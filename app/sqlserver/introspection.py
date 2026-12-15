@@ -62,7 +62,11 @@ def inspect_database(connection):
                     dict(zip(names, row, strict=False)) for row in cursor.fetchall()
                 ]
             except Exception as exc:
-                result["unavailable"].append({"area": area, "error": type(exc).__name__})
+                result["unavailable"].append({
+                    "area": area,
+                    "error": type(exc).__name__,
+                    "message": str(exc)[:1000],
+                })
     finally:
         cursor.close()
     objects = result["catalog"].get("objects", [])
