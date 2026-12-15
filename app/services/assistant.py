@@ -30,6 +30,18 @@ class DatabaseAssistant:
             return self._discover_table_role(connection, question, schema_snapshot)
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
+        profile = (self.knowledge_store.get_cached_analysis(
+            self.snapshot_id, "table_profile", DataProfiler.VERSION
+        ) if self.knowledge_store and self.snapshot_id is not None else None)
+        if profile:
+            try:
+                context_payload = json.loads(schema_context)
+                context_payload["database_wide_data_profile"] = self._rank_profile_tables(
+                    profile, question, limit=40
+                )
+                schema_context = json.dumps(context_payload, ensure_ascii=False, default=str)
+            except (TypeError, ValueError):
+                pass
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
@@ -78,6 +90,40 @@ class DatabaseAssistant:
                     "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
+
+    @staticmethod
+    def _rank_profile_tables(profile, question, limit=40):
+        import re
+
+        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
+        tokens = set(re.findall(r"[\\w]+", normalized))
+        synonym_groups = (
+            {"فروش", "فروخته", "فاکتور", "فاکتوری", "sales", "sale", "invoice", "order"},
+            {"موجودی", "مانده", "انبار", "stock", "inventory", "onhand", "balance", "quantity", "qty"},
+            {"پیچ", "مهره", "واشر", "bolt", "screw", "nut", "washer"},
+            {"خرید", "خریداری", "purchase", "buy", "procurement"},
+        )
+        expanded = set(tokens)
+        for group in synonym_groups:
+            if tokens & group:
+                expanded.update(group)
+        ranked = []
+        for table in profile.get("tables", []):
+            table_tokens = set(table.get("semantic_tokens", []))
+            column_tokens = set()
+            for column in table.get("columns", []):
+                column_tokens.update(column.get("semantic_tokens", []))
+            score = len(expanded & table_tokens) * 12 + len(expanded & column_tokens) * 4
+            if score:
+                ranked.append((score, table))
+        ranked.sort(key=lambda item: (
+            item[0], item[1].get("relationship_count", 0),
+            item[1].get("approximate_row_count") or 0
+        ), reverse=True)
+        return [
+            {**table, "columns": table.get("columns", [])[:40]}
+            for _, table in ranked[:limit]
+        ]
 
     @staticmethod
     def _asks_table_discovery(question):
