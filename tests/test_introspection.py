@@ -36,3 +36,22 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     assert result["unavailable"] == [{"area": "sequences", "error": "RuntimeError"}]
     assert len(result["catalog"]) == len(CATALOG_QUERIES) - 1
     assert connection.fake_cursor.closed is True
+
+
+def test_catalog_summary_counts_views_and_procedures_from_type_breakdown():
+    from app.sqlserver.introspection import _catalog_summary
+
+    summary = _catalog_summary(
+        objects=[
+            {"type": "V", "type_desc": "VIEW"},
+            {"type": "V", "type_desc": "VIEW"},
+            {"type": "P", "type_desc": "SQL_STORED_PROCEDURE"},
+            {"type": "P", "type_desc": "SQL_STORED_PROCEDURE"},
+            {"type": "P", "type_desc": "SQL_STORED_PROCEDURE"},
+            {"type": "U", "type_desc": "USER_TABLE"},
+        ],
+        table_details=[{"table_name": "T1"}],
+    )
+    assert summary["view_count"] == 2
+    assert summary["procedure_count"] == 3
+    assert summary["user_table_count"] == 1
