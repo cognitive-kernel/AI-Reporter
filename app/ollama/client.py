@@ -38,12 +38,12 @@ class OllamaClient:
             raise OllamaError("Invalid Ollama model metadata")
         return result
 
-    def chat(self, model, messages):
+    def chat(self, model, messages, response_format=None):
         if not model.strip() or not messages:
             raise ValueError("A model and at least one message are required")
         try:
             response = httpx.post(self.base_url + "/api/chat",
-                json={"model": model, "messages": messages, "stream": False}, timeout=self.timeout)
+                json={**{"model": model, "messages": messages, "stream": False}, **({"format": response_format} if response_format else {})}, timeout=self.timeout)
             response.raise_for_status()
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
