@@ -104,3 +104,22 @@ def test_discovery_prompt_budget_keeps_valid_json_and_table_identity():
     assert len(serialized) <= 12000
     assert parsed["candidates"]
     assert parsed["candidates"][0]["table_id"] == "T00000"
+
+
+
+def test_discovery_prompt_budget_reduces_candidate_count_after_column_compaction():
+    import json
+
+    prompt = {
+        "question": "sales",
+        "candidates": [
+            {"table_id": f"T{i:05d}", "schema": "dbo", "table": f"Table{i}",
+             "columns": [{"column": f"C{j}"} for j in range(8)]}
+            for i in range(100)
+        ],
+        "relationship_graph": [],
+    }
+    serialized = DatabaseAssistant._fit_discovery_prompt(prompt, max_chars=5000)
+    parsed = json.loads(serialized)
+    assert len(serialized) <= 5000
+    assert 0 < len(parsed["candidates"]) < 100
