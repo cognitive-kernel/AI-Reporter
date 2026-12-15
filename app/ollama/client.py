@@ -15,6 +15,18 @@ class OllamaClient:
             raise ValueError("OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials")
         self.base_url, self.timeout = base_url.rstrip("/"), timeout
 
+    @staticmethod
+    def _http_error_message(operation, exc):
+        if isinstance(exc, httpx.HTTPStatusError):
+            response = exc.response
+            try:
+                detail = response.text.strip()
+            except Exception:
+                detail = ""
+            detail = detail[:1200] if detail else "No response body"
+            return f"{operation} failed: HTTP {response.status_code}: {detail}"
+        return f"{operation} failed: {type(exc).__name__}"
+
     def health(self):
         try:
             response = httpx.get(self.base_url + "/api/tags", timeout=min(self.timeout, 10))
@@ -33,7 +45,7 @@ class OllamaClient:
             response.raise_for_status()
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise OllamaError(f"Model inspection failed: {type(exc).__name__}") from exc
+            raise OllamaError(self._http_error_message("Model inspection", exc)) from exc
         if not isinstance(result, dict):
             raise OllamaError("Invalid Ollama model metadata")
         return result
@@ -47,7 +59,7 @@ class OllamaClient:
             response.raise_for_status()
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise OllamaError(f"Ollama inference failed: {type(exc).__name__}") from exc
+            raise OllamaError(self._http_error_message("Ollama inference", exc)) from exc
         content = result.get("message", {}).get("content") if isinstance(result, dict) else None
         if not isinstance(content, str) or not content.strip():
             raise OllamaError("Ollama returned an empty response")
