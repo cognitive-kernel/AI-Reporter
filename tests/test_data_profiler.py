@@ -49,6 +49,8 @@ def test_profiles_actual_values_without_returning_raw_cells_or_sensitive_columns
     assert result["profiled_table_count"] == 1
     assert "date_field" in result["candidates"][0]["signals"]
     assert "numeric_measure" in result["candidates"][0]["signals"]
+    assert result["candidates"][0]["column_profiles"][0]["column"] == "created"
+    assert result["candidates"][0]["table"] == "opaque_1"
     assert result["raw_values_disclosed"] is False
     assert "private-value" not in repr(result)
     assert "[secret]" not in connection.fake_cursor.sql[0]
