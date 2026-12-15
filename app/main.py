@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 
 import keyring
@@ -13,6 +14,7 @@ from app.services.assistant import AssistantError, DatabaseAssistant
 from app.settings_store import SettingsStore
 from app.sqlserver import SqlServerCredentials, SqlServerError, connect, inspect_database
 
+logger = logging.getLogger("ai_reporter")
 settings = get_settings()
 app = FastAPI(title="AI-Reporter", version="0.3.0")
 ollama = OllamaClient(settings.ollama_base_url, settings.ollama_timeout_seconds)
@@ -202,6 +204,12 @@ def ask_database(request: AskRequest):
         return assistant.answer(connection, request.question, snapshot)
     except (SqlServerError, AssistantError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Unexpected error while answering database question")
+        raise HTTPException(
+            status_code=500,
+            detail=f"خطای داخلی هنگام تحلیل دیتابیس ({type(exc).__name__}). جزئیات کامل در گزارش اجرای سرور ثبت شد.",
+        ) from exc
     finally:
         if connection is not None:
             connection.close()
