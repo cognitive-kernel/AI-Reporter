@@ -48,7 +48,7 @@ class DatabaseAssistant:
             {"role": "user", "content": f"Database catalog JSON:\n{schema_context}\n\nQuestion:\n{question}"}
         ]
         try:
-            raw = self.ollama.chat(self.model, messages)
+            raw = self.ollama.chat(self.model, messages, response_format="json")
             payload = self._parse(raw)
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
