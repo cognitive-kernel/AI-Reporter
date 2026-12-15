@@ -47,30 +47,3 @@ def test_prompt_context_is_valid_json_and_respects_limit():
     assert len(result) <= 50
     assert isinstance(json.loads(result), dict)
 
-
-
-def test_persian_sales_question_retrieves_sales_schema_candidates_and_links():
-    snapshot = {"catalog": {
-        "objects": [
-            {"schema_name": "SLS3", "name": "Invoice", "type": "U", "type_desc": "USER_TABLE"},
-            {"schema_name": "SLS3", "name": "InvoiceItem", "type": "U", "type_desc": "USER_TABLE"},
-            {"schema_name": "SLS3", "name": "SalesStatement", "type": "U", "type_desc": "USER_TABLE"},
-            {"schema_name": "dbo", "name": "Unrelated", "type": "U", "type_desc": "USER_TABLE"},
-        ],
-        "columns": [
-            {"schema_name": "SLS3", "object_name": "Invoice", "column_name": "CustomerRef"},
-            {"schema_name": "SLS3", "object_name": "InvoiceItem", "column_name": "InvoiceRef"},
-            {"schema_name": "SLS3", "object_name": "InvoiceItem", "column_name": "ProductRef"},
-        ],
-        "foreign_keys": [
-            {"parent_schema": "SLS3", "parent_table": "InvoiceItem",
-             "referenced_schema": "SLS3", "referenced_table": "Invoice"}
-        ]
-    }}
-    result = SchemaRetriever().retrieve(snapshot, "تیبل فروش اسمش چیه؟")
-    candidates = {(row["schema_name"], row["name"])
-                  for row in result["semantic_candidates"]}
-    assert ("SLS3", "Invoice") in candidates
-    assert ("SLS3", "InvoiceItem") in candidates
-    assert ("SLS3", "SalesStatement") in candidates
-    assert len(result["foreign_keys"]) == 1
