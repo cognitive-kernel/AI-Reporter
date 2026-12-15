@@ -154,6 +154,7 @@ def scan_database(request: ConnectionRequest):
         snapshot_id = store.save_snapshot(snapshot)
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
             "coverage": snapshot["coverage"],
+            "catalog_summary": snapshot.get("catalog_summary", {}),
             "catalog_counts": {key: len(value) for key, value in snapshot["catalog"].items()}}
     except (SqlServerError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
