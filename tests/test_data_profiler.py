@@ -1,5 +1,9 @@
-from datetime import datetime
-from app.analysis.data_profiler import DataProfiler
+from datetime import date, datetime
+from decimal import Decimal
+
+import pytest
+
+from app.analysis.data_profiler import DataProfiler, _value_kind
 
 
 class FakeCursor:
@@ -128,3 +132,20 @@ def test_profiler_marks_truncated_catalog_and_limits_table_scan():
     assert result["truncated"] is True
     assert result["total_table_count"] == 2
     assert result["profiled_table_count"] == 1
+
+
+@pytest.mark.parametrize(("value", "expected"), [
+    (None, "null"),
+    (date(2025, 1, 1), "date"),
+    (True, "boolean"),
+    (Decimal("12.5"), "numeric"),
+    (b"binary", "binary"),
+    ("   ", "empty"),
+    ("2025-01-01", "date_like"),
+    ("1,250.50", "numeric_like"),
+    ("person@example.com", "email_like"),
+    ("+49 123 456 789", "phone_like"),
+    ("ordinary text", "text"),
+])
+def test_value_kind_classification(value, expected):
+    assert _value_kind(value) == expected
