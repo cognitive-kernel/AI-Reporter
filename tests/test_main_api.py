@@ -70,3 +70,17 @@ def test_question_rejects_uninstalled_model(client, monkeypatch):
         "model": "missing-model", "question": "تعداد سفارش‌ها"
     })
     assert response.status_code == 400
+
+
+
+def test_scan_returns_bad_request_when_sql_connection_fails(client, monkeypatch):
+    monkeypatch.setattr(
+        main, "connect",
+        lambda credentials: (_ for _ in ()).throw(main.SqlServerError("connection failed"))
+    )
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password"
+    })
+    assert response.status_code == 400
+    assert response.json()["detail"] == "connection failed"
