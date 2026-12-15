@@ -1,0 +1,19 @@
+from app.security import validate_read_only_query
+from app.sqlserver.connection import SqlServerError
+
+def execute_select(connection, sql, max_rows=500, timeout=30):
+    safe_sql = validate_read_only_query(sql)
+    cursor = connection.cursor()
+    try:
+        cursor.timeout = timeout
+        cursor.execute(safe_sql)
+        if cursor.description is None:
+            raise SqlServerError("The query did not return a result set")
+        columns = [item[0] for item in cursor.description]
+        rows = cursor.fetchmany(max_rows + 1)
+        truncated = len(rows) > max_rows
+        rows = rows[:max_rows]
+        return {"columns": columns, "rows": [dict(zip(columns, row)) for row in rows],
+                "row_count": len(rows), "truncated": truncated, "sql": safe_sql}
+    finally:
+        cursor.close()

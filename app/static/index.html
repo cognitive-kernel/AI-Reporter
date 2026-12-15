@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI-Reporter</title>
+<style>
+:root{font-family:Tahoma,Arial,sans-serif;color:#202938;background:#f4f6fa}body{max-width:980px;margin:32px auto;padding:0 16px}
+h1{font-size:26px}.card{background:white;border:1px solid #dce2eb;border-radius:12px;padding:20px;margin:16px 0}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+label{display:block;font-size:13px;margin-bottom:6px}input,textarea,select{box-sizing:border-box;width:100%;padding:11px;border:1px solid #cbd3df;border-radius:7px;font:inherit}
+button{padding:11px 20px;border:0;border-radius:7px;background:#2459a6;color:white;font:inherit;cursor:pointer;margin-top:12px}
+button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;border-radius:8px;direction:ltr;text-align:left}
+#status{white-space:pre-wrap}.muted{color:#667085;font-size:13px}table{border-collapse:collapse;width:100%;display:block;overflow:auto}td,th{border:1px solid #dce2eb;padding:7px;text-align:right}
+</style></head>
+<body>
+<h1>AI-Reporter</h1><p class="muted">دستیار مستقل تحلیل و گزارش‌گیری SQL Server با Ollama؛ اتصال فقط‌خواندنی و بدون ذخیره رمز عبور.</p>
+<section class="card"><h2>وضعیت محیط</h2><button id="health">بررسی Ollama و سخت‌افزار</button><div id="healthResult"></div></section>
+<section class="card"><h2>اتصال و شناخت دیتابیس</h2>
+<div class="grid">
+<div><label>آدرس سرور</label><input id="host" placeholder="localhost یا IP"></div>
+<div><label>پورت</label><input id="port" type="number" value="1433"></div>
+<div><label>نام دیتابیس</label><input id="database"></div>
+<div><label>نام کاربری</label><input id="username" autocomplete="username"></div>
+<div><label>رمز عبور</label><input id="password" type="password" autocomplete="current-password"></div>
+<div><label>درایور ODBC</label><input id="driver" value="ODBC Driver 18 for SQL Server"></div>
+<div><label>مدل Ollama نصب‌شده</label><select id="model"><option value="">ابتدا وضعیت محیط را بررسی کنید</option></select></div>
+</div><button id="scan">اسکن ساختار دیتابیس</button><div id="scanResult"></div>
+</section>
+<section class="card"><h2>پرسش از دیتابیس</h2><textarea id="question" rows="3" placeholder="مثلاً تعداد سفارش‌ها در هر ماه چقدر است؟"></textarea><button id="ask">ارسال پرسش</button><div id="answer"></div></section>
+<script>
+const $=id=>document.getElementById(id);
+let healthData=null;
+async function api(path,body){const r=await fetch(path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const data=await r.json();if(!r.ok)throw Error(data.detail||'خطای درخواست');return data}
+function credentials(){return {host:$('host').value,port:Number($('port').value),database:$('database').value,username:$('username').value,password:$('password').value,driver:$('driver').value}}
+$('health').onclick=async()=>{try{healthData=await api('/api/health');const models=healthData.ollama.models||[];$('model').innerHTML='';models.forEach(m=>{const o=document.createElement('option');o.value=m.name;o.textContent=m.name;$('model').append(o)});if(healthData.recommended_model)$('model').value=healthData.recommended_model;$('healthResult').textContent=JSON.stringify({ollama:healthData.ollama.available,models:models.map(m=>m.name),hardware:healthData.hardware,recommended_model:healthData.recommended_model},null,2)}catch(e){$('healthResult').textContent=e.message}};
+$('scan').onclick=async()=>{try{$('scanResult').textContent='در حال اسکن...';const r=await api('/api/database/scan',credentials());$('scanResult').textContent=JSON.stringify(r,null,2)}catch(e){$('scanResult').textContent=e.message}};
+$('ask').onclick=async()=>{try{$('answer').textContent='در حال پردازش...';const r=await api('/api/assistant/ask',{...credentials(),model:$('model').value,question:$('question').value});$('answer').innerHTML='';const p=document.createElement('p');p.textContent=r.answer;$('answer').append(p);if(r.sql){const pre=document.createElement('pre');pre.textContent=r.sql;$('answer').append(pre)}if(r.data){const pre=document.createElement('pre');pre.textContent=JSON.stringify(r.data,null,2);$('answer').append(pre)}}catch(e){$('answer').textContent=e.message}};
+</script></body></html>
