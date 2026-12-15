@@ -47,10 +47,10 @@ def test_profiles_actual_values_without_returning_raw_cells_or_sensitive_columns
     }}
     result = DataProfiler().profile(connection, snapshot)
     assert result["profiled_table_count"] == 1
-    assert "date_field" in result["candidates"][0]["signals"]
+    assert result["tables"][0]["columns"][0]["sample_value_kinds"]["date"] == 1
     assert "numeric_measure" in result["candidates"][0]["signals"]
-    assert result["candidates"][0]["column_profiles"][0]["column"] == "created"
-    assert result["candidates"][0]["table"] == "opaque_1"
+    assert result["tables"][0]["columns"][0]["column"] == "created"
+    assert result["tables"][0]["table"] == "opaque_1"
     assert result["raw_values_disclosed"] is False
     assert "private-value" not in repr(result)
     assert "[secret]" not in connection.fake_cursor.sql[0]
@@ -66,8 +66,9 @@ def test_profiles_tables_even_when_names_have_no_business_keywords():
         "foreign_keys": [],
     }}
     result = DataProfiler().profile(connection, snapshot)
-    assert result["table_identity_map"][result["candidates"][0]["table_id"]]["table"] == "t_908"
-    assert "numeric_measure" in result["candidates"][0]["signals"]
+    table = result["tables"][0]
+    assert result["table_identity_map"][table["table_id"]]["table"] == "t_908"
+    assert table["columns"][0]["column"] == "c_1"
 
 
 class FailingCursor(FakeCursor):
@@ -90,6 +91,7 @@ def test_profiler_records_query_failures_without_leaking_error_details():
     result = DataProfiler().profile(FailingConnection(), snapshot)
     assert result["profiled_table_count"] == 0
     assert result["failed_table_count"] == 1
+    assert result["tables"][0]["profiling_error"] is True
     assert result["failures"] == [{"schema": "s", "table": "t",
                                    "error": "RuntimeError"}]
 
@@ -107,8 +109,9 @@ def test_profiler_skips_tables_without_safe_columns():
         "foreign_keys": [],
     }}
     result = DataProfiler().profile(FakeConnection(), snapshot)
-    assert result["profiled_table_count"] == 0
-    assert result["candidates"] == []
+    assert result["profiled_table_count"] == 2
+    assert len(result["tables"]) == 2
+    assert result["tables"][1]["profiled_column_count"] == 0
 
 
 def test_profiler_marks_truncated_catalog_and_limits_table_scan():
