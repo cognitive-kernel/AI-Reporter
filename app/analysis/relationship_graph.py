@@ -2,7 +2,7 @@ from collections import defaultdict, deque
 
 
 def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
-                                max_hops=4, max_paths=200):
+                                max_hops=4, max_paths=200, max_explored=50000):
     """Build deterministic FK paths between candidate tables.
 
     Edges are traversable in both directions, while preserving the declared
@@ -56,10 +56,13 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
     targets = set(candidate_ids)
     paths = []
     emitted = set()
+    explored = 0
+    truncated = False
     for start in sorted(targets):
         queue = deque([(start, [start], [])])
-        while queue and len(paths) < max_paths:
+        while queue and len(paths) < max_paths and explored < max_explored:
             current, nodes, steps = queue.popleft()
+            explored += 1
             if len(steps) >= max_hops:
                 continue
             for neighbor in sorted(
@@ -93,12 +96,17 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
                         })
                     continue
                 queue.append((next_id, next_nodes, next_steps))
-            if len(paths) >= max_paths:
+            if len(paths) >= max_paths or explored >= max_explored:
+                truncated = True
                 break
+        if len(paths) >= max_paths or explored >= max_explored:
+            truncated = True
+            break
 
     return {
         "direct_relationships": direct,
         "indirect_paths": paths,
         "max_hops": max_hops,
-        "truncated": len(paths) >= max_paths,
+        "truncated": truncated or len(paths) >= max_paths,
+        "explored_states": explored,
     }
