@@ -2,7 +2,7 @@ import json
 import re
 
 
-GLOBAL_CATEGORIES = (
+DOMAIN_SYNONYMS = {\n    "فروش": {"sales", "sale", "invoice", "order", "quotation", "salerequest", "salesstatement", "sls3"},\n    "فاکتور": {"invoice", "invoices", "invoiceitem"},\n    "سفارش": {"order", "orders", "orderitem"},\n    "درخواست": {"request", "salerequest"},\n    "مشتری": {"customer", "customers"},\n    "قیمت": {"price", "pricelist", "fee"},\n}\n\n\nGLOBAL_CATEGORIES = (
     "database", "schemas", "principals", "role_memberships", "permissions",
     "sequences", "types", "table_types", "xml_schema_collections",
     "partition_schemes", "fulltext_indexes", "database_triggers"
