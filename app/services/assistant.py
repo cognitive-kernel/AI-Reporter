@@ -90,7 +90,7 @@ class DatabaseAssistant:
         if not profile["candidates"]:
             return {"answer": "برای تشخیص نقش جدول‌ها داده قابل‌تحلیلی به دست نیامد.", "sql": None, "data": {"profile": profile}, "chart": None}
         prompt = {"question": question, "analysis_method": profile["method"], "profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "candidates": profile["candidates"], "foreign_keys": snapshot.get("catalog", {}).get("foreign_keys", [])[:5000],
-            "instructions": "Identify the requested business-data table(s). Treat names and schemas as opaque identifiers, never semantic evidence. Use sampled value kinds, SQL data types, row counts, cardinality and FK graph. Do not call a table sales without evidence of commercial transaction semantics. Return JSON: role, tables [{schema,table,reason,confidence}], evidence, uncertainty. Confidence low/medium/high. If unsupported return role unknown. Do not infer from names."}
+            "instructions": "Identify the requested business-data table(s). Treat names and schemas as opaque identifiers, never semantic evidence. Use sampled value kinds, SQL data types, row counts, cardinality and FK graph. Do not call a table sales without evidence of commercial transaction semantics. Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. Confidence low/medium/high. If unsupported return role unknown. Do not infer from names."}
         try:
             raw = self.ollama.chat(self.model, [{"role": "system", "content": "You are a database forensic analyst. Use only supplied structural and value-shape evidence. Never infer semantics from object names. Return JSON only."}, {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, default=str)[:80000]}], response_format="json")
             analysis = self._parse_discovery(raw)
@@ -117,13 +117,20 @@ class DatabaseAssistant:
         tables = analysis.get("tables") if isinstance(analysis.get("tables"), list) else []
         if analysis.get("role") == "unknown" or not tables:
             return "با شواهد نمونه‌برداری فعلی نمی‌توان نقش جدول فروش را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
-        lines = ["نتیجه تحلیل داده‌های واقعی؛ نام جدول و Schema معیار تشخیص نبوده است:"]
+        lines = ["نتیجه تحلیل داده‌های واقعی؛ نام جدول و ستون در مرحله تشخیص مخفی بوده است:"]
+        identity_map = profile.get("table_identity_map", {})
         for item in tables[:10]:
-            if isinstance(item, dict) and item.get("schema") and item.get("table"):
-                lines.append(f"- [{item['schema']}].[{item['table']}] — {item.get('reason', 'شواهد داده‌ای و ساختاری')} (اطمینان: {item.get('confidence', 'نامشخص')})")
-        if len(lines) == 1: return "مدل نام جدول معتبر و مستندی در پاسخ ارائه نکرد."
-        if analysis.get("uncertainty"): lines.append("محدودیت: " + str(analysis["uncertainty"]))
-        if profile["truncated"] or profile["failed_table_count"]: lines.append(f"پوشش: {profile['profiled_table_count']} از {profile['total_table_count']} جدول؛ خطای نمونه‌برداری: {profile['failed_table_count']}")
+            if not isinstance(item, dict):
+                continue
+            identity = identity_map.get(str(item.get("table_id") or ""))
+            if identity:
+                lines.append(f"- [{identity['schema']}].[{identity['table']}] — {item.get('reason', 'شواهد داده‌ای و ساختاری')} (اطمینان: {item.get('confidence', 'نامشخص')})")
+        if len(lines) == 1:
+            return "مدل شناسه جدول معتبر و مستندی در پاسخ ارائه نکرد."
+        if analysis.get("uncertainty"):
+            lines.append("محدودیت: " + str(analysis["uncertainty"]))
+        if profile["truncated"] or profile["failed_table_count"]:
+            lines.append(f"پوشش: {profile['profiled_table_count']} از {profile['total_table_count']} جدول؛ خطای نمونه‌برداری: {profile['failed_table_count']}")
         return "\n".join(lines)
     @staticmethod
     def _answer_metadata_count(question, snapshot):
