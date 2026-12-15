@@ -86,8 +86,9 @@ class DataProfiler:
         profiled = 0
         failures = []
         cursor = connection.cursor()
+        cursor.timeout = 5
         try:
-            for table in tables[:self.max_tables]:
+            for table_index, table in enumerate(tables[:self.max_tables], start=1):
                 schema = str(table.get("schema_name") or "")
                 name = str(table.get("table_name") or "")
                 table_columns = by_table.get((schema.casefold(), name.casefold()), [])
@@ -148,7 +149,7 @@ class DataProfiler:
                         signals.append("identifier_field")
                     score += col_score
                     value_profiles.append({
-                        "column": col_name,
+                        "column": f"column_{index + 1}",
                         "data_type": data_type,
                         "null_count": row_count - len(non_null),
                         "distinct_sample_count": distinct,
@@ -163,7 +164,7 @@ class DataProfiler:
                     score += 1
                     signals.append("populated_table")
                 ranked.append({
-                    "schema": schema, "table": name, "score": score,
+                    "table_id": f"T{table_index:05d}", "_schema": schema, "_table": name, "score": score,
                     "sampled_rows": row_count, "approximate_row_count": row_estimate,
                     "relationship_count": relationship_count,
                     "signals": sorted(set(signals)),
@@ -174,6 +175,7 @@ class DataProfiler:
 
         ranked.sort(key=lambda item: (item["score"], item["relationship_count"],
                                       item["approximate_row_count"] or 0), reverse=True)
+        identity_map = {item["table_id"]: {"schema": item.pop("_schema"), "table": item.pop("_table")} for item in ranked}
         return {
             "method": "read_only_sample_value_shape_and_catalog_relationship_analysis",
             "profiled_table_count": profiled,
@@ -182,5 +184,6 @@ class DataProfiler:
             "failed_table_count": len(failures),
             "failures": failures[:50],
             "candidates": ranked[:30],
+            "table_identity_map": identity_map,
             "raw_values_disclosed": False,
         }
