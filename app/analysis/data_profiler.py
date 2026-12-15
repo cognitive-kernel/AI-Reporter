@@ -85,7 +85,7 @@ class DataProfiler:
 
         profiles = []
         failures = []
-        cursor = connection.cursor()
+        cursor = connection.cursor() if tables else None
         try:
             for table_index, table in enumerate(tables[:self.max_tables], start=1):
                 schema = str(table.get("schema_name") or "")
@@ -157,7 +157,8 @@ class DataProfiler:
                     ),
                 })
         finally:
-            cursor.close()
+            if cursor is not None:
+                cursor.close()
 
         identity_map = {
             item["table_id"]: {"schema": item["schema"], "table": item["table"]}
