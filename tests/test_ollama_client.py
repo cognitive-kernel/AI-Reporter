@@ -48,6 +48,18 @@ def test_chat_rejects_empty_response(monkeypatch):
         OllamaClient().chat("local-model", [{"role": "user", "content": "hello"}])
 
 
+def test_chat_includes_http_status_and_ollama_error_body(monkeypatch):
+    request = httpx.Request("POST", "http://127.0.0.1:11434/api/chat")
+    response = httpx.Response(400, request=request, text='{"error":"context length exceeded"}')
+
+    def fail(*args, **kwargs):
+        raise httpx.HTTPStatusError("Bad Request", request=request, response=response)
+
+    monkeypatch.setattr(httpx, "post", fail)
+    with pytest.raises(OllamaError, match=r"HTTP 400.*context length exceeded"):
+        OllamaClient().chat("local-model", [{"role": "user", "content": "hello"}])
+
+
 def test_rejects_url_with_embedded_credentials():
     with pytest.raises(ValueError):
         OllamaClient("http://user:password@localhost:11434")
