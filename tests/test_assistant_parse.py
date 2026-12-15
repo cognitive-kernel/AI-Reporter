@@ -23,3 +23,25 @@ def test_parses_json_after_qwen_think_block():
 def test_parses_json_after_leading_model_text():
     raw = 'Here is the requested result:\\n{"sql":"SELECT 1","explanation":"ok"}'
     assert DatabaseAssistant._parse(raw)["sql"] == "SELECT 1"
+
+
+
+def test_metadata_table_count_uses_table_details():
+    snapshot = {
+        "catalog": {
+            "objects": [
+                {"type": "U", "is_ms_shipped": True},
+                {"type": "V", "is_ms_shipped": False},
+            ],
+            "table_details": [
+                {"schema_name": "dbo", "table_name": "TableA"},
+                {"schema_name": "dbo", "table_name": "TableB"},
+                {"schema_name": "SLS3", "table_name": "TableC"},
+            ],
+        }
+    }
+    result = DatabaseAssistant._answer_metadata_count(
+        "این دیتابیس چند تیبل دارد؟", snapshot
+    )
+    assert result["data"]["table_count"] == 3
+    assert "3" in result["answer"]
