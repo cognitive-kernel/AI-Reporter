@@ -1,4 +1,5 @@
 import json
+from decimal import Decimal
 from numbers import Number
 
 from app.knowledge import SchemaRetriever
@@ -82,7 +83,7 @@ class DatabaseAssistant:
             return None
         rows = result.get("rows", [])
         numeric = [row.get(y_key) for row in rows]
-        if not numeric or not all(isinstance(value, Number) and not isinstance(value, bool)
+        if not numeric or not all(isinstance(value, (Number, Decimal)) and not isinstance(value, bool)
                                   for value in numeric):
             return None
         return {"type": chart_type, "title": str(chart.get("title") or "گزارش نموداری")[:160],
