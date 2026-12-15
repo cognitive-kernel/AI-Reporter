@@ -13,11 +13,12 @@ class AssistantError(RuntimeError):
 
 
 class DatabaseAssistant:
-    def __init__(self, ollama: OllamaClient, model: str, max_rows=500, timeout=30):
+    def __init__(self, ollama: OllamaClient, model: str, max_rows=500, timeout=30, knowledge_store=None, snapshot_id=None):
         if not model.strip():
             raise ValueError("An installed Ollama model must be selected")
         self.ollama, self.model = ollama, model
         self.max_rows, self.timeout = max_rows, timeout
+        self.knowledge_store, self.snapshot_id = knowledge_store, snapshot_id
 
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
@@ -86,7 +87,23 @@ class DatabaseAssistant:
         return asks_table and asks_identity
 
     def _discover_table_role(self, connection, question, snapshot):
-        profile = DataProfiler().profile(connection, snapshot)
+        cache_key = question.strip().casefold()
+        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "all_tables")
+                   if self.knowledge_store and self.snapshot_id is not None else None)
+        if profile is None:
+            profile = DataProfiler().profile(connection, snapshot)
+            if self.knowledge_store and self.snapshot_id is not None:
+                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", "all_tables", profile)
+        cached_analysis = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "semantic_discovery", cache_key)
+                           if self.knowledge_store and self.snapshot_id is not None else None)
+        if cached_analysis is not None:
+            return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
+                    "data": {"analysis": cached_analysis, "profile_summary": {
+                        "profiled_table_count": profile["profiled_table_count"],
+                        "total_table_count": profile["total_table_count"],
+                        "failed_table_count": profile["failed_table_count"],
+                        "truncated": profile["truncated"], "raw_values_disclosed": False},
+                        "cache": "hit"}, "chart": None}
         if not profile["candidates"]:
             return {"answer": "برای تشخیص نقش جدول‌ها داده قابل‌تحلیلی به دست نیامد.", "sql": None, "data": {"profile": profile}, "chart": None}
         id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key for key, value in profile["table_identity_map"].items()}
@@ -101,9 +118,12 @@ class DatabaseAssistant:
         try:
             raw = self.ollama.chat(self.model, [{"role": "system", "content": "You are a database forensic analyst. Use only supplied structural and value-shape evidence. Never infer semantics from object names. Return JSON only."}, {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, default=str)[:80000]}], response_format="json")
             analysis = self._parse_discovery(raw)
+            if self.knowledge_store and self.snapshot_id is not None:
+                self.knowledge_store.save_cached_analysis(
+                    self.snapshot_id, "semantic_discovery", cache_key, analysis)
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
-        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False}}, "chart": None}
+        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}}, "chart": None}
 
     @staticmethod
     def _parse_discovery(raw):
