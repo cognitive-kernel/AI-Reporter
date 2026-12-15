@@ -29,6 +29,27 @@ CATALOG_QUERIES = {
 }
 
 
+def _catalog_summary(objects, table_details):
+    type_counts = {}
+    for obj in objects:
+        type_code = obj.get("type") or "UNKNOWN"
+        type_desc = obj.get("type_desc") or type_code
+        entry = type_counts.setdefault(type_code, {"type_desc": type_desc, "count": 0})
+        entry["count"] += 1
+    return {
+        "object_count": len(objects),
+        "object_type_counts": type_counts,
+        "user_table_count": len(table_details),
+        "view_count": type_counts.get("V", {}).get("count", 0),
+        "procedure_count": sum(type_counts.get(code, {}).get("count", 0)
+                               for code in ("P", "PC", "X")),
+        "function_count": sum(type_counts.get(code, {}).get("count", 0)
+                              for code in ("FN", "IF", "TF", "FS", "FT")),
+        "trigger_count": sum(type_counts.get(code, {}).get("count", 0)
+                             for code in ("TR", "TA"))
+    }
+
+
 def inspect_database(connection):
     result = {"catalog": {}, "unavailable": []}
     cursor = connection.cursor()
@@ -45,24 +66,9 @@ def inspect_database(connection):
     finally:
         cursor.close()
     objects = result["catalog"].get("objects", [])
-    type_counts = {}
-    for obj in objects:
-        type_code = obj.get("type") or "UNKNOWN"
-        type_desc = obj.get("type_desc") or type_code
-        entry = type_counts.setdefault(type_code, {"type_desc": type_desc, "count": 0})
-        entry["count"] += 1
-    result["catalog_summary"] = {
-        "object_count": len(objects),
-        "object_type_counts": type_counts,
-        "user_table_count": len(result["catalog"].get("table_details", [])),
-        "view_count": type_counts.get("V", {}).get("count", 0),
-        "procedure_count": sum(type_counts.get(code, {}).get("count", 0)
-                               for code in ("P", "PC", "X")),
-        "function_count": sum(type_counts.get(code, {}).get("count", 0)
-                              for code in ("FN", "IF", "TF", "FS", "FT")),
-        "trigger_count": sum(type_counts.get(code, {}).get("count", 0)
-                             for code in ("TR", "TA"))
-    }
+    result["catalog_summary"] = _catalog_summary(
+        objects, result["catalog"].get("table_details", [])
+    )
     result["coverage"] = {"queried_areas": list(CATALOG_QUERIES),
         "unavailable_count": len(result["unavailable"]),
         "limitations": ["Encrypted module definitions may be hidden.",
