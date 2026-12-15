@@ -1,0 +1,37 @@
+CATALOG_QUERIES = {
+"database": "SELECT name, compatibility_level, collation_name, recovery_model_desc, is_read_only FROM sys.databases WHERE database_id=DB_ID()",
+"schemas": "SELECT s.name,s.schema_id,p.name AS principal_name FROM sys.schemas s LEFT JOIN sys.database_principals p ON p.principal_id=s.principal_id ORDER BY s.name",
+"objects": "SELECT s.name AS schema_name,o.name,o.type,o.type_desc,o.create_date,o.modify_date,o.is_ms_shipped FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id ORDER BY s.name,o.name",
+"columns": "SELECT s.name AS schema_name,o.name AS object_name,c.column_id,c.name AS column_name,TYPE_NAME(c.user_type_id) AS data_type,c.max_length,c.precision,c.scale,c.is_nullable,c.is_identity,c.is_computed,dc.definition AS default_definition FROM sys.columns c JOIN sys.objects o ON o.object_id=c.object_id JOIN sys.schemas s ON s.schema_id=o.schema_id LEFT JOIN sys.default_constraints dc ON dc.object_id=c.default_object_id ORDER BY s.name,o.name,c.column_id",
+"primary_keys": "SELECT s.name AS schema_name,o.name AS table_name,kc.name AS constraint_name,c.name AS column_name,ic.key_ordinal FROM sys.key_constraints kc JOIN sys.objects o ON o.object_id=kc.parent_object_id JOIN sys.schemas s ON s.schema_id=o.schema_id JOIN sys.index_columns ic ON ic.object_id=o.object_id AND ic.index_id=kc.unique_index_id JOIN sys.columns c ON c.object_id=o.object_id AND c.column_id=ic.column_id WHERE kc.type='PK' ORDER BY s.name,o.name,ic.key_ordinal",
+"foreign_keys": "SELECT ps.name AS parent_schema,pt.name AS parent_table,pc.name AS parent_column,rs.name AS referenced_schema,rt.name AS referenced_table,rc.name AS referenced_column,fk.name AS foreign_key_name,fkc.constraint_column_id,fk.delete_referential_action_desc,fk.update_referential_action_desc,fk.is_disabled,fk.is_not_trusted FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id=fk.object_id JOIN sys.tables pt ON pt.object_id=fkc.parent_object_id JOIN sys.schemas ps ON ps.schema_id=pt.schema_id JOIN sys.columns pc ON pc.object_id=pt.object_id AND pc.column_id=fkc.parent_column_id JOIN sys.tables rt ON rt.object_id=fkc.referenced_object_id JOIN sys.schemas rs ON rs.schema_id=rt.schema_id JOIN sys.columns rc ON rc.object_id=rt.object_id AND rc.column_id=fkc.referenced_column_id ORDER BY ps.name,pt.name,fk.name,fkc.constraint_column_id",
+"indexes": "SELECT s.name AS schema_name,o.name AS table_name,i.name AS index_name,i.type_desc,i.is_unique,i.is_primary_key,i.is_disabled,c.name AS column_name,ic.key_ordinal,ic.is_included_column FROM sys.indexes i JOIN sys.objects o ON o.object_id=i.object_id JOIN sys.schemas s ON s.schema_id=o.schema_id LEFT JOIN sys.index_columns ic ON ic.object_id=i.object_id AND ic.index_id=i.index_id LEFT JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id WHERE i.index_id>0 ORDER BY s.name,o.name,i.name,ic.key_ordinal",
+"modules": "SELECT s.name AS schema_name,o.name,o.type_desc,m.definition,m.uses_ansi_nulls,m.uses_quoted_identifier,m.is_schema_bound FROM sys.sql_modules m JOIN sys.objects o ON o.object_id=m.object_id JOIN sys.schemas s ON s.schema_id=o.schema_id ORDER BY s.name,o.name",
+"triggers": "SELECT s.name AS schema_name,o.name,t.is_disabled,t.is_instead_of_trigger,t.parent_class_desc FROM sys.triggers t JOIN sys.objects o ON o.object_id=t.object_id LEFT JOIN sys.schemas s ON s.schema_id=o.schema_id ORDER BY s.name,o.name",
+"synonyms": "SELECT s.name AS schema_name,o.name,sy.base_object_name FROM sys.synonyms sy JOIN sys.objects o ON o.object_id=sy.object_id JOIN sys.schemas s ON s.schema_id=o.schema_id ORDER BY s.name,o.name",
+"dependencies": "SELECT OBJECT_SCHEMA_NAME(referencing_id) AS referencing_schema,OBJECT_NAME(referencing_id) AS referencing_object,referenced_server_name,referenced_database_name,referenced_schema_name,referenced_entity_name,is_schema_bound_reference,is_ambiguous FROM sys.sql_expression_dependencies ORDER BY referencing_schema,referencing_object",
+"sequences": "SELECT SCHEMA_NAME(schema_id) AS schema_name,name,type_desc,start_value,increment,minimum_value,maximum_value,is_cycling,is_cached,current_value FROM sys.sequences ORDER BY schema_name,name",
+"types": "SELECT SCHEMA_NAME(schema_id) AS schema_name,name,is_user_defined,is_assembly_type,is_table_type FROM sys.types WHERE is_user_defined=1 ORDER BY schema_name,name",
+"principals": "SELECT name,type_desc,authentication_type_desc,default_schema_name,is_fixed_role FROM sys.database_principals WHERE principal_id>4 ORDER BY name",
+"permissions": "SELECT USER_NAME(grantee_principal_id) AS grantee,permission_name,state_desc,class_desc,OBJECT_SCHEMA_NAME(major_id) AS schema_name,OBJECT_NAME(major_id) AS object_name FROM sys.database_permissions ORDER BY grantee,permission_name"
+}
+
+def inspect_database(connection):
+    result = {"catalog": {}, "unavailable": []}
+    cursor = connection.cursor()
+    try:
+        for area, query in CATALOG_QUERIES.items():
+            try:
+                cursor.execute(query)
+                names = [column[0] for column in cursor.description or []]
+                result["catalog"][area] = [dict(zip(names, row)) for row in cursor.fetchall()]
+            except Exception as exc:
+                result["unavailable"].append({"area": area, "error": type(exc).__name__})
+    finally:
+        cursor.close()
+    result["coverage"] = {"queried_areas": list(CATALOG_QUERIES),
+        "unavailable_count": len(result["unavailable"]),
+        "limitations": ["Encrypted module definitions may be hidden.",
+        "Server-level objects, SQL Agent jobs, linked-server configuration and external systems are outside database scope.",
+        "Metadata visibility depends on SQL permissions."]}
+    return result
