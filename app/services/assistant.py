@@ -209,24 +209,11 @@ class DatabaseAssistant:
         id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key
                           for key, value in profile["table_identity_map"].items()}
         candidate_ids = {item["table_id"] for item in selected_tables}
-        relationship_graph = []
-        for fk in snapshot.get("catalog", {}).get("foreign_keys", []):
-            source = (str(fk.get("parent_schema") or "").casefold(), str(fk.get("parent_table") or "").casefold())
-            target = (str(fk.get("referenced_schema") or "").casefold(), str(fk.get("referenced_table") or "").casefold())
-            source_id, target_id = id_by_identity.get(source), id_by_identity.get(target)
-            if source_id in candidate_ids or target_id in candidate_ids:
-                if source_id and target_id:
-                    relationship_graph.append({
-                        "from_table_id": source_id,
-                        "to_table_id": target_id,
-                        "foreign_key": {
-                            key: value for key, value in fk.items()
-                            if key not in {"parent_schema", "parent_table",
-                                           "referenced_schema", "referenced_table"}
-                        },
-                    })
-                if len(relationship_graph) >= 120:
-                    break
+        from app.analysis.relationship_graph import build_relationship_evidence
+        relationship_evidence = build_relationship_evidence(
+            snapshot, id_by_identity, candidate_ids, max_hops=4, max_paths=200
+        )
+        relationship_graph = relationship_evidence["direct_relationships"]
         compact_candidates = []
         for candidate in selected_tables:
             compact_candidates.append({**candidate, "columns": candidate.get("columns", [])[:40]})
@@ -239,6 +226,11 @@ class DatabaseAssistant:
             "total_table_count": profile["total_table_count"],
             "candidates": compact_candidates,
             "relationship_graph": relationship_graph,
+            "indirect_relationship_paths": relationship_evidence["indirect_paths"],
+            "relationship_path_limits": {
+                "max_hops": relationship_evidence["max_hops"],
+                "truncated": relationship_evidence["truncated"],
+            },
             "instructions": (
                 "Identify the requested business-data table(s). Table, schema and column "
                 "names are meaningful semantic evidence and must be considered together "
