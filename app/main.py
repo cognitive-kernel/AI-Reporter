@@ -121,7 +121,7 @@ def delete_preferences():
     preferences.clear()
     try:
         _vault().delete_password(CREDENTIAL_SERVICE, "sqlserver-password")
-    except keyring.errors.PasswordDeleteError:
+    except (keyring.errors.PasswordDeleteError, HTTPException):
         pass
     return {"deleted": True}
 
