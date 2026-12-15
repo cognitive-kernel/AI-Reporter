@@ -3,6 +3,7 @@ from decimal import Decimal
 from numbers import Number
 
 from app.knowledge import SchemaRetriever
+from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient, OllamaError
 from app.sqlserver.query import execute_select
 
@@ -24,9 +25,8 @@ class DatabaseAssistant:
         metadata_answer = self._answer_metadata_count(question, schema_snapshot)
         if metadata_answer is not None:
             return metadata_answer
-        table_answer = self._answer_table_candidates(question, schema_snapshot)
-        if table_answer is not None:
-            return table_answer
+        if self._asks_table_discovery(question):
+            return self._discover_table_role(connection, question, schema_snapshot)
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
         messages = [
@@ -79,56 +79,52 @@ class DatabaseAssistant:
             raise AssistantError(str(exc)) from exc
 
     @staticmethod
-    def _answer_table_candidates(question, snapshot):
+    def _asks_table_discovery(question):
         normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        asks_table_name = (
-            any(term in normalized for term in ("اسم", "نام", "کدوم", "کدام", "چیست", "چیه"))
-            and any(term in normalized for term in ("جدول", "تیبل", "table"))
-        )
-        asks_sales = any(term in normalized for term in ("فروش", "sales", "sale"))
-        if not (asks_table_name and asks_sales):
-            return None
+        asks_table = any(term in normalized for term in ("جدول", "تیبل", "table", "مخزن", "محل نگهداری"))
+        asks_identity = any(term in normalized for term in ("اسم", "نام", "کدام", "کدوم", "چیست", "چیه", "پیدا", "تشخیص", "کجاست", "which", "identify", "find"))
+        return asks_table and asks_identity
 
-        catalog = snapshot.get("catalog", {})
-        objects = catalog.get("objects", [])
-        candidates = []
-        seen = set()
-        for obj in objects:
-            if obj.get("type") != "U":
-                continue
-            schema = str(obj.get("schema_name") or "")
-            name = str(obj.get("name") or "")
-            if not (schema.casefold().startswith("sls") or
-                    any(term in name.casefold() for term in ("sales", "sale"))):
-                continue
-            full_name = f"{schema}.{name}" if schema else name
-            if full_name.casefold() not in seen:
-                seen.add(full_name.casefold())
-                candidates.append(full_name)
+    def _discover_table_role(self, connection, question, snapshot):
+        profile = DataProfiler().profile(connection, snapshot)
+        if not profile["candidates"]:
+            return {"answer": "برای تشخیص نقش جدول‌ها داده قابل‌تحلیلی به دست نیامد.", "sql": None, "data": {"profile": profile}, "chart": None}
+        prompt = {"question": question, "analysis_method": profile["method"], "profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "candidates": profile["candidates"], "foreign_keys": snapshot.get("catalog", {}).get("foreign_keys", [])[:5000],
+            "instructions": "Identify the requested business-data table(s). Treat names and schemas as opaque identifiers, never semantic evidence. Use sampled value kinds, SQL data types, row counts, cardinality and FK graph. Do not call a table sales without evidence of commercial transaction semantics. Return JSON: role, tables [{schema,table,reason,confidence}], evidence, uncertainty. Confidence low/medium/high. If unsupported return role unknown. Do not infer from names."}
+        try:
+            raw = self.ollama.chat(self.model, [{"role": "system", "content": "You are a database forensic analyst. Use only supplied structural and value-shape evidence. Never infer semantics from object names. Return JSON only."}, {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, default=str)[:80000]}], response_format="json")
+            analysis = self._parse_discovery(raw)
+        except (OllamaError, ValueError) as exc:
+            raise AssistantError(str(exc)) from exc
+        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False}}, "chart": None}
 
-        candidates.sort(key=str.casefold)
-        if not candidates:
-            return {
-                "answer": "در کاتالوگ اسکن‌شده، جدول کاربری منطبق با نام‌گذاری فروش پیدا نشد.",
-                "sql": None, "data": {"source": "saved_database_catalog", "candidates": []},
-                "chart": None,
-            }
-        shown = candidates[:40]
-        answer = (
-            "جدول‌های کاربری موجود در Schemaهای با پیشوند SLS یا دارای نام Sales/Sale "
-            "در کاتالوگ دیتابیس پیدا شدند. این‌ها نامزدهای مرتبط با فروش هستند؛ "
-            "از روی نام به‌تنهایی نمی‌توان یک جدول را به‌عنوان جدول اصلی فروش تأیید کرد:\\n"
-            + "\\n".join(f"- [{name}]" for name in shown)
-        )
-        if len(candidates) > len(shown):
-            answer += f"\\nو {len(candidates) - len(shown)} جدول دیگر."
-        return {
-            "answer": answer, "sql": None,
-            "data": {"source": "saved_database_catalog", "candidate_count": len(candidates),
-                     "candidates": shown},
-            "chart": None,
-        }
+    @staticmethod
+    def _parse_discovery(raw):
+        text = raw.strip()
+        import re
+        text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
+        if text.startswith(chr(96) * 3):
+            text = text.split("\n", 1)[-1].rsplit(chr(96) * 3, 1)[0].strip()
+        start = text.find("{")
+        if start < 0: raise AssistantError("Model did not return a JSON object")
+        try: value, _ = json.JSONDecoder().raw_decode(text[start:])
+        except json.JSONDecodeError as exc: raise AssistantError("Model did not return valid JSON") from exc
+        if not isinstance(value, dict): raise AssistantError("Model discovery response has an invalid structure")
+        return value
 
+    @staticmethod
+    def _format_discovery_answer(analysis, profile):
+        tables = analysis.get("tables") if isinstance(analysis.get("tables"), list) else []
+        if analysis.get("role") == "unknown" or not tables:
+            return "با شواهد نمونه‌برداری فعلی نمی‌توان نقش جدول فروش را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
+        lines = ["نتیجه تحلیل داده‌های واقعی؛ نام جدول و Schema معیار تشخیص نبوده است:"]
+        for item in tables[:10]:
+            if isinstance(item, dict) and item.get("schema") and item.get("table"):
+                lines.append(f"- [{item['schema']}].[{item['table']}] — {item.get('reason', 'شواهد داده‌ای و ساختاری')} (اطمینان: {item.get('confidence', 'نامشخص')})")
+        if len(lines) == 1: return "مدل نام جدول معتبر و مستندی در پاسخ ارائه نکرد."
+        if analysis.get("uncertainty"): lines.append("محدودیت: " + str(analysis["uncertainty"]))
+        if profile["truncated"] or profile["failed_table_count"]: lines.append(f"پوشش: {profile['profiled_table_count']} از {profile['total_table_count']} جدول؛ خطای نمونه‌برداری: {profile['failed_table_count']}")
+        return "\n".join(lines)
     @staticmethod
     def _answer_metadata_count(question, snapshot):
         normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
