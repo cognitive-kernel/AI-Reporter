@@ -64,5 +64,5 @@ def test_profiles_tables_even_when_names_have_no_business_keywords():
         "foreign_keys": [],
     }}
     result = DataProfiler().profile(connection, snapshot)
-    assert result["candidates"][0]["table"] == "t_908"
+    assert result["table_identity_map"][result["candidates"][0]["table_id"]]["table"] == "t_908"
     assert "numeric_measure" in result["candidates"][0]["signals"]
