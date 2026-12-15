@@ -123,3 +123,82 @@ def test_discovery_prompt_budget_reduces_candidate_count_after_column_compaction
     parsed = json.loads(serialized)
     assert len(serialized) <= 5000
     assert 0 < len(parsed["candidates"]) < 100
+
+
+def test_relationship_evidence_finds_indirect_fk_path_and_preserves_direction():
+    from app.analysis.relationship_graph import build_relationship_evidence
+
+    snapshot = {"catalog": {"foreign_keys": [
+        {"parent_schema": "dbo", "parent_table": "InvoiceLine",
+         "referenced_schema": "dbo", "referenced_table": "Invoice",
+         "constraint_name": "FK_Line_Invoice", "parent_column": "InvoiceID",
+         "referenced_column": "InvoiceID"},
+        {"parent_schema": "dbo", "parent_table": "Invoice",
+         "referenced_schema": "dbo", "referenced_table": "Customer",
+         "constraint_name": "FK_Invoice_Customer", "parent_column": "CustomerID",
+         "referenced_column": "CustomerID"},
+    ]}}
+    ids = {
+        ("dbo", "invoiceline"): "T00001",
+        ("dbo", "invoice"): "T00002",
+        ("dbo", "customer"): "T00003",
+    }
+
+    result = build_relationship_evidence(snapshot, ids, {"T00001", "T00003"})
+    assert result["direct_relationships"] == [
+        {
+            "from_table_id": "T00001", "to_table_id": "T00002",
+            "direction": "declared_fk",
+            "foreign_key": {
+                "constraint_name": "FK_Line_Invoice",
+                "parent_column": "InvoiceID",
+                "referenced_column": "InvoiceID",
+            },
+        },
+        {
+            "from_table_id": "T00002", "to_table_id": "T00003",
+            "direction": "declared_fk",
+            "foreign_key": {
+                "constraint_name": "FK_Invoice_Customer",
+                "parent_column": "CustomerID",
+                "referenced_column": "CustomerID",
+            },
+        },
+    ]
+    assert len(result["indirect_paths"]) == 1
+    path = result["indirect_paths"][0]
+    assert path["table_ids"] == ["T00001", "T00002", "T00003"]
+    assert path["hop_count"] == 2
+    assert path["evidence_type"] == "foreign_key_path"
+    assert path["steps"][1]["declared_from_table_id"] == "T00002"
+
+
+def test_relationship_evidence_does_not_invent_paths_without_fk_edges():
+    from app.analysis.relationship_graph import build_relationship_evidence
+
+    result = build_relationship_evidence(
+        {"catalog": {"foreign_keys": []}},
+        {("dbo", "a"): "T00001", ("dbo", "b"): "T00002"},
+        {"T00001", "T00002"},
+    )
+    assert result["direct_relationships"] == []
+    assert result["indirect_paths"] == []
+
+
+def test_relationship_evidence_respects_hop_limit_and_path_limit():
+    from app.analysis.relationship_graph import build_relationship_evidence
+
+    fks = []
+    for left, right in [("A", "B"), ("B", "C"), ("C", "D")]:
+        fks.append({
+            "parent_schema": "dbo", "parent_table": left,
+            "referenced_schema": "dbo", "referenced_table": right,
+            "constraint_name": f"FK_{left}_{right}",
+        })
+    ids = {("dbo", name.casefold()): f"T{i:05d}"
+           for i, name in enumerate("ABCD", start=1)}
+    limited = build_relationship_evidence(
+        {"catalog": {"foreign_keys": fks}}, ids,
+        {"T00001", "T00004"}, max_hops=2,
+    )
+    assert limited["indirect_paths"] == []
