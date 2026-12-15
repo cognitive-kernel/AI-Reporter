@@ -38,7 +38,7 @@ class DatabaseAssistant:
                 "relationships, procedures, functions, triggers, permissions, and actual "
                 "stored data. For data questions write useful aggregate/report SELECT queries "
                 "when appropriate. For chart/report requests, chart may be an object with "
-                "type (bar, line, or pie), title, x_key, and y_key using exact result column "
+                "type (bar, line, pie, doughnut, area, or scatter), title, x_key, and y_key using exact result column "
                 "names; otherwise chart must be null. Choose a chart only when result columns "
                 "support it. Do not return Markdown or prose outside JSON."
             )},
@@ -79,7 +79,7 @@ class DatabaseAssistant:
         chart_type = chart.get("type")
         x_key, y_key = chart.get("x_key"), chart.get("y_key")
         columns = result.get("columns", [])
-        if chart_type not in {"bar", "line", "pie"} or x_key not in columns or y_key not in columns:
+        if chart_type not in {"bar", "line", "pie", "doughnut", "area", "scatter"} or x_key not in columns or y_key not in columns:
             return None
         rows = result.get("rows", [])
         numeric = [row.get(y_key) for row in rows]
