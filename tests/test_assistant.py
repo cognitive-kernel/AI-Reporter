@@ -75,3 +75,27 @@ def test_assistant_rejects_model_generated_mutation():
             connection, "delete orders", _snapshot()
         )
     assert connection.cursor_called is False
+
+
+
+def test_table_discovery_intent_is_language_aware_and_not_name_dependent():
+    assert DatabaseAssistant._asks_table_discovery("اسم جدول فروش چیه؟") is True
+    assert DatabaseAssistant._asks_table_discovery("which table stores transactions?") is True
+    assert DatabaseAssistant._asks_table_discovery("show me sales totals") is False
+
+
+def test_discovery_resolves_anonymous_model_table_id_after_analysis():
+    profile = {
+        "table_identity_map": {"T00003": {"schema": "hidden", "table": "x_17"}},
+        "truncated": False,
+        "failed_table_count": 0,
+    }
+    answer = DatabaseAssistant._format_discovery_answer(
+        {"role": "sales_transaction", "tables": [
+            {"table_id": "T00003", "reason": "date and monetary measures with linked details",
+             "confidence": "medium"}
+        ]},
+        profile,
+    )
+    assert "[hidden].[x_17]" in answer
+    assert "date and monetary measures" in answer
