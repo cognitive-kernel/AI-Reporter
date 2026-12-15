@@ -39,6 +39,12 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
         "message": "catalog not available: unsupported catalog column",
     }]
     assert len(result["catalog"]) == len(CATALOG_QUERIES) - 1
+    columns_query = CATALOG_QUERIES["columns"]
+    assert "JOIN sys.tables" in columns_query
+    assert "t.is_ms_shipped=0" in columns_query
+    assert "ORDER BY" not in columns_query
+    assert "CONVERT(nvarchar(100),current_value)" in CATALOG_QUERIES["sequences"]
+    assert "CONVERT(nvarchar(max),value)" in CATALOG_QUERIES["extended_properties"]
     assert connection.fake_cursor.closed is True
 
 
