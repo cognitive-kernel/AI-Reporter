@@ -1,8 +1,11 @@
 from urllib.parse import urlparse
+
 import httpx
+
 
 class OllamaError(RuntimeError):
     pass
+
 
 class OllamaClient:
     """Standalone Ollama HTTP client; independent from other repositories."""

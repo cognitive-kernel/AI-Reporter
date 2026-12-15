@@ -1,6 +1,7 @@
 from app.security import validate_read_only_query
 from app.sqlserver.connection import SqlServerError
 
+
 def execute_select(connection, sql, max_rows=500, timeout=30):
     safe_sql = validate_read_only_query(sql)
     cursor = connection.cursor()
@@ -13,7 +14,7 @@ def execute_select(connection, sql, max_rows=500, timeout=30):
         rows = cursor.fetchmany(max_rows + 1)
         truncated = len(rows) > max_rows
         rows = rows[:max_rows]
-        return {"columns": columns, "rows": [dict(zip(columns, row)) for row in rows],
+        return {"columns": columns, "rows": [dict(zip(columns, row, strict=False)) for row in rows],
                 "row_count": len(rows), "truncated": truncated, "sql": safe_sql}
     finally:
         cursor.close()

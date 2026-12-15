@@ -27,6 +27,7 @@ CATALOG_QUERIES = {
 "fulltext_indexes": "SELECT OBJECT_SCHEMA_NAME(object_id) AS schema_name,OBJECT_NAME(object_id) AS object_name,unique_index_id,fulltext_catalog_id,is_enabled,change_tracking_state_desc FROM sys.fulltext_indexes ORDER BY schema_name,object_name"
 }
 
+
 def inspect_database(connection):
     result = {"catalog": {}, "unavailable": []}
     cursor = connection.cursor()
@@ -35,7 +36,9 @@ def inspect_database(connection):
             try:
                 cursor.execute(query)
                 names = [column[0] for column in cursor.description or []]
-                result["catalog"][area] = [dict(zip(names, row)) for row in cursor.fetchall()]
+                result["catalog"][area] = [
+                    dict(zip(names, row, strict=False)) for row in cursor.fetchall()
+                ]
             except Exception as exc:
                 result["unavailable"].append({"area": area, "error": type(exc).__name__})
     finally:

@@ -1,8 +1,10 @@
-from dataclasses import dataclass
 import re
+from dataclasses import dataclass
+
 
 class SqlServerError(RuntimeError):
     pass
+
 
 @dataclass(frozen=True)
 class SqlServerCredentials:
@@ -24,8 +26,10 @@ class SqlServerCredentials:
         if not 1 <= self.port <= 65535:
             raise ValueError("SQL Server port is out of range")
 
+
 def _odbc_value(value):
     return "{" + value.replace("}", "}}") + "}"
+
 
 def connect(credentials, timeout=10):
     credentials.validate()

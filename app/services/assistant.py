@@ -1,9 +1,12 @@
 import json
+
 from app.ollama import OllamaClient, OllamaError
 from app.sqlserver.query import execute_select
 
+
 class AssistantError(RuntimeError):
     pass
+
 
 class DatabaseAssistant:
     def __init__(self, ollama: OllamaClient, model: str, max_rows=500, timeout=30):
