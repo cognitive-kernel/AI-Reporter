@@ -1,4 +1,5 @@
 import json
+from numbers import Number
 
 from app.knowledge import SchemaRetriever
 from app.ollama import OllamaClient, OllamaError
@@ -23,14 +24,22 @@ class DatabaseAssistant:
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
         messages = [
             {"role": "system", "content": (
-                "You are a SQL Server reporting assistant. Return ONLY JSON with keys "
-                "sql and explanation. sql must be exactly one read-only T-SQL SELECT query. "
-                "Never use DML, DDL, EXEC, stored procedures, SELECT INTO, dynamic SQL, "
-                "OPENROWSET, OPENQUERY, linked servers, sequence advancement, or side effects. "
-                "Use only objects and columns present in the supplied catalog. If the catalog "
-                "does not support the question, return {\"sql\": null, \"explanation\": "
-                "\"Insufficient schema information\"}. Do not invent table or column names. "
-                "Never request credentials or expose secrets."
+                "You are an expert SQL Server database analyst and reporting assistant. "
+                "Return ONLY JSON with keys sql, explanation, and chart. sql must be exactly "
+                "one read-only T-SQL SELECT query. Never use DML, DDL, EXEC, stored procedures, "
+                "SELECT INTO, dynamic SQL, OPENROWSET, OPENQUERY, linked servers, sequence "
+                "advancement, or side effects. Use only objects and columns present in the "
+                "supplied catalog. If the catalog does not support the question, return "
+                "{\"sql\":null,\"explanation\":\"Insufficient schema information\","
+                "\"chart\":null}. Do not invent table or column names. Never request "
+                "credentials or expose secrets. Support questions about database structure, "
+                "schemas, tables, views, columns, data types, keys, constraints, indexes, "
+                "relationships, procedures, functions, triggers, permissions, and actual "
+                "stored data. For data questions write useful aggregate/report SELECT queries "
+                "when appropriate. For chart/report requests, chart may be an object with "
+                "type (bar, line, or pie), title, x_key, and y_key using exact result column "
+                "names; otherwise chart must be null. Choose a chart only when result columns "
+                "support it. Do not return Markdown or prose outside JSON."
             )},
             {"role": "user", "content": f"Database catalog JSON:\n{schema_context}\n\nQuestion:\n{question}"}
         ]
@@ -39,17 +48,45 @@ class DatabaseAssistant:
             payload = self._parse(raw)
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
-                return {"answer": str(payload.get("explanation") or "برای پاسخ به این سؤال اطلاعات ساختاری کافی وجود ندارد."),
-                        "sql": None, "data": None}
+                return {"answer": str(payload.get("explanation") or
+                    "برای پاسخ به این سؤال اطلاعات ساختاری کافی وجود ندارد."),
+                    "sql": None, "data": None, "chart": None}
             result = execute_select(connection, sql, self.max_rows, self.timeout)
             summary = self.ollama.chat(self.model, [
-                {"role": "system", "content": "Answer the user's database question using only the supplied query result. If no rows are returned, say so. Do not infer facts absent from the result. Respond in the language of the question."},
-                {"role": "user", "content": f"Question: {question}\nResult JSON: {json.dumps(result, ensure_ascii=False, default=str)[:50000]}"}
+                {"role": "system", "content": (
+                    "Write a clear database report answering the user's question using only "
+                    "the supplied query result. Include meaningful totals, comparisons, units, "
+                    "and caveats when supported. If no rows are returned, say so. Do not infer "
+                    "facts absent from the result. Respond in the language of the question."
+                )},
+                {"role": "user", "content": (
+                    f"Question: {question}\nResult JSON: "
+                    f"{json.dumps(result, ensure_ascii=False, default=str)[:50000]}"
+                )}
             ])
+            chart = self._validated_chart(payload.get("chart"), result)
             return {"answer": summary, "sql": result["sql"],
-                    "data": {k: v for k, v in result.items() if k != "sql"}}
+                    "data": {k: v for k, v in result.items() if k != "sql"},
+                    "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
+
+    @staticmethod
+    def _validated_chart(chart, result):
+        if not isinstance(chart, dict):
+            return None
+        chart_type = chart.get("type")
+        x_key, y_key = chart.get("x_key"), chart.get("y_key")
+        columns = result.get("columns", [])
+        if chart_type not in {"bar", "line", "pie"} or x_key not in columns or y_key not in columns:
+            return None
+        rows = result.get("rows", [])
+        numeric = [row.get(y_key) for row in rows]
+        if not numeric or not all(isinstance(value, Number) and not isinstance(value, bool)
+                                  for value in numeric):
+            return None
+        return {"type": chart_type, "title": str(chart.get("title") or "گزارش نموداری")[:160],
+                "x_key": x_key, "y_key": y_key}
 
     @staticmethod
     def _parse(raw):
@@ -60,6 +97,6 @@ class DatabaseAssistant:
             value = json.loads(text)
         except json.JSONDecodeError as exc:
             raise AssistantError("Model did not return valid JSON") from exc
-        if not isinstance(value, dict) or set(value) - {"sql", "explanation"}:
+        if not isinstance(value, dict) or set(value) - {"sql", "explanation", "chart"}:
             raise AssistantError("Model response has an invalid structure")
         return value
