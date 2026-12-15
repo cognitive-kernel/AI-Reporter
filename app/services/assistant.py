@@ -89,7 +89,14 @@ class DatabaseAssistant:
         profile = DataProfiler().profile(connection, snapshot)
         if not profile["candidates"]:
             return {"answer": "برای تشخیص نقش جدول‌ها داده قابل‌تحلیلی به دست نیامد.", "sql": None, "data": {"profile": profile}, "chart": None}
-        prompt = {"question": question, "analysis_method": profile["method"], "profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "candidates": profile["candidates"], "foreign_keys": snapshot.get("catalog", {}).get("foreign_keys", [])[:5000],
+        id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key for key, value in profile["table_identity_map"].items()}
+        relationship_graph = []
+        for fk in snapshot.get("catalog", {}).get("foreign_keys", []):
+            source = (str(fk.get("parent_schema") or "").casefold(), str(fk.get("parent_table") or "").casefold())
+            target = (str(fk.get("referenced_schema") or "").casefold(), str(fk.get("referenced_table") or "").casefold())
+            if source in id_by_identity and target in id_by_identity:
+                relationship_graph.append({"from_table_id": id_by_identity[source], "to_table_id": id_by_identity[target]})
+        prompt = {"question": question, "analysis_method": profile["method"], "profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "candidates": profile["candidates"], "relationship_graph": relationship_graph[:5000],
             "instructions": "Identify the requested business-data table(s). Treat names and schemas as opaque identifiers, never semantic evidence. Use sampled value kinds, SQL data types, row counts, cardinality and FK graph. Do not call a table sales without evidence of commercial transaction semantics. Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. Confidence low/medium/high. If unsupported return role unknown. Do not infer from names."}
         try:
             raw = self.ollama.chat(self.model, [{"role": "system", "content": "You are a database forensic analyst. Use only supplied structural and value-shape evidence. Never infer semantics from object names. Return JSON only."}, {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, default=str)[:80000]}], response_format="json")
