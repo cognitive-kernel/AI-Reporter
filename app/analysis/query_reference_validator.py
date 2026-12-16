@@ -1,0 +1,138 @@
+"""Fail-closed validation of SQL query references against a database snapshot."""
+import sqlglot
+from sqlglot import exp
+
+
+class UnknownDatabaseReference(ValueError):
+    """Raised when a generated query references an object outside the snapshot."""
+
+
+def _key(schema, name):
+    return (str(schema or "").casefold(), str(name or "").casefold())
+
+
+def _catalog_objects(snapshot):
+    catalog = snapshot.get("catalog", {}) if isinstance(snapshot, dict) else {}
+    objects = {}
+    for item in catalog.get("table_details", []):
+        schema, name = item.get("schema_name"), item.get("table_name")
+        if schema and name:
+            objects[_key(schema, name)] = {
+                "schema": str(schema), "name": str(name), "kind": "table",
+            }
+    for item in catalog.get("objects", []):
+        type_code = str(item.get("type") or "").upper()
+        type_desc = str(item.get("type_desc") or "").upper()
+        if type_code not in {"U", "V"} and type_desc not in {
+            "USER_TABLE", "VIEW",
+        }:
+            continue
+        schema, name = item.get("schema_name"), item.get("name")
+        if schema and name:
+            kind = "view" if type_code == "V" or type_desc == "VIEW" else "table"
+            objects.setdefault(_key(schema, name), {
+                "schema": str(schema), "name": str(name), "kind": kind,
+            })
+
+    columns = {}
+    for item in catalog.get("columns", []):
+        schema = item.get("schema_name")
+        table = item.get("object_name")
+        column = item.get("column_name")
+        if schema and table and column:
+            columns.setdefault(_key(schema, table), set()).add(str(column).casefold())
+    return objects, columns
+
+
+def validate_query_references(sql, snapshot):
+    """Validate all base table and resolvable column names against the saved catalog."""
+    try:
+        statements = [item for item in sqlglot.parse(sql, read="tsql") if item is not None]
+    except (sqlglot.errors.ParseError, ValueError) as exc:
+        raise UnknownDatabaseReference("SQL references could not be validated") from exc
+    if len(statements) != 1 or not isinstance(statements[0], exp.Query):
+        raise UnknownDatabaseReference("Exactly one query is required for catalog validation")
+
+    objects, columns = _catalog_objects(snapshot)
+    if not objects:
+        raise UnknownDatabaseReference("The database snapshot contains no table or view identities")
+
+    tree = statements[0]
+    cte_names = {
+        str(cte.alias_or_name).casefold()
+        for cte in tree.find_all(exp.CTE) if cte.alias_or_name
+    }
+    projection_aliases = {
+        str(expression.alias_or_name).casefold()
+        for select in tree.find_all(exp.Select)
+        for expression in select.expressions
+        if expression.alias_or_name
+    }
+
+    by_name = {}
+    for identity, item in objects.items():
+        by_name.setdefault(identity[1], []).append((identity, item))
+
+    aliases = {}
+    referenced = []
+    for table in tree.find_all(exp.Table):
+        name = str(table.name or "").strip()
+        if not name or name.casefold() in cte_names:
+            continue
+        schema = str(table.db or "").strip()
+        if schema:
+            identity = _key(schema, name)
+            item = objects.get(identity)
+        else:
+            matches = by_name.get(name.casefold(), [])
+            item = matches[0][1] if len(matches) == 1 else None
+            identity = matches[0][0] if len(matches) == 1 else None
+        if item is None or identity is None:
+            raise UnknownDatabaseReference(
+                f"Table or view is not present in the scanned catalog: {name}"
+            )
+        alias = str(table.alias_or_name or name).casefold()
+        aliases[alias] = (identity, item)
+        aliases.setdefault(name.casefold(), (identity, item))
+        referenced.append(identity)
+
+    for column in tree.find_all(exp.Column):
+        name = str(column.name or "").strip()
+        if not name or name == "*":
+            continue
+        qualifier = str(column.table or "").casefold()
+        if qualifier in cte_names:
+            continue
+        if not qualifier and name.casefold() in projection_aliases:
+            continue
+
+        if qualifier:
+            target = aliases.get(qualifier)
+            if target is None:
+                # A three-part column may specify schema.table.column.
+                target = aliases.get(str(column.table or "").casefold())
+            if target is None:
+                raise UnknownDatabaseReference(
+                    f"Column qualifier is not a referenced catalog object: {qualifier}"
+                )
+            identity, item = target
+            available = columns.get(identity, set())
+            if item["kind"] == "view" and not available:
+                continue
+            if name.casefold() not in available:
+                raise UnknownDatabaseReference(
+                    f"Column is not present in the scanned catalog: "
+                    f"{item['schema']}.{item['name']}.{name}"
+                )
+            continue
+
+        if not referenced:
+            # Scalar expressions such as SELECT 1 have no catalog column references.
+            continue
+        if not any(name.casefold() in columns.get(identity, set())
+                   for identity in set(referenced)):
+            raise UnknownDatabaseReference(
+                f"Unqualified column is not present on any referenced table: {name}"
+            )
+
+    return sql
