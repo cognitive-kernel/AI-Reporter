@@ -4,7 +4,7 @@ This module produces hypotheses only. It never treats a table/column name or an
 unconstrained column match as proof of business meaning or a join.
 """
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 
 
 ROLE_TERMS = {
@@ -50,12 +50,16 @@ def _table_signals(table):
     return table_tokens, column_roles, fk_count
 
 
-def discover_business_concepts(profile, snapshot=None):
+def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
     """Return explainable business-role hypotheses and header/detail candidates."""
     profile = profile if isinstance(profile, dict) else {}
-    tables = [item for item in profile.get("tables", []) if isinstance(item, dict)]
+    allowed_ids = {str(value) for value in candidate_ids} if candidate_ids is not None else None
+    tables = [
+        item for item in profile.get("tables", [])
+        if isinstance(item, dict)
+        and (allowed_ids is None or str(item.get("table_id") or "") in allowed_ids)
+    ]
     identities = profile.get("table_identity_map", {})
-    by_id = {str(item.get("table_id")): item for item in tables if item.get("table_id")}
     hypotheses = []
     features_by_id = {}
 
