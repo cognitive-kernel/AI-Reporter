@@ -297,49 +297,107 @@ class DatabaseAssistant:
 
     @staticmethod
     def _fit_discovery_prompt(prompt, max_chars=90000):
-        # Reduce structured evidence before serialization. Never slice JSON text:
-        # doing so can silently corrupt the payload and discard its closing syntax.
+        # Compact every evidence family deterministically while preserving table
+        # identity and valid JSON. Relationship hints were previously omitted
+        # from the reduction loop and could alone exceed the entire budget.
         compact = json.loads(json.dumps(prompt, ensure_ascii=False, default=str))
-        while len(json.dumps(compact, ensure_ascii=False, default=str)) > max_chars:
+
+        def size():
+            return len(json.dumps(compact, ensure_ascii=False, default=str))
+
+        def trim_list(key, minimum=0):
+            values = compact.get(key, [])
+            if isinstance(values, list) and len(values) > minimum:
+                compact[key] = values[:max(minimum, len(values) // 2)]
+                return True
+            return False
+
+        while size() > max_chars:
             candidates = compact.get("candidates", [])
-            if any(len(item.get("columns", [])) > 8 for item in candidates):
-                for item in candidates:
-                    columns = item.get("columns", [])
-                    if len(columns) > 8:
-                        item["columns"] = columns[:max(8, len(columns) // 2)]
-                continue
-            if len(candidates) > 8:
-                compact["candidates"] = candidates[:max(8, len(candidates) // 2)]
-                continue
-            graph = compact.get("relationship_graph", [])
-            if len(graph) > 20:
-                compact["relationship_graph"] = graph[:max(20, len(graph) // 2)]
-                continue
-            paths = compact.get("indirect_relationship_paths", [])
-            if len(paths) > 10:
-                compact["indirect_relationship_paths"] = paths[:max(10, len(paths) // 2)]
-                continue
-            # Keep table identity and core evidence; discard bulky optional metadata.
+            changed = False
+
+            # First reduce column payloads but retain their names and SQL types.
             for item in candidates:
-                item.pop("columns", None)
-                item.pop("sampled_rows", None)
-                item.pop("approximate_row_count", None)
+                columns = item.get("columns", []) if isinstance(item, dict) else []
+                if len(columns) > 8:
+                    item["columns"] = columns[:max(8, len(columns) // 2)]
+                    changed = True
+            if changed:
+                continue
+
+            # Relationship evidence is optional and may be much larger than the
+            # table candidates. Reduce it before discarding candidate identities.
+            for key, minimum in (
+                ("unconstrained_relationships", 0),
+                ("indirect_relationship_paths", 0),
+                ("relationship_graph", 0),
+            ):
+                if trim_list(key, minimum):
+                    changed = True
+                    break
+            if changed:
+                continue
+
+            if trim_list("candidates", 1):
+                continue
+
+            # Keep compact, useful column signatures for the remaining tables.
+            for item in candidates:
+                columns = item.get("columns", []) if isinstance(item, dict) else []
+                if columns:
+                    item["columns"] = [
+                        {key: column.get(key) for key in
+                         ("column", "column_name", "data_type", "is_nullable",
+                          "semantic_tokens", "sample_value_kinds")
+                         if key in column}
+                        for column in columns[:12] if isinstance(column, dict)
+                    ]
+                    changed = True
+            if changed and size() <= max_chars:
+                break
+            if changed:
+                continue
+
+            # Drop nonessential per-table profiling details, retaining identity.
+            for item in candidates:
+                if not isinstance(item, dict):
+                    continue
+                for key in ("columns", "sampled_rows", "approximate_row_count",
+                            "sample_statistics", "semantic_tokens",
+                            "relationship_count", "description"):
+                    item.pop(key, None)
             compact["relationship_graph"] = [
                 {"from_table_id": edge.get("from_table_id"),
                  "to_table_id": edge.get("to_table_id")}
                 for edge in compact.get("relationship_graph", [])
+                if isinstance(edge, dict)
             ]
             compact["indirect_relationship_paths"] = [
                 {"table_ids": path.get("table_ids"),
                  "hop_count": path.get("hop_count"),
                  "evidence_type": path.get("evidence_type")}
                 for path in compact.get("indirect_relationship_paths", [])
+                if isinstance(path, dict)
             ]
-            break
-        serialized = json.dumps(compact, ensure_ascii=False, default=str)
-        if len(serialized) > max_chars:
-            raise AssistantError("Discovery evidence exceeds the configured prompt budget")
-        return serialized
+            compact.pop("unconstrained_relationships", None)
+            compact.pop("search_scope", None)
+            compact.pop("analysis_method", None)
+            compact.pop("relationship_path_limits", None)
+            compact.pop("instructions", None)
+            if size() <= max_chars:
+                break
+
+            # If even the minimum evidence is too large, progressively retain
+            # fewer candidate identities rather than failing on optional data.
+            if trim_list("candidates", 1):
+                continue
+            if size() > max_chars:
+                raise AssistantError(
+                    "Discovery question and minimum table identities exceed "
+                    "the configured prompt budget"
+                )
+
+        return json.dumps(compact, ensure_ascii=False, default=str)
 
     @staticmethod
     def _parse_discovery(raw):
