@@ -1,3 +1,5 @@
+import json
+
 import pytest
 
 from app.services.assistant import AssistantError, DatabaseAssistant
@@ -127,7 +129,7 @@ def test_assistant_replaces_summary_with_unsupported_numeric_claims():
 ])
 def test_assistant_rejects_sql_references_outside_scanned_catalog(sql):
     ollama = FakeOllama([
-        __import__("json").dumps({"sql": sql, "explanation": ""}),
+        json.dumps({"sql": sql, "explanation": ""}),
     ])
     connection = FakeConnection()
 
