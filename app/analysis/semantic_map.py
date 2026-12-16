@@ -17,7 +17,7 @@ def build_semantic_map(profile, snapshot=None):
         for column in item.get("columns", []):
             if not isinstance(column, dict):
                 continue
-            columns.append({
+            column_item = {
                 "column": column.get("column"),
                 "data_type": column.get("data_type"),
                 "semantic_roles": column.get("semantic_roles", []),
@@ -27,7 +27,13 @@ def build_semantic_map(profile, snapshot=None):
                 "sample_null_ratio": column.get("sample_null_ratio"),
                 "sample_distinct_count": column.get("sample_distinct_count"),
                 "sample_distinct_ratio": column.get("sample_distinct_ratio"),
-            })
+            }
+            from app.analysis.hypothesis_confidence import assess_column_role_hypothesis
+            column_item["semantic_role_confidence"] = {
+                role: assess_column_role_hypothesis(column, role)
+                for role in sorted(set(column.get("semantic_roles") or []))
+            }
+            columns.append(column_item)
         tables.append({
             "table_id": table_id,
             "schema": identity.get("schema") or item.get("schema"),
@@ -52,7 +58,9 @@ def build_semantic_map(profile, snapshot=None):
         "from_table_id", "to_table_id", "from_table", "to_table",
         "evidence_type", "shared_distinct_value_count",
         "smaller_sample_coverage", "larger_sample_coverage",
-        "confidence", "verified", "limitations",
+        "confidence", "confidence_score", "confidence_assessment",
+        "confidence_evidence_kinds", "verified", "validation_status",
+        "validation", "limitations",
     )
     endpoint_fields = {"schema", "table", "column", "data_type"}
     relationships = []
