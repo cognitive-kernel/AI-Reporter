@@ -21,6 +21,8 @@ def _catalog_objects(snapshot):
                 "schema": str(schema), "name": str(name), "kind": "table",
             }
     for item in catalog.get("objects", []):
+        if item.get("is_ms_shipped"):
+            continue
         type_code = str(item.get("type") or "").upper()
         type_desc = str(item.get("type_desc") or "").upper()
         if type_code not in {"U", "V"} and type_desc not in {
