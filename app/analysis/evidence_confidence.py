@@ -17,6 +17,11 @@ _FAMILY_BY_KIND = {
     "read_only_validation": "live_validation",
     "business_rule_validation": "business_rule_validation",
     "independent_cross_check": "independent_cross_check",
+    "sampled_value_overlap": "value_overlap",
+    "compatible_data_types": "type_compatibility",
+    "sample_coverage": "sample_coverage",
+    "column_cardinality": "cardinality",
+    "column_value_semantics": "value_semantics",
 }
 
 
