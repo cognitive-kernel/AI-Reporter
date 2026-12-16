@@ -808,7 +808,7 @@ class DatabaseAssistant:
     @staticmethod
     def _validate_report_intent(question, sql):
         normalized = str(question).casefold().replace("ي", "ی").replace("ك", "ک")
-        count_requested = any(term in normalized for term in (
+        count_mentioned = any(term in normalized for term in (
             "تعداد", "چند", "count", "how many",
         ))
         sum_requested = any(term in normalized for term in (
@@ -817,6 +817,9 @@ class DatabaseAssistant:
         average_requested = any(term in normalized for term in (
             "میانگین", "متوسط", "average", "avg", "mean",
         ))
+        count_requested = count_mentioned and not (sum_requested or average_requested)
+        if count_mentioned and (sum_requested or average_requested):
+            count_requested = bool(re.search(r"\\sو\\s|\\band\\b", normalized))
         aggregate_requested = count_requested or sum_requested or average_requested
         grouping_requested = any(term in normalized for term in (
             "به تفکیک", "بر اساس", "گروه بندی", "گروه‌بندی",
