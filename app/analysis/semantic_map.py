@@ -1,0 +1,63 @@
+"""Versioned, persistent semantic map assembled from database evidence."""
+
+VERSION = "semantic_map_v1"
+
+
+def build_semantic_map(profile, snapshot=None):
+    """Build a reusable semantic index without retaining raw sampled cell values."""
+    profile = profile if isinstance(profile, dict) else {}
+    identities = profile.get("table_identity_map", {})
+    tables = []
+    for item in profile.get("tables", []):
+        if not isinstance(item, dict):
+            continue
+        table_id = str(item.get("table_id") or "")
+        identity = identities.get(table_id, {})
+        columns = []
+        for column in item.get("columns", []):
+            if not isinstance(column, dict):
+                continue
+            columns.append({
+                "column": column.get("column"),
+                "data_type": column.get("data_type"),
+                "semantic_roles": column.get("semantic_roles", []),
+                "sample_value_semantics": column.get("sample_value_semantics", {}),
+                "sample_value_kinds": column.get("sample_value_kinds", {}),
+                "sample_non_null_count": column.get("sample_non_null_count"),
+                "sample_null_ratio": column.get("sample_null_ratio"),
+                "sample_distinct_count": column.get("sample_distinct_count"),
+                "sample_distinct_ratio": column.get("sample_distinct_ratio"),
+            })
+        tables.append({
+            "table_id": table_id,
+            "schema": identity.get("schema") or item.get("schema"),
+            "table": identity.get("table") or item.get("table"),
+            "column_count": item.get("column_count"),
+            "profiled_column_count": item.get("profiled_column_count"),
+            "sampled_rows": item.get("sampled_rows"),
+            "approximate_row_count": item.get("approximate_row_count"),
+            "declared_relationship_count": item.get("relationship_count", 0),
+            "columns": columns,
+        })
+
+    from app.analysis.business_concepts import discover_business_concepts
+    from app.analysis.structural_roles import discover_structural_roles
+
+    concepts = discover_business_concepts(profile, snapshot)
+    structural = discover_structural_roles(profile, snapshot)
+    data_relationships = profile.get("data_relationships") or {
+        "relationships": [], "raw_values_disclosed": False,
+    }
+    return {
+        "method": VERSION,
+        "profile_version": profile.get("method"),
+        "tables": tables,
+        "business_concept_evidence": concepts,
+        "structural_role_evidence": structural,
+        "data_relationship_evidence": data_relationships,
+        "table_count": len(tables),
+        "business_concept_hypothesis_count": concepts.get("hypothesis_count", 0),
+        "structural_hypothesis_count": structural.get("hypothesis_count", 0),
+        "data_relationship_count": len(data_relationships.get("relationships", [])),
+        "raw_values_disclosed": False,
+    }
