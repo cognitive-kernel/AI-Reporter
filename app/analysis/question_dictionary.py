@@ -77,7 +77,7 @@ def relevant_dictionary_entries(entries, candidate_tables, limit=12):
     for position, item in enumerate(entries if isinstance(entries, list) else []):
         if not isinstance(item, dict) or item.get("version") != DICTIONARY_VERSION:
             continue
-        if item.get("reusable_as_fact") is not False:
+        if item.get("reusable_as_fact") is True:
             continue
         tables = {str(value).casefold() for value in item.get("tables", [])}
         overlap = len(candidates & tables)
