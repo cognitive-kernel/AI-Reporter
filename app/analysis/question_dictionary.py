@@ -1,0 +1,85 @@
+"""Compact, snapshot-scoped semantic question dictionary.
+
+Entries retain query intent and catalog-validated object references only. Query
+results, parameter values, credentials and sampled cell values are never stored.
+"""
+import hashlib
+import re
+
+import sqlglot
+from sqlglot import exp
+
+
+DICTIONARY_VERSION = "question_dictionary_v1"
+INDEX_KEY = "recent"
+
+
+def _bounded_strings(values, limit=20, width=160):
+    if not isinstance(values, (list, tuple)):
+        return []
+    result = []
+    for value in values:
+        item = str(value or "").strip()
+        if item and item not in result:
+            result.append(item[:width])
+        if len(result) >= limit:
+            break
+    return result
+
+
+def build_question_dictionary(question, sql, semantic_dictionary=None, snapshot_id=None):
+    """Build a reusable entry from a validated SELECT and optional model intent."""
+    tree = sqlglot.parse_one(sql, read="tsql")
+    tables = sorted({
+        ".".join(part for part in (table.db, table.name) if part)
+        for table in tree.find_all(exp.Table) if table.name
+    })
+    columns = sorted({
+        ".".join(part for part in (column.table, column.name) if part)
+        for column in tree.find_all(exp.Column) if column.name and column.name != "*"
+    })
+    aggregates = sorted({
+        node.sql_name().upper()
+        for node in tree.walk()
+        if isinstance(node, exp.AggFunc)
+    })
+    joins = sum(1 for _ in tree.find_all(exp.Join))
+    grouped = tree.args.get("group") is not None
+    ordered = tree.args.get("order") is not None
+    intent_data = semantic_dictionary if isinstance(semantic_dictionary, dict) else {}
+    normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
+    fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    intent = str(intent_data.get("intent") or "").strip()[:500]
+    concepts = _bounded_strings(intent_data.get("concepts"), 12)
+    return {
+        "version": DICTIONARY_VERSION,
+        "snapshot_id": snapshot_id,
+        "question_fingerprint": fingerprint,
+        "intent": intent,
+        "concepts": concepts,
+        "tables": tables[:40],
+        "columns": columns[:100],
+        "operations": {
+            "aggregates": aggregates,
+            "grouped": grouped,
+            "ordered": ordered,
+            "join_count": joins,
+        },
+        "evidence_status": "query_references_validated_against_snapshot",
+        "reusable_as_fact": False,
+    }
+
+
+def relevant_dictionary_entries(entries, candidate_tables, limit=12):
+    """Return prior mappings that overlap current schema-grounded candidates."""
+    candidates = {str(value).casefold() for value in candidate_tables or []}
+    ranked = []
+    for item in entries if isinstance(entries, list) else []:
+        if not isinstance(item, dict) or item.get("version") != DICTIONARY_VERSION:
+            continue
+        tables = {str(value).casefold() for value in item.get("tables", [])}
+        overlap = len(candidates & tables)
+        if overlap:
+            ranked.append((overlap, item))
+    ranked.sort(key=lambda pair: pair[0], reverse=True)
+    return [item for _, item in ranked[:max(1, int(limit))]]
