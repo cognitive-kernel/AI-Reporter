@@ -58,6 +58,7 @@ def build_semantic_map(profile, snapshot=None):
         "from_table_id", "to_table_id", "from_table", "to_table",
         "evidence_type", "shared_distinct_value_count",
         "smaller_sample_coverage", "larger_sample_coverage",
+        "max_shared_value_fanout", "validation_ambiguity",
         "confidence", "confidence_score", "confidence_assessment",
         "confidence_evidence_kinds", "verified", "validation_status",
         "validation", "limitations",
