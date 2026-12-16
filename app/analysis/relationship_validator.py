@@ -156,10 +156,17 @@ def validate_sample_value_relationships(
                 if (left_to_right >= min_matches and right_to_left >= min_matches
                         and left_coverage >= min_sample_coverage
                         and right_coverage >= min_sample_coverage):
-                    result["verified"] = True
-                    result["confidence"] = "high"
-                    result["validation_status"] = "validated_read_only_join"
-                    validated += 1
+                    if int(link.get("max_shared_value_fanout") or 0) > 2:
+                        result["validation_status"] = "ambiguous_shared_value_fanout"
+                        result["validation_ambiguity"] = (
+                            "The same sampled values occur in more than two columns; "
+                            "the join predicate matches but the relationship is ambiguous."
+                        )
+                    else:
+                        result["verified"] = True
+                        result["confidence"] = "high"
+                        result["validation_status"] = "validated_read_only_join"
+                        validated += 1
                 else:
                     result["validation_status"] = "probable_only_live_join_not_confirmed"
             except Exception as exc:
