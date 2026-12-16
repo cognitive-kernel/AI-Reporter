@@ -88,6 +88,18 @@ class DatabaseAssistant:
         self.max_rows, self.timeout = max_rows, timeout
         self.knowledge_store, self.snapshot_id = knowledge_store, snapshot_id
 
+    def _semantic_memory_context(self, source):
+        if not self.knowledge_store or not source:
+            return []
+        corrections = self.knowledge_store.get_semantic_corrections(source, limit=30)
+        return [{
+            "object_type": item["object_type"],
+            "object_key": item["object_key"],
+            "confirmed_role": item["confirmed_role"],
+            "note": str(item.get("note") or "")[:300],
+            "status": "user_confirmed",
+        } for item in corrections]
+
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
@@ -119,7 +131,7 @@ class DatabaseAssistant:
                 ][:50]
                 if self.knowledge_store and schema_snapshot.get("source"):
                     context_payload["user_confirmed_semantic_corrections"] = (
-                        self.knowledge_store.get_semantic_corrections(schema_snapshot["source"], limit=30)
+                        self._semantic_memory_context(schema_snapshot["source"])
                     )
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
@@ -326,7 +338,7 @@ class DatabaseAssistant:
 
     def _discover_table_role(self, connection, question, snapshot):
         corrections = (
-            self.knowledge_store.get_semantic_corrections(snapshot.get("source"), limit=30)
+            self._semantic_memory_context(snapshot.get("source"))
             if self.knowledge_store and snapshot.get("source") else []
         )
         correction_fingerprint = (
