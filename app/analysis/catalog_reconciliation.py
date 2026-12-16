@@ -12,10 +12,15 @@ def reconcile_catalog_object_counts(objects, reference_counts):
         _key(item.get("schema_name"), item.get("type"))
         for item in (objects or [])
     )
-    reference = Counter(
-        _key(item.get("schema_name"), item.get("type"))
-        for item in (reference_counts or [])
-    )
+    reference = Counter()
+    for item in reference_counts or []:
+        key = _key(item.get("schema_name"), item.get("type"))
+        try:
+            count = int(item.get("object_count") or 0)
+        except (TypeError, ValueError):
+            count = 0
+        reference[key] += count
+
     keys = sorted(set(scanned) | set(reference))
     differences = [
         {
