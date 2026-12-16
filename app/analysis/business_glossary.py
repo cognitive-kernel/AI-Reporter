@@ -10,7 +10,7 @@ CONCEPT_TERMS = {
     },
     "inventory": {
         "fa": ["انبار", "موجودی", "گردش کالا", "رسید", "حواله"],
-        "en": ["inventory", "stock", "warehouse", "goods movement"],
+        "en": ["inventory", "stock", "warehouse", "goods movement", "quantity", "qty"],
     },
     "finance": {
         "fa": ["مالی", "حسابداری", "دفتر کل", "پرداخت", "دریافت"],
