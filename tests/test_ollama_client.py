@@ -38,7 +38,7 @@ def test_chat_uses_deterministic_options_and_strips_reasoning(monkeypatch):
 
     def fake_post(*args, **kwargs):
         captured.update(kwargs["json"])
-        return FakeResponse({"message": {"content": "<think>internal reasoning</think>{\\"ok\\":true}"}})
+        return FakeResponse({"message": {"content": '<think>internal reasoning</think>{"ok":true}'}})
 
     monkeypatch.setattr(httpx, "post", fake_post)
     result = OllamaClient().chat(
