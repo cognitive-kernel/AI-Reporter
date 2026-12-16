@@ -21,3 +21,12 @@ def test_classifies_persian_column_names():
     assert "customer" in classify_column({"column_name": "شناسه_مشتری", "data_type": "int"})
     assert "amount" in classify_column({"column_name": "مبلغ_نهایی", "data_type": "decimal"})
     assert "quantity" in classify_column({"column_name": "تعداد_کالا", "data_type": "int"})
+
+
+def test_classifies_discount_and_tax_as_distinct_business_roles():
+    discount = classify_column({"column_name": "DiscountAmount", "data_type": "decimal"})
+    tax = classify_column({"column_name": "VATAmount", "data_type": "money"})
+    persian_tax = classify_column({"column_name": "مبلغ_مالیات", "data_type": "decimal"})
+    assert {"amount", "discount"} <= set(discount)
+    assert {"amount", "tax"} <= set(tax)
+    assert {"amount", "tax"} <= set(persian_tax)
