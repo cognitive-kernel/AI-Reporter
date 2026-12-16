@@ -2,6 +2,7 @@ import re
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
+from math import isfinite, sqrt
 
 
 SAMPLE_ROWS_PER_TABLE = 8
@@ -51,10 +52,54 @@ def _value_kind(value):
     return "text"
 
 
+
+def _sample_statistics(values, sampled_rows, data_type):
+    non_null = [value for value in values if value is not None]
+    distinct_count = len({str(value) for value in non_null})
+    result = {
+        "sample_non_null_count": len(non_null),
+        "sample_null_count": sampled_rows - len(non_null),
+        "sample_distinct_count": distinct_count,
+        "sample_null_ratio": ((sampled_rows - len(non_null)) / sampled_rows
+                              if sampled_rows else None),
+        "sample_distinct_ratio": (distinct_count / len(non_null)
+                                  if non_null else None),
+    }
+    kind = str(data_type or "").casefold()
+    if kind in NUMERIC_TYPES and non_null:
+        numbers = []
+        for value in non_null:
+            try:
+                number = float(value)
+                if isfinite(number):
+                    numbers.append(number)
+            except (TypeError, ValueError, OverflowError):
+                continue
+        if numbers:
+            mean = sum(numbers) / len(numbers)
+            result.update({
+                "sample_min": min(numbers), "sample_max": max(numbers),
+                "sample_mean": mean,
+                "sample_stddev": sqrt(sum((n - mean) ** 2 for n in numbers) / len(numbers)),
+            })
+    elif kind in DATE_TYPES and non_null:
+        try:
+            result.update({"sample_min": min(non_null).isoformat(),
+                           "sample_max": max(non_null).isoformat()})
+        except (TypeError, ValueError, AttributeError):
+            pass
+    elif kind in TEXT_TYPES and non_null:
+        lengths = [len(str(value)) for value in non_null]
+        result.update({"sample_min_length": min(lengths),
+                       "sample_max_length": max(lengths),
+                       "sample_mean_length": sum(lengths) / len(lengths)})
+    return result
+
+
 class DataProfiler:
     """Read-only database-wide table profiling; raw cell values never leave this class."""
 
-    VERSION = "database_wide_profile_v3"
+    VERSION = "database_wide_profile_v4"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS):
@@ -123,8 +168,7 @@ class DataProfiler:
                                 "data_type": data_type,
                                 "is_nullable": bool(col.get("is_nullable", True)),
                                 "is_identity": bool(col.get("is_identity", False)),
-                                "null_count": sampled_rows - len(non_null),
-                                "distinct_sample_count": len({str(value) for value in non_null}),
+                                **_sample_statistics(values, sampled_rows, data_type),
                                 "sample_value_kinds": dict(kinds),
                                 "semantic_tokens": sorted(set(re.findall(
                                     r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(col["column_name"]).replace("_", " ")).casefold()
