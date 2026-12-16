@@ -808,10 +808,16 @@ class DatabaseAssistant:
     @staticmethod
     def _validate_report_intent(question, sql):
         normalized = str(question).casefold().replace("ي", "ی").replace("ك", "ک")
-        aggregate_requested = any(term in normalized for term in (
-            "تعداد", "جمع", "مجموع", "میانگین", "متوسط",
-            "count", "sum", "total", "average", "avg", "mean", "how many",
+        count_requested = any(term in normalized for term in (
+            "تعداد", "چند", "count", "how many",
         ))
+        sum_requested = any(term in normalized for term in (
+            "جمع", "مجموع", "کل مبلغ", "sum", "total",
+        ))
+        average_requested = any(term in normalized for term in (
+            "میانگین", "متوسط", "average", "avg", "mean",
+        ))
+        aggregate_requested = count_requested or sum_requested or average_requested
         grouping_requested = any(term in normalized for term in (
             "به تفکیک", "بر اساس", "گروه بندی", "گروه‌بندی",
             "ماهانه", "روزانه", "هفتگی", "سالانه", "روند",
@@ -823,10 +829,22 @@ class DatabaseAssistant:
             tree = sqlglot.parse_one(sql, read="tsql")
         except sqlglot.errors.ParseError as exc:
             raise AssistantError("ساختار گزارش تجمیعی قابل بررسی نیست؛ پرس‌وجو اجرا نشد.") from exc
-        if not any(isinstance(node, exp.AggFunc) for node in tree.walk()):
+        aggregate_functions = {
+            str(node.sql_name()).upper()
+            for node in tree.walk() if isinstance(node, exp.AggFunc)
+        }
+        required = []
+        if count_requested:
+            required.append("COUNT")
+        if sum_requested:
+            required.append("SUM")
+        if average_requested:
+            required.append("AVG")
+        missing = [name for name in required if name not in aggregate_functions]
+        if missing:
             raise AssistantError(
-                "این سؤال به محاسبه تجمیعی نیاز دارد؛ SQL باید از COUNT، SUM، AVG یا تابع "
-                "تجمیعی مناسب استفاده کند. هیچ ردیفی برای محاسبه در برنامه دریافت نشد."
+                "این سؤال به تابع تجمیعی " + " و ".join(missing)
+                + " نیاز دارد؛ SQL باید همان محاسبه را در دیتابیس انجام دهد."
             )
         if grouping_requested and tree.args.get("group") is None:
             raise AssistantError(
