@@ -141,3 +141,32 @@ def test_assistant_rejects_sql_references_outside_scanned_catalog(sql):
     assert result["data"]["validation"] == "catalog_reference_rejected"
     assert "کاتالوگ" in result["answer"]
     assert connection.cursor_called is False
+
+
+def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
+    profile = {
+        "table_identity_map": {
+            "T1": {"schema": "dbo", "table": "invoice_header"},
+        },
+    }
+    analysis = {
+        "role": "sales",
+        "tables": [{
+            "table_id": "T1", "reason": "invoice evidence", "confidence": "medium",
+        }],
+        "business_concept_evidence": {"concepts": {"sales": [{
+            "table_id": "T1", "confidence": "medium",
+        }]}},
+        "business_glossary": {"entries": [{
+            "concept": "sales",
+            "terms": {"fa": ["فروش", "فاکتور"], "en": ["sales", "invoice"]},
+            "objects": [{"schema": "dbo", "table": "invoice_header"}],
+        }]},
+    }
+
+    answer = DatabaseAssistant._format_discovery_answer(analysis, profile)
+
+    assert "واژه‌نامه موقت" in answer
+    assert "فاکتور" in answer
+    assert "invoice" in answer
+    assert "[dbo].[invoice_header]" in answer
