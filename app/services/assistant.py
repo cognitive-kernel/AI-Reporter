@@ -686,6 +686,10 @@ class DatabaseAssistant:
             not category_x or distinct_x < 2 or distinct_x > 12
         ):
             return None
+        if chart_type in {"pie", "doughnut"} and (
+            any(value < 0 for value in y_values) or sum(y_values) <= 0
+        ):
+            return None
         if chart_type == "scatter" and (not numeric_x or len(rows) < 2):
             return None
         return {"type": chart_type, "title": str(chart.get("title") or "گزارش نموداری")[:160],
