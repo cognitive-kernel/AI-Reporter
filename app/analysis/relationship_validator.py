@@ -165,6 +165,8 @@ def validate_sample_value_relationships(
             except Exception as exc:
                 result["validation_status"] = "query_failed"
                 result["validation_error_type"] = type(exc).__name__
+            from app.analysis.hypothesis_confidence import assess_relationship_hypothesis
+            result.update(assess_relationship_hypothesis(result))
             relationships.append(result)
     finally:
         if cursor is not None:
