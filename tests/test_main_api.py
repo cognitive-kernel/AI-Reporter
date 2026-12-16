@@ -3,6 +3,7 @@ from fastapi.testclient import TestClient
 
 import app.main as main
 from app.knowledge import KnowledgeStore
+from app.settings_store import SettingsStore
 
 
 @pytest.fixture
@@ -88,3 +89,35 @@ def test_scan_returns_bad_request_when_sql_connection_fails(client, monkeypatch)
     })
     assert response.status_code == 400
     assert response.json()["detail"] == "connection failed"
+
+
+def test_saved_preferences_keep_password_only_in_os_credential_vault(
+    client, tmp_path, monkeypatch,
+):
+    class FakeVault:
+        password = None
+
+        def set_password(self, service, username, password):
+            self.password = password
+
+        def get_password(self, service, username):
+            return self.password
+
+    vault = FakeVault()
+    monkeypatch.setattr(main, "preferences", SettingsStore(tmp_path / "prefs.sqlite3"))
+    monkeypatch.setattr(main, "_vault", lambda: vault)
+    monkeypatch.setattr(main, "ollama", object())
+
+    response = client.put("/api/settings", json={
+        "host": "sql01",
+        "database": "Reporting",
+        "username": "reader",
+        "password": "do-not-store-in-sqlite",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["has_password"] is True
+    assert vault.password == "do-not-store-in-sqlite"
+    saved = main.preferences.load()
+    assert "password" not in saved
+    assert "do-not-store-in-sqlite" not in repr(saved)
