@@ -29,7 +29,7 @@ def test_dictionary_extracts_only_validated_query_references_and_intent_shape():
     assert "operational margin" not in str(entry)
 
 
-def test_dictionary_retrieval_uses_current_candidate_table_overlap():
+def test_dictionary_retrieval_prioritizes_overlap_then_keeps_recent_semantic_hints():
     entries = [
         {"version": DICTIONARY_VERSION, "tables": ["dbo.Q9"],
          "intent": "first mapping"},
@@ -41,7 +41,9 @@ def test_dictionary_retrieval_uses_current_candidate_table_overlap():
 
     result = relevant_dictionary_entries(entries, {"dbo.q9"})
 
-    assert [item["intent"] for item in result] == ["first mapping"]
+    assert [item["intent"] for item in result] == [
+        "first mapping", "unrelated mapping"
+    ]
 
 
 def test_dictionary_does_not_store_raw_question_or_query_parameter_values():
