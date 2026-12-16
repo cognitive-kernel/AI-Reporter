@@ -77,6 +77,22 @@ class DatabaseAssistant:
                 return {"answer": str(payload.get("explanation") or
                     "برای پاسخ به این سؤال اطلاعات ساختاری کافی وجود ندارد."),
                     "sql": None, "data": None, "chart": None}
+            from app.analysis.query_reference_validator import (
+                UnknownDatabaseReference, validate_query_references,
+            )
+            try:
+                sql = validate_query_references(sql, schema_snapshot)
+            except UnknownDatabaseReference as exc:
+                return {
+                    "answer": (
+                        "نام جدول یا ستون تولیدشده با کاتالوگ اسکن‌شده تطبیق ندارد؛ "
+                        "برای جلوگیری از پاسخ حدسی، هیچ کوئری اجرا نشد."
+                    ),
+                    "sql": None,
+                    "data": {"validation": "catalog_reference_rejected",
+                             "reason": str(exc)},
+                    "chart": None,
+                }
             result = execute_select(connection, sql, self.max_rows, self.timeout)
             summary = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
