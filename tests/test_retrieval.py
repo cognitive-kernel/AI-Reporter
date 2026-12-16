@@ -79,3 +79,19 @@ def test_prompt_defaults_are_bounded_for_local_eight_billion_model():
     assert len(payload["object_index"]) <= 100
     assert len(payload["relevant_objects"]) <= 8
     assert len(payload["relevant_columns"]) <= 200
+
+
+def test_prompt_budget_also_compacts_attached_data_profile():
+    result = SchemaRetriever.to_prompt_json({
+        "relevant_objects": [{"name": "T"}],
+        "database_wide_data_profile": [
+            {"table": f"T{i}", "columns": [{"column": f"C{j}", "shape": "x" * 100}
+                                             for j in range(50)]}
+            for i in range(30)
+        ],
+    }, max_chars=5000)
+
+    payload = json.loads(result)
+    assert len(result) <= 5000
+    assert payload["relevant_objects"]
+    assert len(payload["database_wide_data_profile"]) < 30
