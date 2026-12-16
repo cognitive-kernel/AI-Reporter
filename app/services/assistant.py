@@ -244,62 +244,68 @@ class DatabaseAssistant:
     @staticmethod
     def _rank_profile_tables(profile, question, limit=8):
         expanded = expand_business_terms(question)
+        links = (profile.get("data_relationships") or {}).get("relationships", [])
+        link_counts = {}
+        for link in links:
+            for table_id in (link.get("from_table_id"), link.get("to_table_id")):
+                if table_id:
+                    link_counts[table_id] = link_counts.get(table_id, 0) + 1
+
+        date_types = {
+            "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset",
+        }
+        numeric_types = {
+            "tinyint", "smallint", "int", "bigint", "decimal", "numeric",
+            "money", "smallmoney", "float", "real",
+        }
         ranked = []
         for table in profile.get("tables", []):
+            columns = table.get("columns", [])
             table_tokens = set(table.get("semantic_tokens", []))
             column_tokens = set()
-            for column in table.get("columns", []):
+            for column in columns:
                 column_tokens.update(column.get("semantic_tokens", []))
-            score = len(expanded & table_tokens) * 12 + len(expanded & column_tokens) * 4
+            lexical_score = (
+                len(expanded & table_tokens) * 12
+                + len(expanded & column_tokens) * 4
+            )
+            date_count = sum(
+                str(column.get("data_type") or "").casefold() in date_types
+                or bool({"date", "date_like"} & set(
+                    (column.get("sample_value_kinds") or {}).keys()
+                ))
+                for column in columns
+            )
+            numeric_count = sum(
+                str(column.get("data_type") or "").casefold() in numeric_types
+                or bool({"numeric", "numeric_like"} & set(
+                    (column.get("sample_value_kinds") or {}).keys()
+                ))
+                for column in columns
+            )
+            value_semantic_count = sum(
+                bool(column.get("sample_value_semantics")) for column in columns
+            )
+            link_count = link_counts.get(table.get("table_id"), 0)
+            declared_links = int(table.get("relationship_count") or 0)
+            evidence = {
+                "date_columns": date_count,
+                "numeric_columns": numeric_count,
+                "value_semantic_columns": value_semantic_count,
+                "sampled_relationships": link_count,
+                "declared_relationships": declared_links,
+            }
+            structural_score = (
+                link_count * 8 + declared_links * 5 + date_count * 2
+                + numeric_count * 2 + value_semantic_count * 3
+            )
+            score = lexical_score + structural_score
             if score:
-                ranked.append((score, "lexical", {}, table))
-
-        if not ranked:
-            links = (profile.get("data_relationships") or {}).get("relationships", [])
-            link_counts = {}
-            for link in links:
-                for table_id in (link.get("from_table_id"), link.get("to_table_id")):
-                    if table_id:
-                        link_counts[table_id] = link_counts.get(table_id, 0) + 1
-            date_types = {
-                "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset",
-            }
-            numeric_types = {
-                "tinyint", "smallint", "int", "bigint", "decimal", "numeric",
-                "money", "smallmoney", "float", "real",
-            }
-            for table in profile.get("tables", []):
-                columns = table.get("columns", [])
-                date_count = sum(
-                    str(column.get("data_type") or "").casefold() in date_types
-                    or bool({"date", "date_like"} & set(
-                        (column.get("sample_value_kinds") or {}).keys()
-                    ))
-                    for column in columns
+                method = (
+                    "lexical_and_structural" if lexical_score and structural_score
+                    else "lexical" if lexical_score else "structural_evidence"
                 )
-                numeric_count = sum(
-                    str(column.get("data_type") or "").casefold() in numeric_types
-                    or "numeric" in (column.get("sample_value_kinds") or {})
-                    for column in columns
-                )
-                value_semantic_count = sum(
-                    bool(column.get("sample_value_semantics")) for column in columns
-                )
-                link_count = link_counts.get(table.get("table_id"), 0)
-                declared_links = int(table.get("relationship_count") or 0)
-                evidence = {
-                    "date_columns": date_count,
-                    "numeric_columns": numeric_count,
-                    "value_semantic_columns": value_semantic_count,
-                    "sampled_relationships": link_count,
-                    "declared_relationships": declared_links,
-                }
-                score = (
-                    link_count * 8 + declared_links * 5 + date_count * 2
-                    + numeric_count * 2 + value_semantic_count * 3
-                )
-                if score:
-                    ranked.append((score, "structural_evidence", evidence, table))
+                ranked.append((score, method, evidence, table))
 
         ranked.sort(key=lambda item: (
             item[0], item[3].get("relationship_count", 0),
