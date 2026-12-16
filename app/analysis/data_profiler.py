@@ -113,7 +113,7 @@ def _sample_statistics(values, sampled_rows, data_type):
 class DataProfiler:
     """Read-only database-wide table profiling; raw cell values never leave this class."""
 
-    VERSION = "database_wide_profile_v7"
+    VERSION = "database_wide_profile_v8"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS,
