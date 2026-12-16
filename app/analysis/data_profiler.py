@@ -117,11 +117,13 @@ class DataProfiler:
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS,
-                 sensitive_name_patterns=None, excluded_types=None):
+                 sensitive_name_patterns=None, excluded_types=None,
+                 query_timeout_seconds=5):
         self.sample_rows = max(1, int(sample_rows))
         # None means every eligible column. Kept for backwards-compatible injection.
         self.max_columns = max_columns
         self.max_tables = max(1, int(max_tables))
+        self.query_timeout_seconds = max(1, int(query_timeout_seconds))
         patterns = (DEFAULT_SENSITIVE_NAME_PATTERNS if sensitive_name_patterns is None
                     else tuple(sensitive_name_patterns))
         self.sensitive_name = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
@@ -152,6 +154,8 @@ class DataProfiler:
         failures = []
         sample_value_sets = []
         cursor = connection.cursor() if tables else None
+        if cursor is not None:
+            cursor.timeout = self.query_timeout_seconds
         try:
             for table_index, table in enumerate(tables[:self.max_tables], start=1):
                 schema = str(table.get("schema_name") or "")
@@ -286,6 +290,7 @@ class DataProfiler:
                 "sample_rows_per_table": self.sample_rows,
                 "max_tables": self.max_tables,
                 "max_columns_per_table": self.max_columns,
+                "query_timeout_seconds": self.query_timeout_seconds,
                 "sensitive_name_filter_enabled": self.sensitive_name is not None,
                 "value_relationship_discovery": "sample_overlap_without_raw_value_retention",
                 "excluded_sql_types": sorted(self.excluded_types),
