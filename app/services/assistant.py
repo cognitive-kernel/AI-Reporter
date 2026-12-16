@@ -240,6 +240,10 @@ class DatabaseAssistant:
                 "app.analysis.business_concepts",
                 fromlist=["discover_business_concepts"],
             ).discover_business_concepts(profile, snapshot, candidate_ids),
+            "structural_role_hypotheses": __import__(
+                "app.analysis.structural_roles",
+                fromlist=["discover_structural_roles"],
+            ).discover_structural_roles(profile, snapshot, candidate_ids)["hypotheses"],
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
@@ -303,6 +307,10 @@ class DatabaseAssistant:
         )
         from app.analysis.business_concepts import discover_business_concepts
         analysis["business_concept_evidence"] = discover_business_concepts(profile, snapshot)
+        from app.analysis.structural_roles import discover_structural_roles
+        analysis["structural_role_evidence"] = discover_structural_roles(
+            profile, snapshot, candidate_ids
+        )
         return analysis
 
     @staticmethod
@@ -339,6 +347,7 @@ class DatabaseAssistant:
             # table candidates. Reduce it before discarding candidate identities.
             for key, minimum in (
                 ("business_concept_hypotheses", 0),
+                ("structural_role_hypotheses", 0),
                 ("unconstrained_relationships", 0),
                 ("indirect_relationship_paths", 0),
                 ("relationship_graph", 0),
@@ -394,6 +403,7 @@ class DatabaseAssistant:
             ]
             compact.pop("unconstrained_relationships", None)
             compact.pop("business_concept_hypotheses", None)
+            compact.pop("structural_role_hypotheses", None)
             compact.pop("search_scope", None)
             compact.pop("analysis_method", None)
             compact.pop("relationship_path_limits", None)
@@ -461,6 +471,20 @@ class DatabaseAssistant:
                     f"- الگوی احتمالی سربرگ/ردیف: [{header.get('schema')}].[{header.get('table')}] "
                     f"← [{detail.get('schema')}].[{detail.get('table')}] "
                     "(بر اساس FK و نقش ستون‌ها؛ هنوز تأیید تجاری نشده)"
+                )
+        structural = analysis.get("structural_role_evidence") or {}
+        structural_labels = {
+            "history_or_audit": "تاریخچه/ممیزی/لاگ",
+            "reference": "جدول مرجع",
+            "junction": "جدول واسط",
+            "detail": "جدول جزئیات",
+        }
+        for item in structural.get("hypotheses", [])[:20]:
+            if item.get("table"):
+                lines.append(
+                    f"- فرضیه ساختاری «{structural_labels.get(item.get('role'), item.get('role'))}»: "
+                    f"[{item.get('schema')}].[{item.get('table')}] "
+                    "(تأییدنشده؛ نیازمند بررسی داده و قواعد کاربردی)"
                 )
         for item in tables[:10]:
             if not isinstance(item, dict):
