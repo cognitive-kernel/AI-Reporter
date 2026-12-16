@@ -70,6 +70,7 @@ def validate_sample_value_relationships(
             (relationship_evidence or {}).get("relationships", [])
         ):
             result = dict(link)
+            result["verified"] = False
             if index >= max_relationships:
                 result["validation_status"] = "not_attempted_limit"
                 relationships.append(result)
@@ -151,8 +152,9 @@ def validate_sample_value_relationships(
         "relationships": relationships,
         "validation_attempted_count": attempted,
         "validated_relationship_count": validated,
-        "validation_truncated": len(relationships) < len(
-            (relationship_evidence or {}).get("relationships", [])
+        "validation_truncated": any(
+            item.get("validation_status") == "not_attempted_limit"
+            for item in relationships
         ),
         "method": "sample_overlap_with_parameterized_read_only_join_validation_v1",
         "raw_values_disclosed": False,
