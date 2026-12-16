@@ -318,3 +318,29 @@ def test_resolve_persian_dates_ignores_invalid_calendar_dates():
     from app.services.assistant import resolve_persian_dates
 
     assert resolve_persian_dates("تاریخ 1405/13/01 و 1405/12/30") == []
+
+
+def test_sql_parameter_validation_requires_exact_placeholder_count():
+    from app.services.assistant import AssistantError
+
+    sql = "SELECT id FROM dbo.Items WHERE created_at >= ? AND created_at < ?"
+    assert DatabaseAssistant._validate_query_parameters(
+        sql, ["2026-10-21", "2026-10-22"]
+    ) == ["2026-10-21", "2026-10-22"]
+
+    with pytest.raises(AssistantError, match="تعداد پارامترها"):
+        DatabaseAssistant._validate_query_parameters(sql, ["2026-10-21"])
+
+    with pytest.raises(AssistantError, match="نوع"):
+        DatabaseAssistant._validate_query_parameters(
+            "SELECT id FROM dbo.Items WHERE id = ?", [{"unsafe": "value"}]
+        )
+
+
+def test_sql_parameter_validation_rejects_unbound_values():
+    from app.services.assistant import AssistantError
+
+    with pytest.raises(AssistantError, match="تعداد پارامترها"):
+        DatabaseAssistant._validate_query_parameters(
+            "SELECT id FROM dbo.Items", ["unexpected"]
+        )
