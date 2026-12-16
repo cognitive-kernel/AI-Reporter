@@ -70,5 +70,5 @@ def build_coverage_diagnostics(catalog, unavailable, module_analysis=None):
         },
         "unavailable_areas": sorted(failed_areas),
         "limitations": limitations,
-        "complete": not limitations[:3],
+        "complete": bool(server) and permission.get("view_definition") == 1 and not failed_areas and not hidden_modules,
     }
