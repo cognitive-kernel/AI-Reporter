@@ -52,7 +52,7 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     }]
     assert len(result["catalog"]) == len(CATALOG_QUERIES) - 1
     columns_query = CATALOG_QUERIES["columns"]
-    assert "JOIN sys.objects o" in columns_query
+    assert "FROM sys.objects o" in columns_query
     assert "o.type IN ('U','V')" in columns_query
     assert "o.is_ms_shipped=0" in columns_query
     assert "ORDER BY" not in columns_query
