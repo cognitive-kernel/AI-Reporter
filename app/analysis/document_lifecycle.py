@@ -9,7 +9,6 @@ required, and labels every result as an unverified hypothesis.
 def discover_document_lifecycle(profile, snapshot=None):
     """Find document-like tables with status/date evidence and their FK neighbors."""
     profile = profile if isinstance(profile, dict) else {}
-    identities = profile.get("table_identity_map", {})
     catalog = (snapshot or {}).get("catalog", {})
     fk_by_table = {}
     for fk in catalog.get("foreign_keys", []):
