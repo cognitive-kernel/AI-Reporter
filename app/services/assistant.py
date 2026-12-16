@@ -294,7 +294,8 @@ class DatabaseAssistant:
         candidate_ids = {item["table_id"] for item in selected_tables}
         from app.analysis.relationship_graph import build_relationship_evidence
         relationship_evidence = build_relationship_evidence(
-            snapshot, id_by_identity, candidate_ids, max_hops=4, max_paths=200
+            snapshot, id_by_identity, candidate_ids, max_hops=4, max_paths=200,
+            data_relationships=profile.get("data_relationships"),
         )
         relationship_graph = relationship_evidence["direct_relationships"]
         compact_candidates = []
