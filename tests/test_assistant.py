@@ -344,3 +344,24 @@ def test_sql_parameter_validation_rejects_unbound_values():
         DatabaseAssistant._validate_query_parameters(
             "SELECT id FROM dbo.Items", ["unexpected"]
         )
+
+
+def test_semantic_memory_prompt_context_is_compact_and_user_confirmed(tmp_path):
+    from app.knowledge import KnowledgeStore
+
+    source = {"host": "sql01", "port": 1433, "database": "Reporting"}
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    store.save_semantic_correction(
+        source, "table", "[dbo].[T041]", "sales_header", "x" * 500
+    )
+    assistant = DatabaseAssistant(object(), "qwen3:8b", knowledge_store=store)
+
+    context = assistant._semantic_memory_context(source)
+
+    assert context == [{
+        "object_type": "table",
+        "object_key": "[dbo].[T041]",
+        "confirmed_role": "sales_header",
+        "note": "x" * 300,
+        "status": "user_confirmed",
+    }]
