@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from numbers import Number
@@ -18,6 +19,65 @@ from app.security import ReadOnlySqlError, validate_read_only_query
 
 class AssistantError(RuntimeError):
     pass
+
+
+_PERSIAN_DIGITS = str.maketrans(
+    "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
+)
+
+
+def _jalali_to_gregorian(year, month, day):
+    if not 1 <= month <= 12 or not 1 <= day <= (31 if month <= 6 else 30):
+        return None
+    if month == 12 and day > 29:
+        return None
+    adjusted_year = year + 1595
+    days = (
+        -355668 + 365 * adjusted_year + (adjusted_year // 33) * 8
+        + ((adjusted_year % 33 + 3) // 4) + day
+    )
+    days += (month - 1) * 31 if month < 7 else (month - 7) * 30 + 186
+    gregorian_year = 400 * (days // 146097)
+    days %= 146097
+    if days > 36524:
+        gregorian_year += 100 * ((days - 1) // 36524)
+        days = (days - 1) % 36524
+        if days >= 365:
+            days += 1
+    gregorian_year += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        gregorian_year += (days - 1) // 365
+        days = (days - 1) % 365
+    gregorian_day = days + 1
+    leap = gregorian_year % 4 == 0 and (
+        gregorian_year % 100 != 0 or gregorian_year % 400 == 0
+    )
+    month_lengths = [31, 29 if leap else 28, 31, 30, 31, 30,
+                     31, 31, 30, 31, 30, 31]
+    gregorian_month = 1
+    while gregorian_month <= 12 and gregorian_day > month_lengths[gregorian_month - 1]:
+        gregorian_day -= month_lengths[gregorian_month - 1]
+        gregorian_month += 1
+    return date(gregorian_year, gregorian_month, gregorian_day).isoformat()
+
+
+def resolve_persian_dates(question):
+    """Expose explicit Jalali dates as exact ISO Gregorian evidence for SQL planning."""
+    normalized = str(question or "").translate(_PERSIAN_DIGITS)
+    matches = re.findall(
+        r"(?<!\d)(1[34]\d{2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(\d{1,2})(?!\d)",
+        normalized,
+    )
+    resolved = []
+    for year, month, day in matches:
+        gregorian = _jalali_to_gregorian(int(year), int(month), int(day))
+        if gregorian:
+            item = {"jalali": f"{int(year):04d}/{int(month):02d}/{int(day):02d}",
+                    "gregorian": gregorian}
+            if item not in resolved:
+                resolved.append(item)
+    return resolved
 
 
 class DatabaseAssistant:
@@ -87,6 +147,7 @@ class DatabaseAssistant:
                 "stored data. For totals, counts, sums, averages or grouped summaries, "
                 "perform the aggregation in SQL with COUNT/SUM/AVG and GROUP BY when needed; "
                 "never fetch TOP rows and calculate totals in the model or application. "
+                "For explicit Jalali dates, use the resolved Gregorian ISO dates supplied in the user context. "
                 "For today/امروز, this month/این ماه or this year/امسال, use SQL Server date-range boundaries with "
                 "GETDATE, DATEADD and DATEFROMPARTS; compare the date column directly and do not "
                 "wrap the indexed date column in CAST or CONVERT. Order time-series results by date. "
@@ -95,7 +156,12 @@ class DatabaseAssistant:
                 "names; otherwise chart must be null. Choose a chart only when result columns "
                 "support it. Do not return Markdown or prose outside JSON."
             )},
-            {"role": "user", "content": f"Database catalog JSON:\n{schema_context}\n\nQuestion:\n{question}"}
+            {"role": "user", "content": (
+                f"Database catalog JSON:\n{schema_context}\n\n"
+                f"Resolved Jalali date context (use exact Gregorian dates shown): "
+                f"{json.dumps(resolve_persian_dates(question), ensure_ascii=False)}\n\n"
+                f"Question:\n{question}"
+            )}
         ]
         try:
             raw = self.ollama.chat(self.model, messages, response_format="json")
