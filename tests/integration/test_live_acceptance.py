@@ -136,7 +136,7 @@ def test_live_ollama_and_sql_assistant_end_to_end(live_sql, record_property):
 
 def test_live_header_detail_hypotheses_are_backed_by_foreign_keys(live_sql):
     connection, snapshot = live_sql
-    profile = DataProfiler(sample_rows=2, max_tables=100).profile(connection, snapshot)
+    profile = DataProfiler(sample_rows=8, max_tables=100).profile(connection, snapshot)
     hypotheses = discover_business_concepts(profile, snapshot)
     candidates = hypotheses.get("header_detail_candidates", [])
     if not candidates:
