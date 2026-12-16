@@ -68,14 +68,3 @@ def build_business_glossary(concept_evidence):
         ],
     }
 
-
-def expand_business_terms(question):
-    """Return only literal question tokens; semantic expansion belongs to the LLM."""
-    import re
-
-    normalized = str(question or "").translate(str.maketrans(
-        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
-    )).replace("ي", "ی").replace("ك", "ک")
-    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
-    normalized = normalized.replace("_", " ").casefold()
-    return set(re.findall(r"[\w]+", normalized))
