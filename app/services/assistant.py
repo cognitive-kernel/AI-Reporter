@@ -8,6 +8,7 @@ from app.analysis.claim_validation import safe_result_summary, validate_numeric_
 from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient, OllamaError
 from app.sqlserver.query import execute_select
+from app.security import ReadOnlySqlError, validate_read_only_query
 
 
 class AssistantError(RuntimeError):
@@ -77,6 +78,10 @@ class DatabaseAssistant:
                 return {"answer": str(payload.get("explanation") or
                     "برای پاسخ به این سؤال اطلاعات ساختاری کافی وجود ندارد."),
                     "sql": None, "data": None, "chart": None}
+            try:
+                sql = validate_read_only_query(sql)
+            except ReadOnlySqlError as exc:
+                raise AssistantError(str(exc)) from exc
             from app.analysis.query_reference_validator import (
                 UnknownDatabaseReference, validate_query_references,
             )
