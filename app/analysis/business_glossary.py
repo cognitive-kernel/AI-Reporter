@@ -68,3 +68,27 @@ def build_business_glossary(concept_evidence):
             "Terms and object mappings are not confirmed until validated against live business queries.",
         ],
     }
+
+
+def expand_business_terms(question):
+    """Expand only terms in the shared, database-agnostic glossary."""
+    import re
+
+    normalized = str(question).translate(str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
+    )).replace("ي", "ی").replace("ك", "ک")
+    normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
+    normalized = normalized.replace("_", " ").casefold()
+    tokens = set(re.findall(r"[\w]+", normalized))
+    expanded = set(tokens)
+    for terms in CONCEPT_TERMS.values():
+        phrases = terms["fa"] + terms["en"]
+        phrase_tokens = [
+            set(re.findall(r"[\w]+", phrase.casefold().replace("_", " ")))
+            for phrase in phrases
+        ]
+        if any((phrase in normalized) or (part and part <= tokens)
+               for phrase, part in zip(phrases, phrase_tokens, strict=True)):
+            for part in phrase_tokens:
+                expanded.update(part)
+    return expanded
