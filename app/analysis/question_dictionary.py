@@ -83,3 +83,41 @@ def relevant_dictionary_entries(entries, candidate_tables, limit=12):
             ranked.append((overlap, item))
     ranked.sort(key=lambda pair: pair[0], reverse=True)
     return [item for _, item in ranked[:max(1, int(limit))]]
+
+def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
+    """Persist validated discovery mappings without retaining the full question."""
+    analysis = analysis if isinstance(analysis, dict) else {}
+    profile = profile if isinstance(profile, dict) else {}
+    identities = profile.get("table_identity_map", {})
+    validated_ids = {
+        str(item.get("table_id"))
+        for item in analysis.get("tables", [])
+        if isinstance(item, dict) and item.get("validated") is True
+    }
+    tables = sorted({
+        f"{identities.get(table_id, {}).get('schema', '')}."
+        f"{identities.get(table_id, {}).get('table', '')}".strip(".")
+        for table_id in validated_ids
+        if identities.get(table_id, {}).get("table")
+    })
+    concepts = _bounded_strings(
+        [analysis.get("role"), *[
+            item.get("concept") for item in
+            (analysis.get("business_concept_evidence") or {}).get("hypotheses", [])
+            if isinstance(item, dict) and item.get("table_id") in validated_ids
+        ]],
+        12,
+    )
+    normalized = re.sub(r"\\s+", " ", str(question or "").strip().casefold())
+    return {
+        "version": DICTIONARY_VERSION,
+        "snapshot_id": snapshot_id,
+        "question_fingerprint": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        "intent": str(analysis.get("role") or "unknown")[:500],
+        "concepts": concepts,
+        "tables": tables[:40],
+        "columns": [],
+        "operations": {"discovery": True},
+        "evidence_status": "discovery_candidates_live_validated",
+        "reusable_as_fact": False,
+    }
