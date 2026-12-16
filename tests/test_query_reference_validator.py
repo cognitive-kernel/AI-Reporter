@@ -84,3 +84,16 @@ def test_query_reference_validator_does_not_allow_system_shipped_objects():
 
     with pytest.raises(UnknownDatabaseReference, match="not present"):
         validate_query_references("SELECT id FROM sys.sysobjects", snapshot)
+
+
+def test_query_reference_validator_fails_closed_when_view_columns_are_missing():
+    snapshot = _snapshot()
+    snapshot["catalog"]["columns"] = [
+        item for item in snapshot["catalog"]["columns"]
+        if item["object_name"] != "vw_orders"
+    ]
+
+    with pytest.raises(UnknownDatabaseReference, match="Column is not present"):
+        validate_query_references(
+            "SELECT v.order_id FROM reporting.vw_orders AS v", snapshot
+        )
