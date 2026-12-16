@@ -235,7 +235,7 @@ class DatabaseAssistant:
             "business_concept_hypotheses": __import__(
                 "app.analysis.business_concepts",
                 fromlist=["discover_business_concepts"],
-            ).discover_business_concepts(profile, snapshot),
+            ).discover_business_concepts(profile, snapshot, candidate_ids),
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
