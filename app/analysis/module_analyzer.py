@@ -97,6 +97,15 @@ def analyze_module_definitions(modules, dependencies=None):
         cte_names = set()
 
         for statement in statements:
+            # A CREATE VIEW target is a definition target, not a source reference.
+            create_target = statement.args.get("this")
+            if isinstance(create_target, exp.Schema):
+                create_target = create_target.this
+            target_key = (
+                _qualified_table(create_target).casefold()
+                if isinstance(create_target, exp.Table) else None
+            )
+
             for cte in statement.find_all(exp.CTE):
                 cte_names.add(_identifier(cte.alias_or_name).casefold())
 
@@ -117,6 +126,8 @@ def analyze_module_definitions(modules, dependencies=None):
                 if not table_name or table_name.casefold() in cte_names:
                     continue
                 qualified = _qualified_table(table)
+                if target_key and qualified.casefold() == target_key:
+                    continue
                 table_refs[qualified.casefold()] = {
                     "name": table_name,
                     "schema": _identifier(table.db),
