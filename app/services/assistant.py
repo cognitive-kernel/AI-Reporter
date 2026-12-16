@@ -282,22 +282,26 @@ class DatabaseAssistant:
             )
             dictionary_entry = None
             if self.knowledge_store and self.snapshot_id is not None:
-                from app.analysis.question_dictionary import build_question_dictionary
-                dictionary_entry = build_question_dictionary(
-                    question, result["sql"], payload.get("semantic_dictionary"),
-                    snapshot_id=self.snapshot_id,
-                )
-                dictionary_index = self.knowledge_store.get_cached_analysis(
-                    self.snapshot_id, "question_dictionary", "recent"
-                ) or []
-                dictionary_index = [
-                    item for item in dictionary_index
-                    if item.get("question_fingerprint") != dictionary_entry["question_fingerprint"]
-                ]
-                dictionary_index.insert(0, dictionary_entry)
-                self.knowledge_store.save_cached_analysis(
-                    self.snapshot_id, "question_dictionary", "recent", dictionary_index[:100]
-                )
+                try:
+                    from app.analysis.question_dictionary import build_question_dictionary
+                    dictionary_entry = build_question_dictionary(
+                        question, result["sql"], payload.get("semantic_dictionary"),
+                        snapshot_id=self.snapshot_id,
+                    )
+                    dictionary_index = self.knowledge_store.get_cached_analysis(
+                        self.snapshot_id, "question_dictionary", "recent"
+                    ) or []
+                    dictionary_index = [
+                        item for item in dictionary_index
+                        if item.get("question_fingerprint") != dictionary_entry["question_fingerprint"]
+                    ]
+                    dictionary_index.insert(0, dictionary_entry)
+                    self.knowledge_store.save_cached_analysis(
+                        self.snapshot_id, "question_dictionary", "recent", dictionary_index[:100]
+                    )
+                except Exception:
+                    # Dictionary maintenance is auxiliary; it must never fail a validated report.
+                    dictionary_entry = None
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
                     "provenance": provenance, "claim_validation": claim_validation,
@@ -491,8 +495,9 @@ class DatabaseAssistant:
                         connection, cached_analysis, profile, snapshot, self.timeout
                     )
             cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot, connection, self.timeout)
-            self._save_discovery_dictionary(question, cached_analysis, profile)
+            dictionary_entry = self._save_discovery_dictionary(question, cached_analysis, profile)
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
+                    "semantic_dictionary": dictionary_entry,
                     "data": {"analysis": cached_analysis, "profile_summary": {
                         "profiled_table_count": profile["profiled_table_count"],
                         "total_table_count": profile["total_table_count"],
@@ -631,10 +636,10 @@ class DatabaseAssistant:
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
                     self.snapshot_id, "semantic_discovery", cache_key, analysis)
-            self._save_discovery_dictionary(question, analysis, profile)
+            dictionary_entry = self._save_discovery_dictionary(question, analysis, profile)
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
-        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
+        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "semantic_dictionary": dictionary_entry, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
 
     @staticmethod
     def _attach_relationship_evidence(analysis, profile, snapshot, connection=None, timeout=30):
