@@ -64,13 +64,6 @@ def validate_query_references(sql, snapshot):
         str(cte.alias_or_name).casefold()
         for cte in tree.find_all(exp.CTE) if cte.alias_or_name
     }
-    projection_aliases = set()
-    for select in tree.find_all(exp.Select):
-        for expression in select.expressions:
-            alias = expression.args.get("alias")
-            if isinstance(alias, exp.Identifier) and alias.name:
-                projection_aliases.add(alias.name.casefold())
-
     by_name = {}
     for identity, item in objects.items():
         by_name.setdefault(identity[1], []).append((identity, item))
@@ -128,8 +121,18 @@ def validate_query_references(sql, snapshot):
         if not name or name == "*":
             continue
         qualifier = str(column.table or "").casefold()
-        if not qualifier and name.casefold() in projection_aliases:
-            continue
+        if not qualifier:
+            order = column.find_ancestor(exp.Order)
+            select = order.find_ancestor(exp.Select) if order is not None else None
+            if select is not None:
+                aliases_in_select = {
+                    alias.name.casefold()
+                    for expression in select.expressions
+                    for alias in [expression.args.get("alias")]
+                    if isinstance(alias, exp.Identifier) and alias.name
+                }
+                if name.casefold() in aliases_in_select:
+                    continue
 
         if qualifier:
             target = aliases.get(qualifier)
