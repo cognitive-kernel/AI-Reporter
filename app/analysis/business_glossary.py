@@ -78,4 +78,4 @@ def expand_business_terms(question):
     )).replace("ي", "ی").replace("ك", "ک")
     normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
     normalized = normalized.replace("_", " ").casefold()
-    return set(re.findall(r"[\\w]+", normalized))
+    return set(re.findall(r"[\w]+", normalized))
