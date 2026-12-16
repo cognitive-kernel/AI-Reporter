@@ -95,8 +95,10 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         if isinstance(item, dict) and item.get("validated") is True
     }
     tables = sorted({
-        f"{identities.get(table_id, {}).get('schema', '')}."
-        f"{identities.get(table_id, {}).get('table', '')}".strip(".")
+        ".".join(part for part in (
+            identities.get(table_id, {}).get("schema"),
+            identities.get(table_id, {}).get("table"),
+        ) if part)
         for table_id in validated_ids
         if identities.get(table_id, {}).get("table")
     })
