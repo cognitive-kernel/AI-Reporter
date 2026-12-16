@@ -348,3 +348,18 @@ def test_profiler_discovers_value_links_between_opaque_columns():
     assert "101" not in repr(result["data_relationships"])
     assert "values" not in result["data_relationships"]["relationships"][0]
     assert connection.value.closed is True
+
+
+def test_profiler_applies_a_bounded_query_timeout():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "t"}],
+        "columns": [{"schema_name": "s", "object_name": "t",
+                     "column_name": "amount", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(query_timeout_seconds=7).profile(connection, snapshot)
+
+    assert connection.fake_cursor.timeout == 7
+    assert result["sampling_policy"]["query_timeout_seconds"] == 7
