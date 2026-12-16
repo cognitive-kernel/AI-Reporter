@@ -54,3 +54,32 @@ def test_dictionary_does_not_store_raw_question_or_query_parameter_values():
     serialized = str(entry)
     assert "secret-customer-987" not in serialized
     assert "SELECT" not in serialized
+
+def test_discovery_dictionary_keeps_only_live_validated_objects():
+    from app.analysis.question_dictionary import build_discovery_dictionary
+
+    entry = build_discovery_dictionary(
+        "identify the operational record",
+        {
+            "role": "transactional_record_candidate",
+            "tables": [
+                {"table_id": "T00001", "validated": True},
+                {"table_id": "T00002", "validated": False},
+            ],
+            "business_concept_evidence": {
+                "hypotheses": [
+                    {"table_id": "T00001", "concept": "inventory"},
+                    {"table_id": "T00002", "concept": "sales"},
+                ]
+            },
+        },
+        {"table_identity_map": {
+            "T00001": {"schema": "dbo", "table": "X123"},
+            "T00002": {"schema": "dbo", "table": "Q9"},
+        }},
+        snapshot_id=7,
+    )
+
+    assert entry["tables"] == ["dbo.X123"]
+    assert entry["concepts"] == ["transactional_record_candidate", "inventory"]
+    assert entry["evidence_status"] == "discovery_candidates_live_validated"
