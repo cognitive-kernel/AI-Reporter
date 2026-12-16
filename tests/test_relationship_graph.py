@@ -37,7 +37,7 @@ def test_graph_builds_mixed_paths_from_foreign_keys_and_opaque_sample_links():
     assert path["all_edges_verified"] is False
     inferred = next(
         edge for edge in result["direct_relationships"]
-        if edge["evidence_type"] == "probable_sample_value_overlap"
+        if edge.get("evidence_type") == "probable_sample_value_overlap"
     )
     assert inferred["verified"] is False
     assert inferred["validation_status"] == "not_validated"
