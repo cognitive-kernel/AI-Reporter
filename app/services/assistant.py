@@ -372,7 +372,7 @@ class DatabaseAssistant:
             "analysis_method": profile["method"],
             "semantic_map_summary": semantic_map_summary,
             "search_scope": "all indexed tables and columns; no global top-N prefilter",
-            "matched_table_count": len(ranked_tables),
+            "matched_table_count": len(ranked_candidates),
             "profiled_table_count": profile["profiled_table_count"],
             "total_table_count": profile["total_table_count"],
             "candidates": compact_candidates,
