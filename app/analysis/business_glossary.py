@@ -31,6 +31,7 @@ CONCEPT_TERMS = {
 }
 
 # Query intent only: these terms broaden retrieval across possible P&L sources.
+# They are deliberately not semantic labels or accounting rules.
 # They do not label any database object as revenue, cost, or expense.
 PROFIT_LOSS_QUERY_TERMS = {
     "fa": [
