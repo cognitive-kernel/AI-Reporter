@@ -4,9 +4,9 @@ from app.sqlserver.connection import SqlServerError
 
 def execute_select(connection, sql, max_rows=500, timeout=30, parameters=None):
     safe_sql = validate_read_only_query(sql)
+    connection.timeout = timeout
     cursor = connection.cursor()
     try:
-        cursor.timeout = timeout
         bound_parameters = tuple(parameters or ())
         if bound_parameters:
             cursor.execute(safe_sql, bound_parameters)
