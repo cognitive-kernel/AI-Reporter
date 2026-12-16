@@ -1,0 +1,54 @@
+from decimal import Decimal
+
+from app.analysis.value_relationships import (
+    canonicalize_sample_value,
+    discover_sample_value_relationships,
+)
+
+
+def test_discovers_hidden_relationship_when_column_names_are_unrelated():
+    result = discover_sample_value_relationships([
+        {"table_id": "T1", "schema": "s", "table": "x_1", "column": "A1",
+         "data_type": "bigint", "type_family": "numeric",
+         "values": {"101", "102", "103", "104"}, "distinct_ratio": 1.0},
+        {"table_id": "T2", "schema": "s", "table": "q_9", "column": "B7",
+         "data_type": "decimal", "type_family": "numeric",
+         "values": {"101", "102", "103"}, "distinct_ratio": 1.0},
+    ])
+
+    assert len(result["relationships"]) == 1
+    relationship = result["relationships"][0]
+    assert relationship["evidence_type"] == "sampled_value_overlap"
+    assert relationship["shared_distinct_value_count"] == 3
+    assert relationship["verified"] is False
+    assert relationship["from_table"]["column"] == "A1"
+    assert relationship["to_table"]["column"] == "B7"
+    assert "101" not in repr(result)
+    assert result["raw_values_disclosed"] is False
+
+
+def test_rejects_low_cardinality_and_same_table_overlaps():
+    result = discover_sample_value_relationships([
+        {"table_id": "T1", "column": "A", "type_family": "numeric",
+         "values": {"1", "2"}, "distinct_ratio": 1.0},
+        {"table_id": "T1", "column": "B", "type_family": "numeric",
+         "values": {"1", "2", "3"}, "distinct_ratio": 1.0},
+        {"table_id": "T2", "column": "C", "type_family": "numeric",
+         "values": {"1", "2", "3"}, "distinct_ratio": 0.5},
+    ])
+    assert result["relationships"] == []
+
+
+def test_normalizes_numeric_values_across_sql_numeric_types():
+    assert canonicalize_sample_value(Decimal("10.00"), "numeric") == "1E+1"
+    assert canonicalize_sample_value(10, "numeric") == "1E+1"
+
+
+def test_rejects_incompatible_types():
+    result = discover_sample_value_relationships([
+        {"table_id": "T1", "column": "A", "type_family": "numeric",
+         "values": {"1", "2", "3"}, "distinct_ratio": 1.0},
+        {"table_id": "T2", "column": "B", "type_family": "text",
+         "values": {"1", "2", "3"}, "distinct_ratio": 1.0},
+    ])
+    assert result["relationships"] == []
