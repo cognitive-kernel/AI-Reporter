@@ -380,7 +380,10 @@ def test_profiler_limits_columns_per_table_and_reports_column_truncation():
 
     assert result["tables"][0]["profiled_column_count"] == 2
     assert result["tables"][0]["column_profile_truncated"] is True
+    assert result["column_truncated_table_count"] == 1
+    assert result["truncated"] is True
     assert result["sampling_policy"]["max_columns_per_table"] == 2
+    assert result["sampling_policy"]["sample_is_statistically_representative"] is False
 
 
 def test_profiler_stops_when_global_time_budget_is_exhausted(monkeypatch):
