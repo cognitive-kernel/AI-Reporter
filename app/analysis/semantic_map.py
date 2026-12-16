@@ -45,8 +45,35 @@ def build_semantic_map(profile, snapshot=None):
 
     concepts = discover_business_concepts(profile, snapshot)
     structural = discover_structural_roles(profile, snapshot)
-    data_relationships = profile.get("data_relationships") or {
-        "relationships": [], "raw_values_disclosed": False,
+    source_relationships = profile.get("data_relationships") or {}
+    relationship_fields = (
+        "from_table_id", "to_table_id", "from_table", "to_table",
+        "evidence_type", "shared_distinct_value_count",
+        "smaller_sample_coverage", "larger_sample_coverage",
+        "confidence", "verified", "limitations",
+    )
+    endpoint_fields = {"schema", "table", "column", "data_type"}
+    relationships = []
+    for item in source_relationships.get("relationships", []):
+        if not isinstance(item, dict):
+            continue
+        safe_item = {
+            key: value for key, value in item.items()
+            if key in relationship_fields and key not in {"from_table", "to_table"}
+        }
+        for endpoint in ("from_table", "to_table"):
+            value = item.get(endpoint)
+            if isinstance(value, dict):
+                safe_item[endpoint] = {
+                    key: value[key] for key in endpoint_fields if key in value
+                }
+        relationships.append(safe_item)
+    data_relationships = {
+        "relationships": relationships,
+        "truncated": bool(source_relationships.get("truncated", False)),
+        "candidate_pair_count": source_relationships.get("candidate_pair_count", 0),
+        "method": source_relationships.get("method"),
+        "raw_values_disclosed": False,
     }
     return {
         "method": VERSION,
