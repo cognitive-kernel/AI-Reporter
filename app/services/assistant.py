@@ -118,7 +118,7 @@ class DatabaseAssistant:
         if profile:
             try:
                 context_payload = json.loads(schema_context)
-                profile_candidates = self._rank_profile_tables(profile, question, limit=8)
+                profile_candidates = self._rank_profile_tables(profile, question, limit=12)
                 context_payload["database_wide_data_profile"] = profile_candidates
                 candidate_ids = {item.get("table_id") for item in profile_candidates}
                 context_payload["sampled_value_relationships"] = [
