@@ -74,15 +74,18 @@ def relevant_dictionary_entries(entries, candidate_tables, limit=12):
     """Return prior mappings that overlap current schema-grounded candidates."""
     candidates = {str(value).casefold() for value in candidate_tables or []}
     ranked = []
-    for item in entries if isinstance(entries, list) else []:
+    for position, item in enumerate(entries if isinstance(entries, list) else []):
         if not isinstance(item, dict) or item.get("version") != DICTIONARY_VERSION:
+            continue
+        if item.get("reusable_as_fact") is not False:
             continue
         tables = {str(value).casefold() for value in item.get("tables", [])}
         overlap = len(candidates & tables)
-        if overlap:
-            ranked.append((overlap, item))
-    ranked.sort(key=lambda pair: pair[0], reverse=True)
-    return [item for _, item in ranked[:max(1, int(limit))]]
+        # Keep recent zero-overlap entries too: the model performs semantic
+        # intent matching; the caller can rehydrate their exact table refs.
+        ranked.append((overlap, -position, item))
+    ranked.sort(key=lambda pair: (pair[0], pair[1]), reverse=True)
+    return [item for _, _, item in ranked[:max(1, int(limit))]]
 
 def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
     """Persist validated discovery mappings without retaining the full question."""
