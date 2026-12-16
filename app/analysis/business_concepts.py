@@ -34,9 +34,9 @@ ROLE_COLUMNS = {
 
 
 def _tokens(value):
-    normalized = str(value or "").replace("ي", "ی").replace("ك", "ک").casefold()
-    normalized = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", normalized)
-    return set(re.findall(r"[\w]+", normalized))
+    raw = str(value or "").replace("ي", "ی").replace("ك", "ک")
+    raw = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", raw)
+    return set(re.findall(r"[\w]+", raw.casefold()))
 
 
 def _table_signals(table):
@@ -54,11 +54,7 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
     """Return explainable business-role hypotheses and header/detail candidates."""
     profile = profile if isinstance(profile, dict) else {}
     allowed_ids = {str(value) for value in candidate_ids} if candidate_ids is not None else None
-    tables = [
-        item for item in profile.get("tables", [])
-        if isinstance(item, dict)
-        and (allowed_ids is None or str(item.get("table_id") or "") in allowed_ids)
-    ]
+    tables = [item for item in profile.get("tables", []) if isinstance(item, dict)]
     identities = profile.get("table_identity_map", {})
     hypotheses = []
     features_by_id = {}
@@ -80,8 +76,9 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
             if fk_count:
                 evidence.append({"kind": "foreign_key_degree", "count": fk_count})
                 score += min(fk_count, 3)
-            # A role needs at least two independent evidence families.
-            if score >= 3 and len(evidence) >= 2:
+            # FK degree is supporting structure, not proof of a business role.
+            independent_families = int(bool(name_hits)) + int(bool(column_hits))
+            if score >= 3 and independent_families >= 2:
                 role_scores[role] = score
                 role_evidence[role] = evidence
 
@@ -89,6 +86,8 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
             "tokens": tokens, "column_roles": column_roles,
             "scores": role_scores, "evidence": role_evidence,
         }
+        if allowed_ids is not None and table_id not in allowed_ids:
+            continue
         identity = identities.get(table_id, {})
         for role, score in sorted(role_scores.items(), key=lambda pair: pair[1], reverse=True):
             hypotheses.append({
