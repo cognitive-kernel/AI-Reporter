@@ -84,3 +84,13 @@ def test_semantic_corrections_reject_invalid_objects_and_empty_roles(tmp_path):
         store.save_semantic_correction(source, "database", "dbo.T1", "sales")
     with pytest.raises(ValueError, match="Confirmed role"):
         store.save_semantic_correction(source, "table", "dbo.T1", "")
+
+
+def test_semantic_memory_preserves_case_sensitive_database_identity(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    upper = {"host": "sql01", "port": 1433, "database": "Sales"}
+    lower = {"host": "sql01", "port": 1433, "database": "sales"}
+
+    store.save_semantic_correction(upper, "table", "dbo.T1", "sales_header")
+
+    assert store.get_semantic_corrections(lower) == []
