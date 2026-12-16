@@ -3,10 +3,13 @@ from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
 from math import sqrt
+import time
 
 
 SAMPLE_ROWS_PER_TABLE = 8
 MAX_TABLES_PER_ANALYSIS = 12000
+MAX_RELATIONSHIP_COLUMNS = 10000
+MAX_PROFILE_SECONDS = 180
 EXCLUDED_TYPES = {
     "image", "binary", "varbinary", "timestamp", "rowversion",
     "geography", "geometry", "hierarchyid", "xml",
@@ -116,14 +119,15 @@ class DataProfiler:
     VERSION = "database_wide_profile_v9"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
-                 max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS,
+                 max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
                  sensitive_name_patterns=None, excluded_types=None,
-                 query_timeout_seconds=5):
+                 query_timeout_seconds=5, max_elapsed_seconds=MAX_PROFILE_SECONDS):
         self.sample_rows = max(1, int(sample_rows))
         # None means every eligible column. Kept for backwards-compatible injection.
         self.max_columns = max_columns
         self.max_tables = max(1, int(max_tables))
         self.query_timeout_seconds = max(1, int(query_timeout_seconds))
+        self.max_elapsed_seconds = max(1, int(max_elapsed_seconds))
         patterns = (DEFAULT_SENSITIVE_NAME_PATTERNS if sensitive_name_patterns is None
                     else tuple(sensitive_name_patterns))
         self.sensitive_name = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
@@ -153,11 +157,19 @@ class DataProfiler:
         profiles = []
         failures = []
         sample_value_sets = []
+        relationship_sampling_truncated = False
+        started_at = time.monotonic()
+        processed_table_count = 0
+        budget_exhausted = False
         cursor = connection.cursor() if tables else None
         if cursor is not None:
             cursor.timeout = self.query_timeout_seconds
         try:
             for table_index, table in enumerate(tables[:self.max_tables], start=1):
+                if time.monotonic() - started_at >= self.max_elapsed_seconds:
+                    budget_exhausted = True
+                    break
+                processed_table_count = table_index
                 schema = str(table.get("schema_name") or "")
                 name = str(table.get("table_name") or "")
                 table_columns = by_table.get((schema.casefold(), name.casefold()), [])
@@ -172,6 +184,7 @@ class DataProfiler:
                         str(col.get("column_name"))
                     ))
                 ]
+                total_eligible_columns = len(eligible)
                 if self.max_columns is not None:
                     eligible = eligible[:max(1, int(self.max_columns))]
 
@@ -202,7 +215,8 @@ class DataProfiler:
                                     signatures.add(signature)
                                     raw_values.setdefault(signature, value)
                             if family and len(signatures) >= 3:
-                                sample_value_sets.append({
+                                if len(sample_value_sets) < MAX_RELATIONSHIP_COLUMNS:
+                                    sample_value_sets.append({
                                     "table_id": f"T{table_index:05d}",
                                     "schema": schema, "table": name,
                                     "column": str(col["column_name"]),
@@ -212,7 +226,9 @@ class DataProfiler:
                                     "distinct_ratio": (
                                         len(signatures) / len(non_null) if non_null else 0
                                     ),
-                                })
+                                    })
+                                else:
+                                    relationship_sampling_truncated = True
                             from app.analysis.semantic_columns import classify_column
                             from app.analysis.value_semantics import extract_value_semantics
                             value_profiles.append({
@@ -256,6 +272,7 @@ class DataProfiler:
                         item["schema"] == schema and item["table"] == name
                         for item in failures
                     ),
+                    "column_profile_truncated": total_eligible_columns > len(eligible),
                 })
         finally:
             if cursor is not None:
@@ -273,12 +290,18 @@ class DataProfiler:
             connection, sample_value_sets, data_relationships, snapshot,
             timeout=5, max_relationships=10,
         )
+        data_relationships["truncated"] = (
+            bool(data_relationships.get("truncated")) or relationship_sampling_truncated
+        )
+        data_relationships["sampled_column_limit"] = MAX_RELATIONSHIP_COLUMNS
         return {
             "method": self.VERSION,
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
             "total_table_count": len(tables),
             "indexed_table_count": len(profiles),
-            "truncated": len(tables) > self.max_tables,
+            "truncated": len(tables) > processed_table_count,
+            "budget_exhausted": budget_exhausted,
+            "processed_table_count": processed_table_count,
             "failed_table_count": len(failures),
             "failures": failures[:200],
             # Preserve every table. Question-specific retrieval happens later.
@@ -290,7 +313,9 @@ class DataProfiler:
                 "sample_rows_per_table": self.sample_rows,
                 "max_tables": self.max_tables,
                 "max_columns_per_table": self.max_columns,
+                "max_elapsed_seconds": self.max_elapsed_seconds,
                 "query_timeout_seconds": self.query_timeout_seconds,
+                "max_relationship_columns": MAX_RELATIONSHIP_COLUMNS,
                 "sensitive_name_filter_enabled": self.sensitive_name is not None,
                 "value_relationship_discovery": "sample_overlap_without_raw_value_retention",
                 "excluded_sql_types": sorted(self.excluded_types),
