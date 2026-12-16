@@ -45,3 +45,42 @@ def test_assistant_returns_validated_chart_specification():
         "type": "bar", "title": "Totals", "x_key": "category", "y_key": "total"
     }
     assert len(result["data"]["rows"]) == 2
+
+
+def test_chart_validator_rejects_incompatible_chart_types_and_truncated_data():
+    assert DatabaseAssistant._validated_chart(
+        {"type": "line", "x_key": "category", "y_key": "total"},
+        {"columns": ["category", "total"], "rows": [
+            {"category": "A", "total": 1}, {"category": "B", "total": 2},
+        ]},
+    ) is None
+    assert DatabaseAssistant._validated_chart(
+        {"type": "bar", "x_key": "day", "y_key": "total"},
+        {"columns": ["day", "total"], "rows": [
+            {"day": f"Category{i}", "total": i} for i in range(13)
+        ]},
+    ) is None
+    assert DatabaseAssistant._validated_chart(
+        {"type": "bar", "x_key": "category", "y_key": "total"},
+        {"columns": ["category", "total"], "rows": [
+            {"category": "A", "total": 1}, {"category": "B", "total": 2},
+        ], "truncated": True},
+    ) is None
+
+
+def test_chart_validator_accepts_date_line_and_numeric_scatter():
+    line = DatabaseAssistant._validated_chart(
+        {"type": "line", "x_key": "day", "y_key": "total"},
+        {"columns": ["day", "total"], "rows": [
+            {"day": "2026-12-15", "total": 1},
+            {"day": "2026-12-16", "total": 2},
+        ]},
+    )
+    scatter = DatabaseAssistant._validated_chart(
+        {"type": "scatter", "x_key": "x", "y_key": "y"},
+        {"columns": ["x", "y"], "rows": [
+            {"x": 1, "y": 2}, {"x": 3, "y": 4},
+        ]},
+    )
+    assert line["type"] == "line"
+    assert scatter["type"] == "scatter"
