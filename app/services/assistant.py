@@ -242,84 +242,99 @@ class DatabaseAssistant:
             raise AssistantError(str(exc)) from exc
 
     @staticmethod
-    def _rank_profile_tables(profile, question, limit=8):
-        expanded = expand_business_terms(question)
+    def _rank_profile_tables(profile, question=None, limit=12):
+        """Rank tables from database evidence, independently of question vocabulary."""
         links = (profile.get("data_relationships") or {}).get("relationships", [])
-        link_counts = {}
+        link_counts, neighbors = {}, {}
         for link in links:
-            for table_id in (link.get("from_table_id"), link.get("to_table_id")):
-                if table_id:
-                    link_counts[table_id] = link_counts.get(table_id, 0) + 1
+            source, target = link.get("from_table_id"), link.get("to_table_id")
+            if source:
+                link_counts[source] = link_counts.get(source, 0) + 1
+            if target:
+                link_counts[target] = link_counts.get(target, 0) + 1
+            if source and target:
+                neighbors.setdefault(source, set()).add(target)
+                neighbors.setdefault(target, set()).add(source)
 
-        date_types = {
-            "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset",
-        }
-        numeric_types = {
-            "tinyint", "smallint", "int", "bigint", "decimal", "numeric",
-            "money", "smallmoney", "float", "real",
-        }
-        ranked = []
+        date_types = {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset"}
+        numeric_types = {"tinyint", "smallint", "int", "bigint", "decimal", "numeric",
+                         "money", "smallmoney", "float", "real"}
+        text_types = {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}
+        ranked, by_id = [], {}
         for table in profile.get("tables", []):
+            table_id = table.get("table_id")
+            if not table_id:
+                continue
+            by_id[table_id] = table
             columns = table.get("columns", [])
-            table_tokens = set(table.get("semantic_tokens", []))
-            column_tokens = set()
-            for column in columns:
-                column_tokens.update(column.get("semantic_tokens", []))
-            lexical_score = (
-                len(expanded & table_tokens) * 12
-                + len(expanded & column_tokens) * 4
-            )
             date_count = sum(
-                str(column.get("data_type") or "").casefold() in date_types
-                or bool({"date", "date_like"} & set(
-                    (column.get("sample_value_kinds") or {}).keys()
-                ))
-                for column in columns
+                str(c.get("data_type") or "").casefold() in date_types
+                or bool({"date", "date_like"} & set((c.get("sample_value_kinds") or {}).keys()))
+                for c in columns
             )
             numeric_count = sum(
-                str(column.get("data_type") or "").casefold() in numeric_types
-                or bool({"numeric", "numeric_like"} & set(
-                    (column.get("sample_value_kinds") or {}).keys()
-                ))
-                for column in columns
+                str(c.get("data_type") or "").casefold() in numeric_types
+                or bool({"numeric", "numeric_like"} & set((c.get("sample_value_kinds") or {}).keys()))
+                for c in columns
             )
-            value_semantic_count = sum(
-                bool(column.get("sample_value_semantics")) for column in columns
+            text_count = sum(str(c.get("data_type") or "").casefold() in text_types for c in columns)
+            high_cardinality = sum(
+                (c.get("sample_distinct_ratio") or 0) >= 0.8
+                and (c.get("sample_distinct_count") or 0) >= 3 for c in columns
             )
-            link_count = link_counts.get(table.get("table_id"), 0)
+            populated = sum(int(c.get("sample_non_null_count") or 0) > 0 for c in columns)
+            sampled_links = link_counts.get(table_id, 0)
             declared_links = int(table.get("relationship_count") or 0)
             evidence = {
-                "date_columns": date_count,
-                "numeric_columns": numeric_count,
-                "value_semantic_columns": value_semantic_count,
-                "sampled_relationships": link_count,
+                "date_columns": date_count, "numeric_columns": numeric_count,
+                "text_columns": text_count, "high_cardinality_columns": high_cardinality,
+                "populated_columns": populated, "sampled_relationships": sampled_links,
                 "declared_relationships": declared_links,
+                "sampled_rows": int(table.get("sampled_rows") or 0),
+                "profiling_error": bool(table.get("profiling_error")),
             }
-            structural_score = (
-                link_count * 8 + declared_links * 5 + date_count * 2
-                + numeric_count * 2 + value_semantic_count * 3
+            score = (
+                min(date_count, 4) * 3 + min(numeric_count, 8) * 3
+                + min(text_count, 8) + min(high_cardinality, 5) * 2
+                + min(populated, 12) + min(sampled_links, 8) * 4
+                + min(declared_links, 8) * 3
+                + min(int(table.get("sampled_rows") or 0), 8)
             )
-            score = lexical_score + structural_score
+            if table.get("profiling_error"):
+                score = 0
             if score:
-                method = (
-                    "lexical_and_structural" if lexical_score and structural_score
-                    else "lexical" if lexical_score else "structural_evidence"
-                )
-                ranked.append((score, method, evidence, table))
+                ranked.append((score, evidence, table))
 
         ranked.sort(key=lambda item: (
-            item[0], item[3].get("relationship_count", 0),
-            item[3].get("approximate_row_count") or 0
+            item[0], item[2].get("relationship_count", 0),
+            item[2].get("approximate_row_count") or 0,
+            str(item[2].get("table_id") or ""),
         ), reverse=True)
-        return [
-            {
-                **table,
-                "retrieval_method": method,
-                "retrieval_evidence": evidence,
-                "columns": table.get("columns", [])[:25],
-            }
-            for _, method, evidence, table in ranked[:limit]
-        ]
+        selected = ranked[:max(1, int(limit))]
+        selected_ids = {item[2]["table_id"] for item in selected}
+        for _, _, table in selected:
+            selected_ids.update(neighbors.get(table["table_id"], set()))
+
+        results = []
+        for table_id in selected_ids:
+            table = by_id.get(table_id)
+            if table is None:
+                continue
+            evidence = next(
+                (item[1] for item in ranked if item[2].get("table_id") == table_id),
+                {"sampled_relationships": link_counts.get(table_id, 0),
+                 "connected_to_selected_candidate": True},
+            )
+            results.append({
+                **table, "retrieval_method": "structural_profile_and_relationship_graph",
+                "retrieval_evidence": evidence, "columns": table.get("columns", [])[:25],
+            })
+        results.sort(key=lambda item: (
+            item["retrieval_evidence"].get("sampled_relationships", 0),
+            item["retrieval_evidence"].get("declared_relationships", 0),
+            item.get("table_id", ""),
+        ), reverse=True)
+        return results
 
     @staticmethod
     def _asks_table_discovery(question):
