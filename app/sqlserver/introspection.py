@@ -1,5 +1,7 @@
 CATALOG_QUERIES = {
 "database": "SELECT name, compatibility_level, collation_name, recovery_model_desc, is_read_only FROM sys.databases WHERE database_id=DB_ID()",
+"server_info": "SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ProductVersion')) AS product_version,CONVERT(nvarchar(128),SERVERPROPERTY('ProductLevel')) AS product_level,CONVERT(nvarchar(128),SERVERPROPERTY('Edition')) AS edition,CONVERT(int,SERVERPROPERTY('EngineEdition')) AS engine_edition,DB_NAME() AS database_name",
+"metadata_permissions": "SELECT USER_NAME() AS database_user,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION') AS view_definition,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DATABASE STATE') AS view_database_state,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW ANY DEFINITION') AS view_any_definition",
 "schemas": "SELECT s.name,s.schema_id,p.name AS principal_name FROM sys.schemas s LEFT JOIN sys.database_principals p ON p.principal_id=s.principal_id ORDER BY s.name",
 "objects": "SELECT s.name AS schema_name,o.name,o.type,o.type_desc,o.create_date,o.modify_date,o.is_ms_shipped FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id ORDER BY s.name,o.name",
 "table_details": "SELECT s.name AS schema_name,t.name AS table_name,t.object_id,t.temporal_type_desc,t.is_memory_optimized,t.durability_desc,t.lock_escalation_desc,t.is_filetable,t.is_external,ds.name AS data_space_name,ps.row_count AS approximate_row_count FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id LEFT JOIN sys.indexes i ON i.object_id=t.object_id AND i.index_id IN (0,1) LEFT JOIN sys.data_spaces ds ON ds.data_space_id=i.data_space_id LEFT JOIN (SELECT object_id,SUM(rows) AS row_count FROM sys.partitions WHERE index_id IN (0,1) GROUP BY object_id) ps ON ps.object_id=t.object_id ORDER BY s.name,t.name",
@@ -79,9 +81,12 @@ def inspect_database(connection):
         result["catalog"].get("modules", []),
         result["catalog"].get("dependencies", []),
     )
-    result["coverage"] = {"queried_areas": list(CATALOG_QUERIES),
-        "unavailable_count": len(result["unavailable"]),
-        "limitations": ["Encrypted module definitions may be hidden.",
-        "Server-level objects, SQL Agent jobs, linked-server configuration and external systems are outside database scope.",
-        "Metadata visibility depends on SQL permissions. Catalog areas that do not apply to the server edition/version are reported as unavailable."]}
+    from app.analysis.coverage_diagnostics import build_coverage_diagnostics
+
+    result["coverage"] = {
+        "queried_areas": list(CATALOG_QUERIES),
+        **build_coverage_diagnostics(
+            result["catalog"], result["unavailable"], result["module_analysis"]
+        ),
+    }
     return result
