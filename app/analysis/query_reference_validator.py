@@ -76,6 +76,31 @@ def validate_query_references(sql, snapshot):
         by_name.setdefault(identity[1], []).append((identity, item))
 
     aliases = {}
+    for cte in tree.find_all(exp.CTE):
+        cte_name = str(cte.alias_or_name or "").casefold()
+        if cte_name:
+            names = {
+                str(expression.alias_or_name).casefold()
+                for select in cte.this.find_all(exp.Select)
+                for expression in select.expressions
+                if expression.alias_or_name
+            }
+            explicit_names = getattr(cte, "alias_column_names", None) or []
+            if explicit_names:
+                names = {str(name).casefold() for name in explicit_names}
+            aliases[cte_name] = (None, {"kind": "derived", "columns": names})
+
+    for subquery in tree.find_all(exp.Subquery):
+        alias = str(subquery.alias_or_name or "").casefold()
+        if alias:
+            names = {
+                str(expression.alias_or_name).casefold()
+                for select in subquery.this.find_all(exp.Select)
+                for expression in select.expressions
+                if expression.alias_or_name
+            }
+            aliases[alias] = (None, {"kind": "derived", "columns": names})
+
     referenced = []
     for table in tree.find_all(exp.Table):
         name = str(table.name or "").strip()
@@ -103,8 +128,6 @@ def validate_query_references(sql, snapshot):
         if not name or name == "*":
             continue
         qualifier = str(column.table or "").casefold()
-        if qualifier in cte_names:
-            continue
         if not qualifier and name.casefold() in projection_aliases:
             continue
 
@@ -118,6 +141,12 @@ def validate_query_references(sql, snapshot):
                     f"Column qualifier is not a referenced catalog object: {qualifier}"
                 )
             identity, item = target
+            if item.get("kind") == "derived":
+                if name.casefold() not in item.get("columns", set()):
+                    raise UnknownDatabaseReference(
+                        f"Column is not present in derived query output: {qualifier}.{name}"
+                    )
+                continue
             available = columns.get(identity, set())
             if name.casefold() not in available:
                 raise UnknownDatabaseReference(
