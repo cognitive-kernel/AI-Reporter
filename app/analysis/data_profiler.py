@@ -288,7 +288,7 @@ class DataProfiler:
         data_relationships = discover_sample_value_relationships(sample_value_sets)
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
-            timeout=5, max_relationships=10,
+            timeout=self.query_timeout_seconds, max_relationships=10,
         )
         data_relationships["truncated"] = (
             bool(data_relationships.get("truncated")) or relationship_sampling_truncated
