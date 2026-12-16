@@ -74,6 +74,7 @@ def validate_sample_value_relationships(
     relationships = []
     attempted = 0
     validated = 0
+    connection.timeout = timeout
     cursor = None
     try:
         for index, link in enumerate(
@@ -126,7 +127,6 @@ def validate_sample_value_relationships(
             try:
                 if cursor is None:
                     cursor = connection.cursor()
-                cursor.timeout = timeout
                 left_source = {**left, "column": left_column}
                 right_source = {**right, "column": right_column}
                 left_to_right = _count_sample_matches(
