@@ -257,3 +257,41 @@ def test_discovery_prompt_budget_compacts_unconstrained_relationship_evidence():
     assert len(serialized) <= 5000
     assert parsed["candidates"][0]["table_id"] == "T00001"
     assert parsed["candidates"][0]["table"] == "SalesHeader"
+
+
+def test_profile_retrieval_uses_structural_evidence_when_names_are_opaque():
+    profile = {
+        "tables": [
+            {
+                "table_id": "T00001", "schema": "s", "table": "T041",
+                "semantic_tokens": [], "relationship_count": 0,
+                "columns": [
+                    {"column": "A1", "semantic_tokens": [], "data_type": "datetime2",
+                     "sample_value_kinds": {"date": 8}},
+                    {"column": "B7", "semantic_tokens": [], "data_type": "decimal",
+                     "sample_value_kinds": {"numeric": 8}},
+                ],
+            },
+            {
+                "table_id": "T00002", "schema": "s", "table": "C019",
+                "semantic_tokens": [], "relationship_count": 0,
+                "columns": [
+                    {"column": "D3", "semantic_tokens": [], "data_type": "int",
+                     "sample_value_kinds": {"numeric": 8}},
+                ],
+            },
+        ],
+        "data_relationships": {"relationships": [{
+            "from_table_id": "T00001", "to_table_id": "T00002",
+            "evidence_type": "sampled_value_overlap", "verified": False,
+        }]},
+    }
+
+    result = DatabaseAssistant._rank_profile_tables(
+        profile, "گزارش عملیات ناشناخته", limit=8
+    )
+
+    assert result
+    assert result[0]["table_id"] == "T00001"
+    assert result[0]["retrieval_method"] == "structural_evidence"
+    assert result[0]["retrieval_evidence"]["sampled_relationships"] == 1
