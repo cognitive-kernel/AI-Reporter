@@ -107,8 +107,6 @@ class DatabaseAssistant:
             entry = build_discovery_dictionary(
                 question, analysis, profile, snapshot_id=self.snapshot_id
             )
-            if not entry.get("tables"):
-                return None
             index = self.knowledge_store.get_cached_analysis(
                 self.snapshot_id, "question_dictionary", "recent"
             ) or []
@@ -123,6 +121,29 @@ class DatabaseAssistant:
             return entry
         except Exception:
             # The semantic dictionary is auxiliary and must not break discovery.
+            return None
+
+    def _save_unresolved_dictionary(self, question, semantic_dictionary):
+        if not self.knowledge_store or self.snapshot_id is None:
+            return None
+        try:
+            from app.analysis.question_dictionary import build_unresolved_dictionary
+            entry = build_unresolved_dictionary(
+                question, semantic_dictionary, snapshot_id=self.snapshot_id
+            )
+            index = self.knowledge_store.get_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent"
+            ) or []
+            index = [
+                item for item in index
+                if item.get("question_fingerprint") != entry["question_fingerprint"]
+            ]
+            index.insert(0, entry)
+            self.knowledge_store.save_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent", index[:100]
+            )
+            return entry
+        except Exception:
             return None
 
     def answer(self, connection, question, schema_snapshot):
@@ -261,9 +282,13 @@ class DatabaseAssistant:
             payload = self._parse(raw)
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
+                dictionary_entry = self._save_unresolved_dictionary(
+                    question, payload.get("semantic_dictionary")
+                )
                 return {"answer": str(payload.get("explanation") or
                     "برای پاسخ به این سؤال اطلاعات ساختاری کافی وجود ندارد."),
-                    "sql": None, "data": None, "chart": None}
+                    "sql": None, "data": None,
+                    "semantic_dictionary": dictionary_entry, "chart": None}
             try:
                 sql = validate_read_only_query(sql)
             except ReadOnlySqlError as exc:
