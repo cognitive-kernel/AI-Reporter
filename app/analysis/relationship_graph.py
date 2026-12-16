@@ -139,8 +139,11 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
                         paths.append({
                             "table_ids": next_nodes,
                             "hop_count": len(next_steps),
-                            "evidence_type": "mixed_relationship_path" if len(types) > 1
-                                else (types[0] if types else "unknown"),
+                            "evidence_type": (
+                                "mixed_relationship_path" if len(types) > 1
+                                else "foreign_key_path" if types == ["declared_fk"]
+                                else (types[0] if types else "unknown")
+                            ),
                             "evidence_types": types,
                             "all_edges_verified": all(
                                 step.get("verified") is True for step in next_steps
