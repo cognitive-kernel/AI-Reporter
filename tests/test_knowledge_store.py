@@ -22,7 +22,7 @@ def test_analysis_cache_round_trip_and_key_isolation(tmp_path):
     assert store.get_cached_analysis(snapshot_id, "semantic_discovery", "all_tables") is None
 
 
-def test_new_scan_replaces_old_snapshot_for_same_database_and_invalidates_cache(tmp_path):
+def test_new_scan_preserves_previous_snapshot_and_its_cache(tmp_path):
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     source = {"host": "db", "port": 1433, "database": "sales"}
     old_id = store.save_snapshot({"source": source, "catalog": {"version": 1}})
@@ -32,6 +32,10 @@ def test_new_scan_replaces_old_snapshot_for_same_database_and_invalidates_cache(
 
     assert store.latest_snapshot_record() == {
         "id": new_id, "snapshot": {"source": source, "catalog": {"version": 2}}
+    }
+    assert store.get_cached_analysis(old_id, "table_profile", "all_tables") == {"version": 1}
+    assert store.get_snapshot_record(old_id)["snapshot"] == {
+        "source": source, "catalog": {"version": 1}
     }
     assert store.get_cached_analysis(new_id, "table_profile", "all_tables") is None
     assert store.latest_snapshot() == {"source": source, "catalog": {"version": 2}}
