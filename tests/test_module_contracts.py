@@ -20,6 +20,7 @@ def test_request_uses_explicit_version_and_rejects_unknown_fields():
         "payload": {"table": "dbo.Items"},
     })
 
+    assert isinstance(request, ModuleRequest)
     assert request.contract_version == CONTRACT_VERSION == "1.0"
     assert request.payload["table"] == "dbo.Items"
     with pytest.raises(ContractError):
