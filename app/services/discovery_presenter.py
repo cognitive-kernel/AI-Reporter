@@ -91,7 +91,10 @@ def format_discovery_answer(analysis, profile):
         if identity:
             evidence = item.get("evidence") or {}
             live_count = evidence.get("row_count")
-            validation = "؛ شمارش زنده SQL تأیید شد" if item.get("validation") == "live_sql_verified" else ""
+            validation = (
+                "؛ فقط وجود ردیف با SQL خواندنی بررسی شد (معنای تجاری تأیید نشده)"
+                if item.get("validation") == "live_row_count_checked" else ""
+            )
             count_text = f"؛ تعداد ردیف واقعی: {live_count:,}" if isinstance(live_count, int) else ""
             signals = evidence.get("matched_signal_groups") or []
             signal_text = f"؛ نشانه‌های ساختاری: {', '.join(signals)}" if signals else ""
