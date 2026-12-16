@@ -34,20 +34,8 @@ class KnowledgeStore:
 
     def save_snapshot(self, snapshot):
         payload = self._json(snapshot)
-        source = snapshot.get("source") or {}
         with self._connect() as db:
-            # Keep one current catalog per SQL Server/database identity.
-            if source:
-                rows = db.execute(
-                    "SELECT id, payload FROM snapshots ORDER BY id DESC"
-                ).fetchall()
-                for old_id, old_payload in rows:
-                    try:
-                        old_source = json.loads(old_payload).get("source") or {}
-                    except (TypeError, ValueError):
-                        continue
-                    if old_source == source:
-                        db.execute("DELETE FROM snapshots WHERE id = ?", (old_id,))
+            # Preserve prior versions; latest_snapshot_record selects the active one.
             cursor = db.execute(
                 "INSERT INTO snapshots(created_at,payload) VALUES(?,?)",
                 (datetime.now(timezone.utc).isoformat(), payload),
@@ -66,6 +54,16 @@ class KnowledgeStore:
     def latest_snapshot(self):
         record = self.latest_snapshot_record()
         return record["snapshot"] if record else None
+
+    def get_snapshot_record(self, snapshot_id):
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT id, created_at, payload FROM snapshots WHERE id=?",
+                (snapshot_id,),
+            ).fetchone()
+        if not row:
+            return None
+        return {"id": int(row[0]), "created_at": row[1], "snapshot": json.loads(row[2])}
 
     @staticmethod
     def _cache_key(value):
