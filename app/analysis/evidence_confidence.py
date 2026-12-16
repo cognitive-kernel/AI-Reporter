@@ -45,7 +45,7 @@ def assess_evidence_confidence(
         1.0, family_score + sample_score + validation_score - contradiction_penalty
     )), 3)
 
-    if score >= 0.75 and validated and len(families) >= 4:
+    if score >= 0.75 and validated and len(families) >= 4 and not conflicts:
         level = "high"
     elif score >= 0.50 and len(families) >= 3:
         level = "medium"
