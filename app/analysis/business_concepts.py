@@ -45,7 +45,6 @@ ROLE_COLUMNS = {
     "customer": {"customer"},
     "supplier": {"supplier"},
     "product": {"product"},
-    "document": {"document"},
     "warehouse": {"warehouse"},
     "status": {"status"},
 }
