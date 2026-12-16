@@ -314,18 +314,7 @@ class DatabaseAssistant:
             return {"answer": "هیچ جدولی در نمایه دانش ثبت نشده است.", "sql": None, "data": {"profile": profile}, "chart": None}
 
         # Search every indexed table and every indexed column before selecting prompt evidence.
-        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        tokens = set(__import__("re").findall(r"[\w]+", normalized))
-        synonym_groups = (
-            {"فروش", "فروخته", "فاکتور", "فاکتوری", "sales", "sale", "invoice", "order"},
-            {"موجودی", "مانده", "stock", "inventory", "onhand", "balance", "quantity"},
-            {"پیچ", "مهره", "واشر", "bolt", "screw", "nut", "washer"},
-            {"خرید", "خریداری", "purchase", "buy", "procurement"},
-        )
-        expanded = set(tokens)
-        for group in synonym_groups:
-            if tokens & group:
-                expanded.update(group)
+        expanded = expand_business_terms(question)
         data_links = (profile.get("data_relationships") or {}).get("relationships", [])
         data_link_counts = {}
         for link in data_links:
