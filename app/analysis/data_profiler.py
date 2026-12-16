@@ -113,7 +113,7 @@ def _sample_statistics(values, sampled_rows, data_type):
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v8"
+    VERSION = "database_wide_profile_v9"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS,
