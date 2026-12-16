@@ -36,7 +36,7 @@ def _redact_module_literals(value):
 
 class SchemaRetriever:
     """Lexical schema retrieval; full catalog remains persisted in the local snapshot."""
-    def __init__(self, max_objects=16, max_index_entries=1500):
+    def __init__(self, max_objects=8, max_index_entries=1500):
         self.max_objects = max_objects
         self.max_index_entries = max_index_entries
 
