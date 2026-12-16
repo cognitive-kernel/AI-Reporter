@@ -70,7 +70,7 @@ class DatabaseAssistant:
                 "supplied catalog and database_wide_data_profile. The profile contains " 
                 "column names, SQL types and aggregate sample shapes, not raw cell values. " 
                 "Use it to identify likely business tables and measure columns, then verify " 
-                "with joins and filters grounded in catalog relationships. If the catalog " 
+                "with joins and filters grounded in catalog relationships. Sampled-value links are probabilistic evidence, not declared foreign keys. When names do not match, use structural profile evidence and sampled links; never choose arbitrary first tables. If the catalog " 
                 "does not support the question, return "
                 "{\"sql\":null,\"explanation\":\"Insufficient schema information\","
                 "\"chart\":null}. Do not invent table or column names. Never request "
