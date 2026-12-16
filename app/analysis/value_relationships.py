@@ -78,6 +78,7 @@ def discover_sample_value_relationships(sampled_columns, max_relationships=200,
             inverted[(column["type_family"], value)].append(index)
 
     shared = Counter()
+    shared_fanout = defaultdict(int)
     for indexes in inverted.values():
         if len(indexes) > max_value_fanout:
             continue
@@ -87,7 +88,9 @@ def discover_sample_value_relationships(sampled_columns, max_relationships=200,
                 right = columns[right_index]
                 if left["table_id"] == right["table_id"]:
                     continue
-                shared[(left_index, right_index)] += 1
+                pair = (left_index, right_index)
+                shared[pair] += 1
+                shared_fanout[pair] = max(shared_fanout[pair], len(indexes))
 
     results = []
     for (left_index, right_index), overlap in shared.most_common():
@@ -118,6 +121,7 @@ def discover_sample_value_relationships(sampled_columns, max_relationships=200,
             },
             "evidence_type": "sampled_value_overlap",
             "shared_distinct_value_count": overlap,
+            "max_shared_value_fanout": shared_fanout[(left_index, right_index)],
             "smaller_sample_coverage": round(smaller_coverage, 4),
             "larger_sample_coverage": round(larger_coverage, 4),
             "confidence": "medium" if overlap >= 5 and larger_coverage >= 0.6 else "low",
