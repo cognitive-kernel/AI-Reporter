@@ -113,7 +113,7 @@ class KnowledgeStore:
         identity = {
             "host": str(source.get("host") or "").strip().casefold(),
             "port": int(source.get("port") or 1433),
-            "database": str(source.get("database") or "").strip().casefold(),
+            "database": str(source.get("database") or "").strip(),
         }
         if not identity["host"] or not identity["database"]:
             raise ValueError("Database identity is incomplete")
