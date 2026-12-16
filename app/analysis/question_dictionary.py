@@ -95,7 +95,10 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
     validated_ids = {
         str(item.get("table_id"))
         for item in analysis.get("tables", [])
-        if isinstance(item, dict) and item.get("validated") is True
+        if isinstance(item, dict) and (
+            item.get("validated") is True
+            or item.get("validation") == "live_sql_verified"
+        )
     }
     tables = sorted({
         ".".join(part for part in (
@@ -123,7 +126,7 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         "tables": tables[:40],
         "columns": [],
         "operations": {"discovery": True},
-        "evidence_status": "discovery_candidates_live_validated",
+        "evidence_status": "discovery_candidates_live_row_count_checked",
         "reusable_as_fact": False,
     }
 
