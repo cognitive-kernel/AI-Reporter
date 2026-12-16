@@ -295,3 +295,24 @@ def test_profile_retrieval_uses_structural_evidence_when_names_are_opaque():
     assert result[0]["table_id"] == "T00001"
     assert result[0]["retrieval_method"] == "structural_evidence"
     assert result[0]["retrieval_evidence"]["sampled_relationships"] == 1
+
+
+def test_profile_retrieval_does_not_choose_arbitrary_tables_without_evidence():
+    profile = {
+        "tables": [
+            {
+                "table_id": f"T{i:05d}", "schema": "s", "table": f"X{i:05d}",
+                "semantic_tokens": [], "relationship_count": 0,
+                "columns": [
+                    {"column": "A1", "semantic_tokens": [], "data_type": "nvarchar",
+                     "sample_value_kinds": {"text": 8}},
+                ],
+            }
+            for i in range(20)
+        ],
+        "data_relationships": {"relationships": []},
+    }
+
+    assert DatabaseAssistant._rank_profile_tables(
+        profile, "موضوعی که هیچ شاهدی ندارد", limit=8
+    ) == []
