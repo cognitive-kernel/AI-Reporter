@@ -229,3 +229,54 @@ def test_numeric_profile_preserves_large_decimal_precision():
     assert stats["sample_min"] == Decimal("9007199254740993.01")
     assert stats["sample_max"] == Decimal("9007199254740993.03")
     assert stats["sample_mean"] == Decimal("9007199254740993.02")
+
+
+@pytest.mark.parametrize("column_name", [
+    "EmailAddress", "PhoneNumber", "Mobile", "IBAN", "BankAccountNumber",
+    "CreditCardNumber", "DateOfBirth", "NationalID", "FirstName", "LastName",
+    "شماره_حساب", "شماره_شبا", "تاریخ_تولد", "نام_خانوادگی", "نشانی",
+])
+def test_profiler_excludes_sensitive_identity_and_financial_columns(column_name):
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "records"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "records",
+             "column_name": column_name, "data_type": "nvarchar"},
+            {"schema_name": "s", "object_name": "records",
+             "column_name": "safe_metric", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler().profile(connection, snapshot)
+
+    assert [item["column"] for item in result["tables"][0]["columns"]] == ["safe_metric"]
+    assert column_name not in connection.fake_cursor.sql[0]
+
+
+def test_profiler_exposes_effective_policy_and_supports_custom_sensitive_patterns():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "records"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "records",
+             "column_name": "internal_code", "data_type": "nvarchar"},
+            {"schema_name": "s", "object_name": "records",
+             "column_name": "amount", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(
+        sample_rows=3,
+        max_tables=10,
+        sensitive_name_patterns=(r"internal",),
+        excluded_types={"xml", "image"},
+    ).profile(connection, snapshot)
+
+    assert [item["column"] for item in result["tables"][0]["columns"]] == ["amount"]
+    assert result["sampling_policy"]["sample_rows_per_table"] == 3
+    assert result["sampling_policy"]["max_tables"] == 10
+    assert result["sampling_policy"]["sensitive_name_filter_enabled"] is True
+    assert result["sampling_policy"]["excluded_sql_types"] == ["image", "xml"]
