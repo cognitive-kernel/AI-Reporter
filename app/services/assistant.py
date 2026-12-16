@@ -130,21 +130,8 @@ class DatabaseAssistant:
             raise AssistantError(str(exc)) from exc
 
     @staticmethod
-    def _rank_profile_tables(profile, question, limit=40):
-        import re
-
-        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        tokens = set(re.findall(r"[\w]+", normalized))
-        synonym_groups = (
-            {"فروش", "فروخته", "فاکتور", "فاکتوری", "sales", "sale", "invoice", "order"},
-            {"موجودی", "مانده", "انبار", "stock", "inventory", "onhand", "balance", "quantity", "qty"},
-            {"پیچ", "مهره", "واشر", "bolt", "screw", "nut", "washer"},
-            {"خرید", "خریداری", "purchase", "buy", "procurement"},
-        )
-        expanded = set(tokens)
-        for group in synonym_groups:
-            if tokens & group:
-                expanded.update(group)
+    def _rank_profile_tables(profile, question, limit=8):
+        expanded = expand_business_terms(question)
         ranked = []
         for table in profile.get("tables", []):
             table_tokens = set(table.get("semantic_tokens", []))
