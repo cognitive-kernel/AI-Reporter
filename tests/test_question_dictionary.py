@@ -83,3 +83,17 @@ def test_discovery_dictionary_keeps_only_live_validated_objects():
     assert entry["tables"] == ["dbo.X123"]
     assert entry["concepts"] == ["transactional_record_candidate", "inventory"]
     assert entry["evidence_status"] == "discovery_candidates_live_validated"
+
+def test_dictionary_keeps_recent_entries_for_model_semantic_matching_without_name_overlap():
+    entries = [
+        {"version": DICTIONARY_VERSION, "reusable_as_fact": False,
+         "tables": ["dbo.PreviouslyDiscovered"], "intent": "same semantic intent"},
+        {"version": DICTIONARY_VERSION, "reusable_as_fact": False,
+         "tables": ["dbo.Other"], "intent": "different intent"},
+    ]
+
+    result = relevant_dictionary_entries(entries, {"dbo.CurrentCandidate"})
+
+    assert [item["intent"] for item in result] == [
+        "same semantic intent", "different intent"
+    ]
