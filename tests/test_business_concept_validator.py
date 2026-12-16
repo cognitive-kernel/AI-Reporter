@@ -1,0 +1,130 @@
+from app.analysis.business_concept_validator import (
+    validate_business_concept_candidates,
+)
+
+
+class FakeCursor:
+    def __init__(self, row=(12, 10, 9)):
+        self.row = row
+        self.executed = []
+        self.timeout = None
+        self.closed = False
+
+    def execute(self, sql):
+        self.executed.append(sql)
+
+    def fetchone(self):
+        return self.row
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self, cursor):
+        self._cursor = cursor
+
+    def cursor(self):
+        return self._cursor
+
+
+def _inputs():
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "SalesHeader"}},
+        "tables": [{
+            "table_id": "T1",
+            "columns": [
+                {"column": "DocumentDate", "semantic_roles": ["date"]},
+                {"column": "NetAmount", "semantic_roles": ["amount"]},
+            ],
+        }],
+    }
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "dbo", "table_name": "SalesHeader"}],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "DocumentDate"},
+            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "NetAmount"},
+        ],
+    }}
+    concepts = {"concepts": {"sales": [{"table_id": "T1", "validated": False}]}}
+    return concepts, profile, snapshot
+
+
+def test_validator_runs_aggregate_only_select_and_never_marks_business_meaning_valid():
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot, timeout=17,
+    )
+
+    item = result["results"][0]
+    assert item["status"] == "live_sql_verified"
+    assert item["row_count"] == 12
+    assert item["validated"] is False
+    assert item["column_evidence"][0]["nonnull_count"] == 10
+    assert "COUNT_BIG(*)" in cursor.executed[0]
+    assert "DocumentDate" in cursor.executed[0]
+    assert "SELECT *" not in cursor.executed[0]
+    assert cursor.timeout == 17
+    assert cursor.closed is True
+    assert result["raw_values_disclosed"] is False
+
+
+def test_validator_rejects_candidate_not_backed_by_catalog_without_querying():
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+    snapshot["catalog"]["table_details"] = []
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    assert result["results"][0]["status"] == "rejected"
+    assert cursor.executed == []
+    assert cursor.closed is True
+
+
+def test_validator_ignores_columns_absent_from_catalog():
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+    snapshot["catalog"]["columns"] = []
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    assert result["results"][0]["status"] == "insufficient_evidence"
+    assert cursor.executed == []
+
+
+def test_validator_reports_empty_table_as_unvalidated():
+    cursor = FakeCursor(row=(0, 0, 0))
+    concepts, profile, snapshot = _inputs()
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    assert result["results"][0]["status"] == "empty_table"
+    assert result["results"][0]["validated"] is False
+
+
+def test_validator_rejects_unknown_concept_and_invalid_limits():
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+    concepts["concepts"]["unknown"] = [{"table_id": "T1"}]
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+    assert result["results"][1]["status"] == "rejected"
+
+    try:
+        validate_business_concept_candidates(
+            FakeConnection(cursor), concepts, profile, snapshot, timeout=0,
+        )
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("invalid timeout must be rejected")
