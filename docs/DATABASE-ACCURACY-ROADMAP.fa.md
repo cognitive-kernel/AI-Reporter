@@ -419,6 +419,6 @@ AI-Reporter باید دیتابیس را از روی ساختار و رفتار 
 - اعتبارسنجی نمودار بر اساس نوع داده محور‌ها و تعداد دسته‌ها سخت‌گیرانه‌تر شد؛ نمودار از خروجی truncated ساخته نمی‌شود و scatter از مقدار عددی واقعی محور x استفاده می‌کند.
 - پروفایل‌سازی SQL دارای timeout محدود و قابل ثبت در sampling_policy شد.
 - راهنمای SQL برای بازه‌های تاریخ نسبی و اعلام صریح truncation در خلاصه اضافه شد؛ تبدیل تاریخ شمسی صریح هنوز باقی است.
-- CI اجرای [49785495138](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49785495138) روی چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 252 passed، 5 live skipped، پوشش 84.40٪ و Ruff موفق.
+- CI اجرای [49785910750](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49785910750) روی چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 252 passed، 5 live skipped، پوشش 84.40٪ و Ruff موفق.
 - این CI تست زنده SQL Server/Ollama یا صحت معنایی روی دیتابیس واقعی را اثبات نمی‌کند.
-- آخرین commit کد این گام: `c2215d155253ea4d86ac4b03f1a4427c7f4ccd21`.
+- آخرین commit کد این گام: `cc8e5f59cf6cfc8c1049cba7bd204cdc67e7d03c`.
