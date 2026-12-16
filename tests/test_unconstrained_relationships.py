@@ -149,3 +149,36 @@ def test_metadata_relationship_discovery_ignores_disabled_and_filtered_indexes()
     assert discover_unconstrained_relationships(
         profile, snapshot=snapshot
     )["relationships"] == []
+
+
+def test_composite_primary_key_does_not_make_each_component_unique():
+    profile = {"tables": [
+        {"table_id": "T1", "schema": "s", "table": "X123",
+         "columns": [
+             {"column": "A1", "data_type": "bigint",
+              "sample_distinct_count": 8, "sample_distinct_ratio": 1.0},
+             {"column": "A2", "data_type": "int",
+              "sample_distinct_count": 8, "sample_distinct_ratio": 1.0},
+         ]},
+        {"table_id": "T2", "schema": "s", "table": "Q9",
+         "columns": [{"column": "B7", "data_type": "decimal",
+                      "sample_distinct_count": 8, "sample_distinct_ratio": 1.0}]},
+    ]}
+    snapshot = {"catalog": {
+        "primary_keys": [
+            {"schema_name": "s", "table_name": "X123", "constraint_name": "PK_X",
+             "column_name": "A1", "key_ordinal": 1},
+            {"schema_name": "s", "table_name": "X123", "constraint_name": "PK_X",
+             "column_name": "A2", "key_ordinal": 2},
+        ],
+        "indexes": [{
+            "schema_name": "s", "table_name": "Q9", "index_name": "IX_Q9_B7",
+            "column_name": "B7", "key_ordinal": 1, "is_unique": False,
+            "is_disabled": False, "is_hypothetical": False, "has_filter": False,
+            "is_included_column": False,
+        }],
+    }}
+
+    result = discover_unconstrained_relationships(profile, snapshot=snapshot)
+
+    assert result["relationships"] == []
