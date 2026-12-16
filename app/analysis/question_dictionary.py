@@ -141,6 +141,18 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         ]],
         12,
     )
+    semantic_shape = {
+        "operation": str(analysis.get("operation") or "").strip()[:80],
+        "measures": _bounded_strings(analysis.get("measures"), 12),
+        "dimensions": _bounded_strings(analysis.get("dimensions"), 12),
+        "formula_components": _bounded_strings(
+            analysis.get("formula_components"), 16
+        ),
+        "evidence_requirements": _bounded_strings(
+            analysis.get("evidence_requirements"), 12
+        ),
+        "ambiguities": _bounded_strings(analysis.get("ambiguities"), 8),
+    }
     normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
     return {
         "version": DICTIONARY_VERSION,
@@ -148,6 +160,7 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         "question_fingerprint": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
         "intent": str(analysis.get("role") or "unknown")[:500],
         "concepts": concepts,
+        **semantic_shape,
         "tables": tables[:40],
         "columns": [],
         "operations": {"discovery": True},
