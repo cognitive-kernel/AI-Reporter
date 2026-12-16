@@ -197,14 +197,6 @@ class DatabaseAssistant:
                 from app.analysis.business_concepts import discover_business_concepts
                 cached_concepts = discover_business_concepts(profile, snapshot)
                 cached_analysis["business_concept_evidence"] = cached_concepts
-            from app.analysis.business_concept_validator import validate_business_concept_candidates
-            concept_role = cached_analysis.get("role")
-            relevant_concepts = {
-                "concepts": {concept_role: cached_concepts.get("concepts", {}).get(concept_role, [])}
-            } if concept_role in cached_concepts.get("concepts", {}) else {"concepts": {}}
-            cached_analysis["business_concept_validation"] = validate_business_concept_candidates(
-                connection, relevant_concepts, profile, snapshot, timeout=self.timeout
-            )
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
@@ -319,15 +311,6 @@ class DatabaseAssistant:
                 fallback = build_discovery_fallback(question, all_concept_evidence)
                 if fallback:
                     analysis.update(fallback)
-
-            concept_role = analysis.get("role")
-            relevant_concepts = {
-                "concepts": {concept_role: all_concept_evidence.get("concepts", {}).get(concept_role, [])}
-            } if concept_role in all_concept_evidence.get("concepts", {}) else {"concepts": {}}
-            from app.analysis.business_concept_validator import validate_business_concept_candidates
-            analysis["business_concept_validation"] = validate_business_concept_candidates(
-                connection, relevant_concepts, profile, snapshot, timeout=self.timeout
-            )
 
             from app.analysis.table_validator import validate_discovery_candidates
             analysis = validate_discovery_candidates(
