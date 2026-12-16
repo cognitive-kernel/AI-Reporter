@@ -42,8 +42,10 @@ def _evidence():
     ]
     evidence = {"relationships": [{
         "from_table_id": "T1", "to_table_id": "T2",
-        "from_table": {"schema": "s", "table": "x", "column": "A1"},
-        "to_table": {"schema": "s", "table": "y", "column": "B7"},
+        "from_table": {"schema": "s", "table": "x", "column": "A1", "data_type": "int", "distinct_count": 3, "distinct_ratio": 1.0},
+        "to_table": {"schema": "s", "table": "y", "column": "B7", "data_type": "int", "distinct_count": 3, "distinct_ratio": 1.0},
+        "evidence_type": "sampled_value_overlap",
+        "shared_distinct_value_count": 3,
         "verified": False,
     }]}
     snapshot = {"catalog": {
@@ -69,7 +71,7 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
 
     link = result["relationships"][0]
     assert link["verified"] is True
-    assert link["confidence"] == "high"
+    assert link["confidence"] == "medium"
     assert link["validation_status"] == "validated_read_only_join"
     assert link["validation"]["left_to_right_sample_coverage"] == 1.0
     assert link["validation"]["right_to_left_sample_coverage"] == 1.0
@@ -98,6 +100,8 @@ def test_detects_orphaned_values_in_one_direction():
     assert link["validation_status"] == "probable_only_live_join_not_confirmed"
     assert link["validation"]["left_to_right_sample_coverage"] == 0.75
     assert link["validation"]["left_to_right_orphan_count"] == 1
+    assert link["confidence_assessment"]["contradiction_count"] == 1
+    assert link["confidence"] != "high"
     assert cursor.calls[0][1] == (101, 102, 103, 104)
 
 
