@@ -1,4 +1,5 @@
 from urllib.parse import urlparse
+import re
 
 import httpx
 
@@ -54,8 +55,17 @@ class OllamaClient:
         if not model.strip() or not messages:
             raise ValueError("A model and at least one message are required")
         try:
-            response = httpx.post(self.base_url + "/api/chat",
-                json={**{"model": model, "messages": messages, "stream": False}, **({"format": response_format} if response_format else {})}, timeout=self.timeout)
+            payload = {
+                "model": model,
+                "messages": messages,
+                "stream": False,
+                "options": {"temperature": 0, "num_ctx": 32768},
+            }
+            if response_format:
+                payload["format"] = response_format
+            response = httpx.post(
+                self.base_url + "/api/chat", json=payload, timeout=self.timeout
+            )
             response.raise_for_status()
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
@@ -63,4 +73,5 @@ class OllamaClient:
         content = result.get("message", {}).get("content") if isinstance(result, dict) else None
         if not isinstance(content, str) or not content.strip():
             raise OllamaError("Ollama returned an empty response")
+        content = re.sub(r"<think>.*?</think>", "", content, flags=re.IGNORECASE | re.DOTALL)
         return content.strip()
