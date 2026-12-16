@@ -111,7 +111,7 @@ def _sample_statistics(values, sampled_rows, data_type):
 
 
 class DataProfiler:
-    """Read-only database-wide table profiling; raw cell values never leave this class."""
+    """Read-only profiling; raw samples are transient and never returned or persisted."""
 
     VERSION = "database_wide_profile_v8"
 
