@@ -31,8 +31,10 @@ def _odbc_value(value):
     return "{" + value.replace("}", "}}") + "}"
 
 
-def connect(credentials, timeout=10):
+def connect(credentials, timeout=10, query_timeout=60):
     credentials.validate()
+    if timeout <= 0 or query_timeout <= 0:
+        raise ValueError("Connection and query timeouts must be positive")
     try:
         import pyodbc
     except ImportError as exc:
@@ -46,7 +48,9 @@ def connect(credentials, timeout=10):
         "ApplicationIntent=ReadOnly", "APP=AI-Reporter"]
     try:
         connection = pyodbc.connect(";".join(parts), timeout=timeout, autocommit=True)
-        connection.timeout = timeout
+        # Keep login establishment bounded separately from potentially expensive
+        # read-only catalog and profiling queries.
+        connection.timeout = query_timeout
         return connection
     except Exception as exc:
         raise SqlServerError(f"SQL Server connection failed: {type(exc).__name__}") from exc
