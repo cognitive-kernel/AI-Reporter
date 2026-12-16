@@ -62,7 +62,7 @@ def build_semantic_map(profile, snapshot=None):
         "confidence_evidence_kinds", "verified", "validation_status",
         "validation", "limitations",
     )
-    endpoint_fields = {"schema", "table", "column", "data_type"}
+    endpoint_fields = {"schema", "table", "column", "data_type", "distinct_count", "distinct_ratio"}
     relationships = []
     for item in source_relationships.get("relationships", []):
         if not isinstance(item, dict):
