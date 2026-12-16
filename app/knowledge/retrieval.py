@@ -1,8 +1,6 @@
 import json
 import re
 
-from app.analysis.business_glossary import expand_business_terms
-
 
 GLOBAL_CATEGORIES = (
     "database", "schemas", "principals", "role_memberships", "permissions",
@@ -35,7 +33,7 @@ def _redact_module_literals(value):
 
 
 class SchemaRetriever:
-    """Lexical schema retrieval; full catalog remains persisted in the local snapshot."""
+    """Question-token retrieval; full catalog and structural profiles remain available for semantic reasoning."""
     def __init__(self, max_objects=8, max_index_entries=1500):
         self.max_objects = max_objects
         self.max_index_entries = max_index_entries
@@ -45,7 +43,6 @@ class SchemaRetriever:
         objects = catalog.get("objects", [])
         columns = catalog.get("columns", [])
         question_tokens = _tokens(question)
-        expanded_tokens = expand_business_terms(question) | question_tokens
         columns_by_object = {}
         for column in columns:
             columns_by_object.setdefault(_object_key(column), []).append(column)
@@ -65,7 +62,7 @@ class SchemaRetriever:
                 6 if token in searchable else
                 3 if any(candidate.startswith(token) or token.startswith(candidate)
                          for candidate in searchable) else 0
-                for token in expanded_tokens
+                for token in question_tokens
             )
             ranked.append((score, key, obj))
         ranked.sort(key=lambda item: (item[0], str(item[1])), reverse=True)
