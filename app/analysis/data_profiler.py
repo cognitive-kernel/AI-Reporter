@@ -16,11 +16,19 @@ DATE_TYPES = {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset"
 NUMERIC_TYPES = {"tinyint", "smallint", "int", "bigint", "decimal", "numeric",
                  "money", "smallmoney", "float", "real"}
 TEXT_TYPES = {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}
-SENSITIVE_NAME = re.compile(
-    r"password|passwd|secret|token|credential|national.?id|ssn|"
-    r"کد.?ملی|رمز|گذرواژه|تلفن|موبایل|email|آدرس|address",
-    re.IGNORECASE,
+DEFAULT_SENSITIVE_NAME_PATTERNS = (
+    r"password|passwd|pwd|secret|token|credential|api.?key",
+    r"national.?id|ssn|tax.?id|passport|birth.?date|date.?of.?birth|dob",
+    r"bank.?account|account.?number|iban|swift|routing.?number|card.?number|"
+    r"credit.?card|debit.?card|cvv|cvc|pin",
+    r"phone|telephone|mobile|cell.?phone|email|e.?mail|address|postal.?code|"
+    r"zip.?code|first.?name|last.?name|full.?name|person.?name",
+    r"کد.?ملی|شناسه.?ملی|رمز|گذرواژه|کلید.?محرمانه|توکن|"
+    r"تلفن|موبایل|همراه|ایمیل|پست.?الکترونیک|آدرس|نشانی|"
+    r"شماره.?حساب|شماره.?کارت|شماره.?شبا|شماره.?ملی|"
+    r"تاریخ.?تولد|نام.?و.?نام.?خانوادگی|نام.?خانوادگی",
 )
+SENSITIVE_NAME = re.compile("|".join(DEFAULT_SENSITIVE_NAME_PATTERNS), re.IGNORECASE)
 
 
 def _quote(identifier):
@@ -105,14 +113,20 @@ def _sample_statistics(values, sampled_rows, data_type):
 class DataProfiler:
     """Read-only database-wide table profiling; raw cell values never leave this class."""
 
-    VERSION = "database_wide_profile_v5"
+    VERSION = "database_wide_profile_v6"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
-                 max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS):
+                 max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS,
+                 sensitive_name_patterns=None, excluded_types=None):
         self.sample_rows = max(1, int(sample_rows))
         # None means every eligible column. Kept for backwards-compatible injection.
         self.max_columns = max_columns
-        self.max_tables = max_tables
+        self.max_tables = max(1, int(max_tables))
+        patterns = (DEFAULT_SENSITIVE_NAME_PATTERNS if sensitive_name_patterns is None
+                    else tuple(sensitive_name_patterns))
+        self.sensitive_name = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
+        self.excluded_types = (set(EXCLUDED_TYPES) if excluded_types is None
+                               else {str(value).casefold() for value in excluded_types})
 
     def profile(self, connection, snapshot):
         catalog = snapshot.get("catalog", {})
@@ -147,9 +161,11 @@ class DataProfiler:
 
                 eligible = [
                     col for col in table_columns
-                    if str(col.get("data_type") or "").casefold() not in EXCLUDED_TYPES
+                    if str(col.get("data_type") or "").casefold() not in self.excluded_types
                     and col.get("column_name")
-                    and not SENSITIVE_NAME.search(str(col.get("column_name")))
+                    and not (self.sensitive_name and self.sensitive_name.search(
+                        str(col.get("column_name"))
+                    ))
                 ]
                 if self.max_columns is not None:
                     eligible = eligible[:max(1, int(self.max_columns))]
@@ -228,4 +244,11 @@ class DataProfiler:
             "tables": profiles,
             "table_identity_map": identity_map,
             "raw_values_disclosed": False,
+            "sampling_policy": {
+                "sample_rows_per_table": self.sample_rows,
+                "max_tables": self.max_tables,
+                "max_columns_per_table": self.max_columns,
+                "sensitive_name_filter_enabled": self.sensitive_name is not None,
+                "excluded_sql_types": sorted(self.excluded_types),
+            },
         }
