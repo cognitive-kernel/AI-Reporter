@@ -374,7 +374,7 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - نمودار با نوع داده محور‌ها، تعداد دسته‌ها، منفی‌بودن مقادیر pie و truncation اعتبارسنجی می‌شود؛ scatter از مقدار واقعی محور x استفاده می‌کند.
 - پروفایل‌سازی داده دارای timeout پنج‌ثانیه‌ای پیش‌فرض برای query هر cursor است؛ مقدار مؤثر در sampling policy ثبت می‌شود.
 - prompt برای تاریخ‌های نسبی SQL Server از بازه‌های index-friendly راهنمایی می‌کند و خلاصه باید محدودبودن خروجی truncated را اعلام کند. تبدیل تاریخ شمسی صریح هنوز کامل نشده است.
-- CI اجرای [49785495138](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49785495138) روی هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 252 تست موفق، 5 تست زنده skip، پوشش 84.40٪ و Ruff موفق.
+- CI اجرای [49785910750](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49785910750) روی هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 252 تست موفق، 5 تست زنده skip، پوشش 84.40٪ و Ruff موفق.
 - پنج تست زنده به اتصال SQL Server و Ollama اختصاصی نیاز دارند؛ پذیرش زنده روی دیتابیس مقصد هنوز انجام نشده است.
-- commit کد: `c2215d155253ea4d86ac4b03f1a4427c7f4ccd21`.
+- commit کد: `cc8e5f59cf6cfc8c1049cba7bd204cdc67e7d03c`.
 - commit به‌روزرسانی سند مرجع: `eebf9c15f833fbd5b9233720ff2f42116fc74772`.
