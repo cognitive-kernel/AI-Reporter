@@ -427,7 +427,12 @@ class DatabaseAssistant:
             )
             if table.get("profiling_error"):
                 score = 0
-            if score:
+            has_substantive_shape = bool(
+                date_count or numeric_count or high_cardinality
+                or sampled_links or declared_links
+            )
+            if score and has_substantive_shape:
+                evidence["structural_score"] = score
                 ranked.append((score, evidence, table))
 
         ranked.sort(key=lambda item: (
@@ -455,6 +460,7 @@ class DatabaseAssistant:
                 "retrieval_evidence": evidence, "columns": table.get("columns", [])[:25],
             })
         results.sort(key=lambda item: (
+            item["retrieval_evidence"].get("structural_score", 0),
             item["retrieval_evidence"].get("sampled_relationships", 0),
             item["retrieval_evidence"].get("declared_relationships", 0),
             item.get("table_id", ""),
