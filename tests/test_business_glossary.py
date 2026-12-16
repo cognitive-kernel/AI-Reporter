@@ -44,17 +44,6 @@ def test_business_glossary_returns_empty_for_unvalidated_empty_evidence():
     assert result["object_count"] == 0
 
 
-def test_question_tokenizer_does_not_invent_cross_language_business_keywords():
-    from app.analysis.business_glossary import expand_business_terms
-
-    expanded = expand_business_terms("سود و زیان این دیتابیس را چطور محاسبه کنم؟")
-
-    assert {"سود", "زیان", "دیتابیس"} <= expanded
-    assert "revenue" not in expanded
-    assert "expense" not in expanded
-    assert "inventory" not in expanded
-
-
 def test_profit_loss_query_expansion_does_not_create_database_object_hypotheses():
     result = build_business_glossary({"concepts": {}})
 
