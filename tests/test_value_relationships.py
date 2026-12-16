@@ -52,3 +52,13 @@ def test_rejects_incompatible_types():
          "values": {"1", "2", "3"}, "distinct_ratio": 1.0},
     ])
     assert result["relationships"] == []
+
+
+
+def test_normalizes_sql_server_uniqueidentifier_values():
+    from uuid import UUID
+
+    value = UUID("AABBCCDD-1122-3344-5566-77889900AABB")
+    assert canonicalize_sample_value(value, "guid") == (
+        "aabbccdd11223344556677889900aabb"
+    )
