@@ -40,6 +40,7 @@ def validate_database_constraints(connection, snapshot, timeout=30, max_constrai
             grouped[name].append(item)
 
     results = []
+    connection.timeout = timeout
     cursor = None
     try:
         for name, parts in list(grouped.items())[:max_constraints]:
@@ -91,7 +92,6 @@ def validate_database_constraints(connection, snapshot, timeout=30, max_constrai
             try:
                 if cursor is None:
                     cursor = connection.cursor()
-                cursor.timeout = timeout
                 cursor.execute(sql)
                 row = cursor.fetchone()
                 if row is None:
