@@ -70,10 +70,6 @@ def discover_structural_roles(profile, snapshot=None, candidate_ids=None):
             role for column in columns
             for role in (column.get("semantic_roles") or [])
         }
-        column_names = {
-            str(column.get("column") or "").casefold()
-            for column in columns if column.get("column")
-        }
         evidence = []
 
         history_hits = sorted(name_tokens & ROLE_NAME_TERMS["history_or_audit"])
