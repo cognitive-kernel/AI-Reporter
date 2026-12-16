@@ -126,6 +126,10 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
                     "confidence": edge.get("confidence"),
                     "validation_status": edge.get("validation_status"),
                     "foreign_key": edge.get("foreign_key"),
+                    "declared_from_table_id": edge.get("from_table_id")
+                        if edge.get("evidence_type") == "declared_fk" else None,
+                    "declared_to_table_id": edge.get("to_table_id")
+                        if edge.get("evidence_type") == "declared_fk" else None,
                     "from_column": edge.get("from_table"),
                     "to_column": edge.get("to_table"),
                 }]
