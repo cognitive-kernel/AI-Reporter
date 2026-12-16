@@ -52,6 +52,13 @@ def validate_business_concept_candidates(
         if isinstance(item, dict) and item.get("table_id")
     }
     catalog_tables = _catalog_tables(snapshot)
+    catalog_columns = defaultdict(set)
+    catalog = snapshot.get("catalog", {}) if isinstance(snapshot, dict) else {}
+    for item in catalog.get("columns", []):
+        key = (str(item.get("schema_name") or "").casefold(),
+               str(item.get("object_name") or "").casefold())
+        if item.get("column_name"):
+            catalog_columns[key].add(str(item["column_name"]).casefold())
     concepts = (concept_evidence or {}).get("concepts", {})
     candidates = []
     for concept, items in concepts.items():
@@ -84,7 +91,8 @@ def validate_business_concept_candidates(
                 if not isinstance(column, dict):
                     continue
                 column_name = str(column.get("column") or "")
-                if not column_name:
+                if (not column_name or
+                        column_name.casefold() not in catalog_columns[table_key]):
                     continue
                 for role in set(column.get("semantic_roles", [])) & CONCEPT_ROLES[concept]:
                     role_columns[role].append(column_name)
