@@ -25,7 +25,15 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
         if identity in seen_edges:
             return
         seen_edges.add(identity)
-        direct.append(edge)
+        direct_edge = edge
+        if edge.get("evidence_type") == "declared_fk":
+            direct_edge = {
+                "from_table_id": source_id,
+                "to_table_id": target_id,
+                "direction": "declared_fk",
+                "foreign_key": edge.get("foreign_key", {}),
+            }
+        direct.append(direct_edge)
         adjacency[source_id].append({
             "table_id": target_id, "edge": edge, "traversal": "forward",
         })
