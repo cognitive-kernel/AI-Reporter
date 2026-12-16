@@ -197,7 +197,6 @@ def test_discovery_answer_labels_document_lifecycle_as_unverified():
 def test_discovery_runs_read_only_business_concept_validation():
     class AggregateCursor:
         def __init__(self):
-            self.timeout = None
             self.sql = None
             self.closed = False
 
@@ -247,7 +246,7 @@ def test_discovery_runs_read_only_business_concept_validation():
     assert validation["status"] == "live_sql_verified"
     assert validation["row_count"] == 5
     assert validation["validated"] is False
-    assert connection.value.timeout == 13
+    assert connection.timeout == 13
     assert "COUNT_BIG(*)" in connection.value.sql
     assert connection.value.closed is True
 
