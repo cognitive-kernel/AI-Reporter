@@ -363,3 +363,39 @@ def test_profiler_applies_a_bounded_query_timeout():
 
     assert connection.fake_cursor.timeout == 7
     assert result["sampling_policy"]["query_timeout_seconds"] == 7
+
+
+def test_profiler_limits_columns_per_table_and_reports_column_truncation():
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "wide"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "wide",
+             "column_name": f"column_{i}", "data_type": "decimal"}
+            for i in range(3)
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(max_columns=2).profile(FakeConnection(), snapshot)
+
+    assert result["tables"][0]["profiled_column_count"] == 2
+    assert result["tables"][0]["column_profile_truncated"] is True
+    assert result["sampling_policy"]["max_columns_per_table"] == 2
+
+
+def test_profiler_stops_when_global_time_budget_is_exhausted(monkeypatch):
+    ticks = iter([0.0, 2.0])
+    monkeypatch.setattr("app.analysis.data_profiler.time.monotonic", lambda: next(ticks))
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "first"}],
+        "columns": [{"schema_name": "s", "object_name": "first",
+                     "column_name": "amount", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(max_elapsed_seconds=1).profile(FakeConnection(), snapshot)
+
+    assert result["budget_exhausted"] is True
+    assert result["processed_table_count"] == 0
+    assert result["truncated"] is True
+    assert result["tables"] == []
