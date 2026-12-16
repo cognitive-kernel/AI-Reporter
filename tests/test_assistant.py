@@ -389,3 +389,46 @@ def test_semantic_memory_prompt_context_is_compact_and_user_confirmed(tmp_path):
         "note": "x" * 300,
         "status": "user_confirmed",
     }]
+
+
+def test_profile_table_ranking_is_independent_of_question_words_and_uses_structural_evidence():
+    profile = {
+        "tables": [
+            {"table_id": "T_OPAQUE_A", "table": "X_17", "relationship_count": 1,
+             "sampled_rows": 8, "columns": [
+                 {"column": "A1", "data_type": "datetime2", "sample_non_null_count": 8},
+                 {"column": "B7", "data_type": "decimal", "sample_non_null_count": 8,
+                  "sample_distinct_count": 8, "sample_distinct_ratio": 1.0},
+                 {"column": "C3", "data_type": "nvarchar", "sample_non_null_count": 8}]},
+            {"table_id": "T_OPAQUE_B", "table": "Y_29", "relationship_count": 0,
+             "sampled_rows": 8, "semantic_tokens": ["profit", "sales"],
+             "columns": [{"column": "D4", "data_type": "nvarchar", "sample_non_null_count": 8}]},
+        ],
+        "data_relationships": {"relationships": []},
+    }
+    first = DatabaseAssistant._rank_profile_tables(profile, "سود و زیان چطور محاسبه می‌شود؟")
+    second = DatabaseAssistant._rank_profile_tables(profile, "completely different wording")
+    assert [item["table_id"] for item in first] == [item["table_id"] for item in second]
+    assert first[0]["table_id"] == "T_OPAQUE_A"
+    assert first[0]["retrieval_method"] == "structural_profile_and_relationship_graph"
+
+
+def test_profile_table_ranking_includes_connected_tables_for_semantic_join_reasoning():
+    profile = {
+        "tables": [
+            {"table_id": "HEADER", "table": "X1", "relationship_count": 0,
+             "sampled_rows": 8, "columns": [
+                 {"column": "A", "data_type": "datetime2"},
+                 {"column": "B", "data_type": "decimal"}]},
+            {"table_id": "DETAIL", "table": "Y2", "relationship_count": 0,
+             "sampled_rows": 8, "columns": [
+                 {"column": "C", "data_type": "int"},
+                 {"column": "D", "data_type": "decimal"}]},
+        ],
+        "data_relationships": {"relationships": [
+            {"from_table_id": "HEADER", "to_table_id": "DETAIL"}]},
+    }
+    ranked = DatabaseAssistant._rank_profile_tables(profile, "arbitrary natural language")
+    assert {item["table_id"] for item in ranked} == {"HEADER", "DETAIL"}
+    assert all(item["retrieval_method"] == "structural_profile_and_relationship_graph"
+               for item in ranked)
