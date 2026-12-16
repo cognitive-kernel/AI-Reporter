@@ -89,7 +89,7 @@ def test_live_catalog_scan_and_independent_object_counts_match(live_sql):
 
 def test_live_profile_and_business_hypotheses_are_validated_with_aggregates(live_sql):
     connection, snapshot = live_sql
-    profiler = DataProfiler(sample_rows=2, max_tables=10)
+    profiler = DataProfiler(sample_rows=8, max_tables=10)
     profile = profiler.profile(connection, snapshot)
     assert profile["raw_values_disclosed"] is False
     assert profile["indexed_table_count"] <= 10
