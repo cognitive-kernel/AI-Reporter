@@ -475,11 +475,13 @@ class DatabaseAssistant:
     @staticmethod
     def _format_discovery_answer(analysis, profile):
         tables = analysis.get("tables") if isinstance(analysis.get("tables"), list) else []
-        if analysis.get("role") == "unknown" or not tables:
+        concept_evidence = analysis.get("business_concept_evidence") or {}
+        lifecycle = concept_evidence.get("document_lifecycle") or {}
+        has_lifecycle_candidates = bool(lifecycle.get("candidates"))
+        if analysis.get("role") == "unknown" or (not tables and not has_lifecycle_candidates):
             return "با شواهد نمایه کامل دیتابیس نمی‌توان نقش جدول درخواستی را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
         lines = ["نتیجه جست‌وجو و تحلیل نمایه کامل دیتابیس:"]
         identity_map = profile.get("table_identity_map", {})
-        concept_evidence = analysis.get("business_concept_evidence") or {}
         concept_labels = {
             "sales": "فروش", "purchase": "خرید", "inventory": "انبار و موجودی",
             "finance": "مالی", "customer": "مشتری", "supplier": "تأمین‌کننده",
@@ -494,7 +496,6 @@ class DatabaseAssistant:
                         f"[{identity['schema']}].[{identity['table']}] "
                         f"(اطمینان {candidate.get('confidence', 'پایین')}؛ نیازمند اعتبارسنجی)"
                     )
-        lifecycle = concept_evidence.get("document_lifecycle") or {}
         for candidate in lifecycle.get("candidates", [])[:10]:
             status_columns = "، ".join(candidate.get("status_columns", []))
             date_columns = "، ".join(candidate.get("date_columns", []))
