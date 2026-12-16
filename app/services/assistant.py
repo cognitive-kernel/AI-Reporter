@@ -819,7 +819,7 @@ class DatabaseAssistant:
         ))
         count_requested = count_mentioned and not (sum_requested or average_requested)
         if count_mentioned and (sum_requested or average_requested):
-            count_requested = bool(re.search(r"\\sو\\s|\\band\\b", normalized))
+            count_requested = bool(re.search(r"\sو\s|\band\b", normalized))
         aggregate_requested = count_requested or sum_requested or average_requested
         grouping_requested = any(term in normalized for term in (
             "به تفکیک", "بر اساس", "گروه بندی", "گروه‌بندی",
