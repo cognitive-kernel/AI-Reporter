@@ -591,13 +591,11 @@ class DatabaseAssistant:
         lines = [f"{index}. [{item['schema']}].[{item['table']}]"
                  for index, item in enumerate(rows, start=1)]
         answer = (
-            f"۲۰ جدول اول دیتابیس بر اساس مرتب‌سازی نام schema و جدول:"
-            if limit == 20 else
             f"{len(rows)} جدول اول دیتابیس بر اساس مرتب‌سازی نام schema و جدول:"
+            if rows else
+            "در کاتالوگ اسکن‌شده جدولی ثبت نشده است."
         )
-        if not lines:
-            answer = "در کاتالوگ اسکن‌شده جدولی ثبت نشده است."
-        else:
+        if lines:
             answer += "\n" + "\n".join(lines)
         return {
             "answer": answer,
