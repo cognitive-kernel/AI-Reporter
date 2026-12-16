@@ -1,5 +1,6 @@
 """Read-only validation of probable joins discovered from sampled values."""
 
+
 def _quote(identifier):
     value = str(identifier or "")
     if not value or any(char in value for char in "\x00\r\n"):
@@ -44,17 +45,26 @@ def _count_sample_matches(cursor, source, target, values):
     return int(row[0] or 0)
 
 
+def _sample_values(item):
+    raw_values = item.get("raw_values") or {}
+    signatures = sorted(set(item.get("values") or ()))
+    return [raw_values[key] for key in signatures if key in raw_values]
+
+
 def validate_sample_value_relationships(
     connection, sampled_columns, relationship_evidence, snapshot,
     timeout=5, max_relationships=10, min_matches=3, max_values_per_query=50,
+    min_sample_coverage=0.8,
 ):
-    """Validate sampled overlap against both live tables using parameterized SELECTs.
+    """Validate all sampled distinct values in both directions with read-only joins.
 
-    Sample values are used only as bound parameters. They are never returned,
-    interpolated into SQL text, persisted, or sent to the language model.
+    Unlike discovery, validation does not restrict queries to values already
+    shared by both samples. This exposes sampled orphan values and measures
+    directional coverage. Sample values are bound parameters and never returned.
     """
-    if timeout < 1 or max_relationships < 1 or min_matches < 1:
-        raise ValueError("Validation limits must be positive")
+    if (timeout < 1 or max_relationships < 1 or min_matches < 1
+            or max_values_per_query < 1 or not 0 < min_sample_coverage <= 1):
+        raise ValueError("Validation limits and coverage threshold must be positive")
 
     table_identities, catalog_columns = _catalog_identities(snapshot)
     sampled = {
@@ -101,15 +111,15 @@ def validate_sample_value_relationships(
                 relationships.append(result)
                 continue
 
-            shared = sorted(set(left.get("values") or ()) & set(right.get("values") or ()))
-            left_raw = left.get("raw_values") or {}
-            right_raw = right.get("raw_values") or {}
-            left_values = [left_raw[value] for value in shared if value in left_raw]
-            right_values = [right_raw[value] for value in shared if value in right_raw]
-            limit = max(1, min(int(max_values_per_query), 2000))
-            left_values, right_values = left_values[:limit], right_values[:limit]
+            left_values = _sample_values(left)
+            right_values = _sample_values(right)
             if len(left_values) < min_matches or len(right_values) < min_matches:
                 result["validation_status"] = "not_attempted_insufficient_sample"
+                relationships.append(result)
+                continue
+            if (len(left_values) > max_values_per_query
+                    or len(right_values) > max_values_per_query):
+                result["validation_status"] = "not_attempted_value_limit"
                 relationships.append(result)
                 continue
 
@@ -126,13 +136,26 @@ def validate_sample_value_relationships(
                     cursor, right_source, left_source, right_values
                 )
                 attempted += 1
+                left_coverage = min(1.0, left_to_right / len(left_values))
+                right_coverage = min(1.0, right_to_left / len(right_values))
+                left_orphans = max(0, len(left_values) - left_to_right)
+                right_orphans = max(0, len(right_values) - right_to_left)
                 result["validation"] = {
                     "left_to_right_matches": left_to_right,
                     "right_to_left_matches": right_to_left,
+                    "left_sample_distinct_count": len(left_values),
+                    "right_sample_distinct_count": len(right_values),
+                    "left_to_right_sample_coverage": round(left_coverage, 4),
+                    "right_to_left_sample_coverage": round(right_coverage, 4),
+                    "left_to_right_orphan_count": left_orphans,
+                    "right_to_left_orphan_count": right_orphans,
                     "minimum_matches_required": min_matches,
+                    "minimum_sample_coverage_required": min_sample_coverage,
                     "queries_executed": 2,
                 }
-                if left_to_right >= min_matches and right_to_left >= min_matches:
+                if (left_to_right >= min_matches and right_to_left >= min_matches
+                        and left_coverage >= min_sample_coverage
+                        and right_coverage >= min_sample_coverage):
                     result["verified"] = True
                     result["confidence"] = "high"
                     result["validation_status"] = "validated_read_only_join"
@@ -153,9 +176,11 @@ def validate_sample_value_relationships(
         "validation_attempted_count": attempted,
         "validated_relationship_count": validated,
         "validation_truncated": any(
-            item.get("validation_status") == "not_attempted_limit"
+            item.get("validation_status") in {
+                "not_attempted_limit", "not_attempted_value_limit"
+            }
             for item in relationships
         ),
-        "method": "sample_overlap_with_parameterized_read_only_join_validation_v1",
+        "method": "full_sample_overlap_with_bidirectional_read_only_join_validation_v2",
         "raw_values_disclosed": False,
     }
