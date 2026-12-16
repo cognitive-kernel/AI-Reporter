@@ -26,12 +26,10 @@ def assess_relationship_hypothesis(link):
         link.get("shared_distinct_value_count") or 0
     ) > 0:
         evidence.append({"kind": "sampled_value_overlap"})
-    if left.get("data_type") and right.get("data_type"):
-        evidence.append({
-            "kind": "compatible_data_types",
-            "compatible": str(left["data_type"]).casefold()
-            == str(right["data_type"]).casefold(),
-        })
+    if (left.get("data_type") and right.get("data_type")
+            and str(left["data_type"]).casefold()
+            == str(right["data_type"]).casefold()):
+        evidence.append({"kind": "compatible_data_types"})
     if link.get("smaller_sample_coverage") is not None:
         evidence.append({"kind": "sample_coverage"})
     if link.get("larger_sample_coverage") is not None:
