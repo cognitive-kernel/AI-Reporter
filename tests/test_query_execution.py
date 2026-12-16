@@ -5,7 +5,6 @@ class FakeCursor:
     description = [("id",), ("name",)]
 
     def __init__(self):
-        self.timeout = None
         self.closed = False
         self.sql = None
         self.parameters = ()
@@ -25,6 +24,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self):
         self.fake_cursor = FakeCursor()
+        self.timeout = None
 
     def cursor(self):
         return self.fake_cursor
@@ -36,7 +36,7 @@ def test_query_execution_limits_rows_and_closes_cursor():
     assert result["row_count"] == 2
     assert result["truncated"] is True
     assert result["rows"] == [{"id": 1, "name": "one"}, {"id": 2, "name": "two"}]
-    assert connection.fake_cursor.timeout == 7
+    assert connection.timeout == 7
     assert connection.fake_cursor.closed is True
 
 
@@ -51,4 +51,4 @@ def test_query_execution_binds_parameters_without_interpolating_values():
     assert result["row_count"] == 2
     assert connection.fake_cursor.sql.endswith("id > ?")
     assert connection.fake_cursor.parameters == ((100,),)
-    assert connection.fake_cursor.timeout == 9
+    assert connection.timeout == 9
