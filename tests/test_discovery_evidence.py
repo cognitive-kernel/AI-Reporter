@@ -61,11 +61,11 @@ def test_opaque_metadata_relationships_reach_discovery_evidence():
     }
     snapshot = {"catalog": {
         "primary_keys": [
-            {"schema_name": "s", "table_name": "X123", "column_name": "A1"}
+            {"schema_name": "s", "table_name": "X123", "constraint_name": "PK_X", "column_name": "A1", "key_ordinal": 1}
         ],
         "indexes": [{
             "schema_name": "s", "table_name": "Q9", "index_name": "IX_Q9_B7",
-            "column_name": "B7", "is_unique": False, "is_disabled": False,
+            "column_name": "B7", "key_ordinal": 1, "is_unique": False, "is_disabled": False,
             "is_hypothetical": False, "has_filter": False,
             "is_included_column": False,
         }],
