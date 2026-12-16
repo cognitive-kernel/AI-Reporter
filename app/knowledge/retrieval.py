@@ -131,7 +131,10 @@ class SchemaRetriever:
             serialized = json.dumps(compact, ensure_ascii=False, default=str)
             if len(serialized) <= max_chars:
                 return serialized
-            for key in ("relevant_columns", "modules", "relevant_objects", "object_index"):
+            for key in (
+                "relevant_columns", "database_wide_data_profile", "modules",
+                "relevant_objects", "object_index",
+            ):
                 values = compact.get(key, [])
                 if values:
                     compact[key] = values[:len(values) // 2] if len(values) > 1 else []
