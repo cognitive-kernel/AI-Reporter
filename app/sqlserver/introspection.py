@@ -35,8 +35,10 @@ CATALOG_QUERIES = {
 def _catalog_summary(objects, table_details):
     type_counts = {}
     for obj in objects:
-        type_code = obj.get("type") or "UNKNOWN"
-        type_desc = obj.get("type_desc") or type_code
+        # SQL Server exposes sys.objects.type as nchar(2), so values such as
+        # "V " and "P " must be normalized before counting.
+        type_code = str(obj.get("type") or "").strip() or "UNKNOWN"
+        type_desc = str(obj.get("type_desc") or type_code).strip()
         entry = type_counts.setdefault(type_code, {"type_desc": type_desc, "count": 0})
         entry["count"] += 1
     return {
