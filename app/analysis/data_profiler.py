@@ -161,9 +161,9 @@ class DataProfiler:
         started_at = time.monotonic()
         processed_table_count = 0
         budget_exhausted = False
+        if tables:
+            connection.timeout = self.query_timeout_seconds
         cursor = connection.cursor() if tables else None
-        if cursor is not None:
-            cursor.timeout = self.query_timeout_seconds
         try:
             for table_index, table in enumerate(tables[:self.max_tables], start=1):
                 if time.monotonic() - started_at >= self.max_elapsed_seconds:
