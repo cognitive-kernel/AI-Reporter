@@ -99,3 +99,42 @@ def test_candidate_filter_does_not_hide_fk_header_detail_context():
     result = discover_business_concepts(profile, snapshot, candidate_ids={"H"})
 
     assert result["header_detail_candidates"][0]["detail_table_id"] == "D"
+
+
+
+def test_discovers_sales_from_opaque_value_terms_and_transaction_shape():
+    profile = {
+        "tables": [{
+            "table_id": "T1", "schema": "s", "table": "x_1",
+            "semantic_tokens": [], "relationship_count": 0,
+            "columns": [
+                {"column": "A1", "data_type": "datetime2", "semantic_roles": []},
+                {"column": "B7", "data_type": "decimal", "semantic_roles": [],
+                 "sample_distinct_count": 4, "sample_distinct_ratio": 1.0},
+                {"column": "C9", "data_type": "nvarchar", "semantic_roles": [],
+                 "sample_value_semantics": {
+                     "concepts": ["sales"], "matched_terms": {"sales": ["فروش"]},
+                 }},
+            ],
+        }, {
+            "table_id": "T2", "schema": "s", "table": "q_2",
+            "semantic_tokens": [], "relationship_count": 0, "columns": [],
+        }],
+        "table_identity_map": {
+            "T1": {"schema": "s", "table": "x_1"},
+            "T2": {"schema": "s", "table": "q_2"},
+        },
+        "data_relationships": {"relationships": [{
+            "from_table_id": "T1", "to_table_id": "T2",
+            "evidence_type": "sampled_value_overlap", "verified": False,
+        }]},
+    }
+
+    result = discover_business_concepts(profile)
+    sales = result["concepts"]["sales"]
+
+    assert [item["table_id"] for item in sales] == ["T1"]
+    kinds = {item["kind"] for item in sales[0]["evidence"]}
+    assert "sampled_value_semantics" in kinds
+    assert "data_shape_and_relationships" in kinds
+    assert sales[0]["validated"] is False
