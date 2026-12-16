@@ -8,7 +8,6 @@ import sqlglot
 from sqlglot import exp
 
 from app.knowledge import SchemaRetriever
-from app.analysis.business_glossary import expand_business_terms
 from app.analysis.answer_provenance import build_answer_provenance
 from app.analysis.claim_validation import safe_result_summary, validate_numeric_claims
 from app.analysis.data_profiler import DataProfiler
