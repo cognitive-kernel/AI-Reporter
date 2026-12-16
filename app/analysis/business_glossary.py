@@ -1,7 +1,4 @@
 """Build an evidence-linked Persian/English business glossary from catalog hypotheses."""
-from collections import defaultdict
-
-
 CONCEPT_TERMS = {
     "sales": {
         "fa": ["فروش", "فاکتور", "صورت‌حساب", "سفارش فروش"],
