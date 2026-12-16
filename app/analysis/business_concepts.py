@@ -157,7 +157,24 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
             independent_families = sum(bool(value) for value in (
                 name_hits, column_hits, value_hits, structural_hits
             ))
-            if score >= 3 and independent_families >= 2:
+            # Generic date/number/relationship shape is not enough to distinguish
+            # sales, purchases, inventory or finance. Require a role-specific clue.
+            role_specific_evidence = {
+                "sales": bool(name_hits or value_hits or
+                              {"customer", "product"} <= column_roles),
+                "purchase": bool(name_hits or value_hits or
+                                 {"supplier", "product"} <= column_roles),
+                "inventory": bool(name_hits or value_hits or
+                                  ("warehouse" in column_roles
+                                   and bool(column_roles & {"product", "quantity"}))),
+                "finance": bool(name_hits or value_hits or
+                                {"document", "status"} <= column_roles),
+                "document": bool(name_hits or value_hits or "document" in column_roles),
+                "customer": bool(name_hits or value_hits or "customer" in column_roles),
+                "supplier": bool(name_hits or value_hits or "supplier" in column_roles),
+                "product": bool(name_hits or value_hits or "product" in column_roles),
+            }.get(role, False)
+            if score >= 3 and independent_families >= 2 and role_specific_evidence:
                 role_scores[role] = score
                 role_evidence[role] = evidence
 
