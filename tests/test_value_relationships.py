@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from app.analysis.evaluation_metrics import evaluate_relationship_candidates
 from app.analysis.value_relationships import (
     canonicalize_sample_value,
     discover_sample_value_relationships,
@@ -62,3 +63,34 @@ def test_normalizes_sql_server_uniqueidentifier_values():
     assert canonicalize_sample_value(value, "guid") == (
         "aabbccdd11223344556677889900aabb"
     )
+
+
+def test_opaque_schema_benchmark_measures_false_positive_overlap_candidates():
+    shared = {"101", "102", "103", "104", "105", "106"}
+    predicted = discover_sample_value_relationships([
+        {"table_id": "T1", "column": "A1", "data_type": "bigint",
+         "type_family": "numeric", "values": set(shared), "distinct_ratio": 1.0},
+        {"table_id": "T2", "column": "B7", "data_type": "bigint",
+         "type_family": "numeric", "values": set(shared), "distinct_ratio": 1.0},
+        # Same identifiers can occur in an unrelated table; overlap alone
+        # cannot establish that this third table participates in the relation.
+        {"table_id": "T3", "column": "C9", "data_type": "bigint",
+         "type_family": "numeric", "values": set(shared), "distinct_ratio": 1.0},
+        {"table_id": "T4", "column": "D4", "data_type": "bigint",
+         "type_family": "numeric", "values": {"901", "902", "903", "904"},
+         "distinct_ratio": 1.0},
+    ])
+
+    expected = [{
+        "from_table_id": "T1", "to_table_id": "T2",
+        "from_table": {"column": "A1"}, "to_table": {"column": "B7"},
+    }]
+    metrics = evaluate_relationship_candidates(
+        predicted["relationships"], expected,
+    )
+
+    assert metrics["true_positive_count"] == 1
+    assert metrics["false_positive_count"] == 2
+    assert metrics["false_negative_count"] == 0
+    assert metrics["precision"] == pytest.approx(1 / 3)
+    assert metrics["recall"] == 1.0
