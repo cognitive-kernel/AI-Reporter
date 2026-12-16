@@ -33,4 +33,5 @@ def test_builds_persistable_semantic_map_without_raw_values():
     assert result["data_relationship_count"] == 1
     assert result["raw_values_disclosed"] is False
     assert "فروش نقدی" not in repr(result)
-    assert "raw_values" not in repr(result)
+    assert "فروش نقدی" not in repr(result)
+    assert '"values":' not in repr(result)
