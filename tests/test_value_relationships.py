@@ -1,5 +1,7 @@
 from decimal import Decimal
 
+import pytest
+
 from app.analysis.evaluation_metrics import evaluate_relationship_candidates
 from app.analysis.value_relationships import (
     canonicalize_sample_value,
