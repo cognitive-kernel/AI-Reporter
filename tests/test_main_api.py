@@ -18,6 +18,8 @@ def test_home_serves_local_ui(client):
     assert "AI-Reporter" in response.text
     assert "حافظه معنایی و اصلاح تشخیص‌ها" in response.text
     assert "saveSemanticCorrection" in response.text
+    assert "پروفایل و شناخت معنایی" in response.text
+    assert "/api/database/profile" in response.text
 
 
 def test_knowledge_requires_a_completed_scan(client):
@@ -70,6 +72,9 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     assert response.json()["profile_summary"]["semantic_map_version"] == (
         f"semantic_map_v3:{main.DataProfiler.VERSION}"
     )
+    profile_response = client.get("/api/database/profile")
+    assert profile_response.status_code == 200
+    assert profile_response.json()["profile_summary"]["indexed_table_count"] == 0
     assert fake.closed is True
 
 
