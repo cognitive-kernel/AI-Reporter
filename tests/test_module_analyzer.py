@@ -1,0 +1,83 @@
+from app.analysis.module_analyzer import analyze_module_definitions
+
+
+def test_analyzer_extracts_tables_columns_joins_functions_and_catalog_dependencies():
+    modules = [{
+        "schema_name": "reporting",
+        "name": "vw_sales",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW reporting.vw_sales AS
+            SELECT c.CustomerName, SUM(i.TotalAmount) AS TotalSales
+            FROM dbo.Invoice AS i
+            INNER JOIN dbo.Customer AS c ON c.CustomerID = i.CustomerID
+            GROUP BY c.CustomerName
+        """,
+    }]
+    dependencies = [{
+        "referencing_schema": "reporting",
+        "referencing_object": "vw_sales",
+        "referenced_schema_name": "dbo",
+        "referenced_entity_name": "Invoice",
+        "referenced_database_name": None,
+        "referenced_server_name": None,
+        "is_ambiguous": False,
+        "is_caller_dependent": False,
+        "is_schema_bound_reference": False,
+    }]
+
+    result = analyze_module_definitions(modules, dependencies)
+    module = result["modules"][0]
+
+    assert module["parse_status"] == "parsed"
+    assert {item["name"] for item in module["tables"]} == {"Invoice", "Customer"}
+    assert {item["name"] for item in module["columns"]} >= {
+        "CustomerName", "TotalAmount", "CustomerID"
+    }
+    assert module["join_count"] == 1
+    assert "SUM" in module["functions"]
+    assert module["catalog_dependencies"][0]["object"] == "Invoice"
+    assert result["summary"]["parsed_module_count"] == 1
+
+
+def test_analyzer_reports_hidden_definitions_without_inventing_references():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "encrypted_proc",
+        "type_desc": "SQL_STORED_PROCEDURE",
+        "definition": None,
+    }])
+
+    module = result["modules"][0]
+    assert module["definition_status"] == "hidden_or_empty"
+    assert module["parse_status"] == "not_attempted"
+    assert module["tables"] == []
+    assert result["summary"]["hidden_or_empty_definition_count"] == 1
+
+
+def test_analyzer_keeps_catalog_dependencies_separate_from_ast_references():
+    result = analyze_module_definitions(
+        [{
+            "schema_name": "dbo",
+            "name": "p_report",
+            "type_desc": "SQL_STORED_PROCEDURE",
+            "definition": "CREATE PROCEDURE dbo.p_report AS SELECT 1 AS value",
+        }],
+        [{
+            "referencing_schema": "dbo",
+            "referencing_object": "p_report",
+            "referenced_schema_name": "dbo",
+            "referenced_entity_name": "RuntimeOnlyObject",
+            "referenced_database_name": None,
+            "referenced_server_name": None,
+            "is_ambiguous": False,
+            "is_caller_dependent": True,
+            "is_schema_bound_reference": False,
+        }],
+    )
+
+    module = result["modules"][0]
+    assert module["parse_status"] == "parsed"
+    assert module["tables"] == []
+    assert module["catalog_dependencies"][0]["object"] == "RuntimeOnlyObject"
+    assert module["catalog_dependencies"][0]["is_caller_dependent"] is True
