@@ -122,6 +122,23 @@ def discover_data_shape_roles(profile, candidate_ids=None):
                 ],
             })
 
+    from app.analysis.evidence_confidence import assess_evidence_confidence
+
+    for item in hypotheses:
+        sampled_rows = next(
+            (int(table.get("sampled_rows") or 0)
+             for table in profile.get("tables", [])
+             if str(table.get("table_id") or "") == item["table_id"]),
+            0,
+        )
+        assessment = assess_evidence_confidence(
+            item.get("evidence"), sampled_rows=sampled_rows,
+            validated=bool(item.get("validated")),
+        )
+        item["confidence"] = assessment["level"]
+        item["confidence_score"] = assessment["score"]
+        item["confidence_assessment"] = assessment
+
     return {
         "method": "name_independent_sampled_data_shape_v1",
         "hypotheses": hypotheses,

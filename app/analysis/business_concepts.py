@@ -223,6 +223,23 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
                 if item not in header_detail:
                     header_detail.append(item)
 
+    from app.analysis.evidence_confidence import assess_evidence_confidence
+
+    for item in hypotheses:
+        table = next(
+            (value for value in tables
+             if str(value.get("table_id") or "") == item["table_id"]),
+            {},
+        )
+        assessment = assess_evidence_confidence(
+            item.get("evidence"),
+            sampled_rows=table.get("sampled_rows", 0),
+            validated=bool(item.get("validated")),
+        )
+        item["confidence"] = assessment["level"]
+        item["confidence_score"] = assessment["score"]
+        item["confidence_assessment"] = assessment
+
     concepts = defaultdict(list)
     for item in hypotheses:
         concepts[item["concept"]].append(item)
