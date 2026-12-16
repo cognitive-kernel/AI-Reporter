@@ -149,3 +149,52 @@ def test_profiler_marks_truncated_catalog_and_limits_table_scan():
 ])
 def test_value_kind_classification(value, expected):
     assert _value_kind(value) == expected
+
+
+
+def test_sample_statistics_include_numeric_distribution_without_raw_values():
+    connection = FakeConnection()
+    connection.fake_cursor.fetchmany = lambda size: [
+        (datetime(2025, 1, 1), Decimal("10.0"), "alpha"),
+        (datetime(2025, 1, 2), Decimal("20.0"), "beta"),
+        (None, Decimal("30.0"), "alpha"),
+    ]
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "metrics"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "metrics", "column_name": "created",
+             "data_type": "datetime2"},
+            {"schema_name": "s", "object_name": "metrics", "column_name": "amount",
+             "data_type": "decimal"},
+            {"schema_name": "s", "object_name": "metrics", "column_name": "label",
+             "data_type": "nvarchar"},
+        ],
+        "foreign_keys": [],
+    }}
+    result = DataProfiler(sample_rows=3).profile(connection, snapshot)
+    columns = {item["column"]: item for item in result["tables"][0]["columns"]}
+    amount = columns["amount"]
+    assert amount["sample_min"] == 10.0
+    assert amount["sample_max"] == 30.0
+    assert amount["sample_mean"] == 20.0
+    assert amount["sample_stddev"] == pytest.approx(8.1649658)
+    assert amount["sample_null_count"] == 0
+    assert amount["sample_distinct_count"] == 3
+    created = columns["created"]
+    assert created["sample_min"] == "2025-01-01T00:00:00"
+    assert created["sample_max"] == "2025-01-02T00:00:00"
+    label = columns["label"]
+    assert label["sample_min_length"] == 4
+    assert label["sample_max_length"] == 5
+    assert "alpha" not in repr(result)
+    assert "beta" not in repr(result)
+
+
+def test_sample_statistics_report_null_and_distinct_ratios():
+    from app.analysis.data_profiler import _sample_statistics
+
+    stats = _sample_statistics([1, 1, None, 2], 4, "int")
+    assert stats["sample_null_count"] == 1
+    assert stats["sample_null_ratio"] == 0.25
+    assert stats["sample_distinct_count"] == 2
+    assert stats["sample_distinct_ratio"] == pytest.approx(2 / 3)
