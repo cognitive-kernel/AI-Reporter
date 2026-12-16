@@ -126,7 +126,14 @@ def analyze_module_definitions(modules, dependencies=None):
                 if not table_name or table_name.casefold() in cte_names:
                     continue
                 qualified = _qualified_table(table)
-                if target_key and qualified.casefold() == target_key:
+                # Exclude the module's own CREATE target for procedures as well
+                # as views. SQLGlot represents T-SQL CREATE targets differently
+                # across module types, so also compare against catalog identity.
+                is_module_target = (
+                    table_name.casefold() == name.casefold()
+                    and _identifier(table.db).casefold() == schema.casefold()
+                )
+                if is_module_target or (target_key and qualified.casefold() == target_key):
                     continue
                 table_refs[qualified.casefold()] = {
                     "name": table_name,
