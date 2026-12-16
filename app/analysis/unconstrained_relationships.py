@@ -29,23 +29,31 @@ def _compatible(left, right):
 
 
 def _metadata_columns(snapshot):
-    """Return catalog-backed unique and indexed column identities."""
+    """Return single-column unique keys and usable leading index columns."""
     catalog = (snapshot or {}).get("catalog", {})
     unique = set()
     indexed = set()
 
+    constraints = defaultdict(set)
     for area in ("primary_keys", "unique_constraints"):
         for item in catalog.get(area, []):
-            key = (
+            identity = (
                 str(item.get("schema_name") or "").casefold(),
                 str(item.get("table_name") or "").casefold(),
-                str(item.get("column_name") or "").casefold(),
+                str(item.get("constraint_name") or "").casefold(),
             )
-            if all(key):
-                unique.add(key)
-                indexed.add(key)
+            column = str(item.get("column_name") or "").casefold()
+            if all(identity) and column:
+                constraints[(area, *identity)].add(column)
 
-    indexes = defaultdict(lambda: {"unique": False, "keys": set(), "usable": True})
+    for (_, schema, table, _), columns in constraints.items():
+        if len(columns) == 1:
+            unique.add((schema, table, next(iter(columns))))
+        indexed.update((schema, table, column) for column in columns)
+
+    indexes = defaultdict(lambda: {
+        "unique": False, "usable": True, "key_columns": {},
+    })
     for item in catalog.get("indexes", []):
         schema = str(item.get("schema_name") or "").casefold()
         table = str(item.get("table_name") or "").casefold()
@@ -60,19 +68,24 @@ def _metadata_columns(snapshot):
             or item.get("has_filter")
         )
         if column and not bool(item.get("is_included_column")):
-            entry["keys"].add(column)
+            try:
+                ordinal = int(item.get("key_ordinal") or 0)
+            except (TypeError, ValueError):
+                ordinal = 0
+            if ordinal > 0:
+                entry["key_columns"][ordinal] = column
 
     for (schema, table, _), entry in indexes.items():
-        if not entry["usable"]:
+        if not entry["usable"] or not entry["key_columns"]:
             continue
-        for column in entry["keys"]:
-            identity = (schema, table, column)
-            indexed.add(identity)
-            if entry["unique"]:
-                unique.add(identity)
+        ordered = [entry["key_columns"][key] for key in sorted(entry["key_columns"])]
+        # Only the leading key column can independently support a seek.
+        indexed.add((schema, table, ordered[0]))
+        # A multi-column unique index does not make each component unique.
+        if entry["unique"] and len(ordered) == 1:
+            unique.add((schema, table, ordered[0]))
 
     return unique, indexed
-
 
 def discover_unconstrained_relationships(
     profile, candidate_ids=None, max_pairs=500, snapshot=None
@@ -147,20 +160,6 @@ def discover_unconstrained_relationships(
             ],
         })
 
-    # Existing lexical evidence remains a separate, low-confidence signal.
-    for normalized_name, bucket in sorted(name_buckets.items()):
-        bucket.sort(key=lambda pair: str(pair[0].get("table_id")))
-        for index, (left_table, left_column) in enumerate(bucket):
-            for right_table, right_column in bucket[index + 1:]:
-                add_pair(
-                    left_table, left_column, right_table, right_column,
-                    "probable_column_name_and_type_match",
-                    {"normalized_column_name": normalized_name},
-                )
-                if len(results) >= max_pairs:
-                    return {"relationships": results, "truncated": True,
-                            "candidate_pair_count": len(results)}
-
     # Name-independent metadata candidates are deliberately stricter.
     for index, (left_table, left_column) in enumerate(entries):
         left_key = (
@@ -210,5 +209,19 @@ def discover_unconstrained_relationships(
                 return {"relationships": results, "truncated": True,
                         "candidate_pair_count": len(results)}
 
+
+    # Existing lexical evidence remains a separate, low-confidence signal.
+    for normalized_name, bucket in sorted(name_buckets.items()):
+        bucket.sort(key=lambda pair: str(pair[0].get("table_id")))
+        for index, (left_table, left_column) in enumerate(bucket):
+            for right_table, right_column in bucket[index + 1:]:
+                add_pair(
+                    left_table, left_column, right_table, right_column,
+                    "probable_column_name_and_type_match",
+                    {"normalized_column_name": normalized_name},
+                )
+                if len(results) >= max_pairs:
+                    return {"relationships": results, "truncated": True,
+                            "candidate_pair_count": len(results)}
     return {"relationships": results, "truncated": False,
             "candidate_pair_count": len(results)}
