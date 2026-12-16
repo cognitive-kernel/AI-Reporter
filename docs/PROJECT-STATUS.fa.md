@@ -295,3 +295,9 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - semantic map به نسخه `semantic_map_v3` ارتقا یافته و فقط aggregateهای امن و metadata را نگه می‌دارد.
 - تست‌های جدید در `tests/test_hypothesis_confidence.py` و تست‌های رگرسیون semantic map و relationship validator اضافه/به‌روزرسانی شدند.
 - آخرین CI قابل مشاهده برای commit میانی با 227 تست موفق، 5 تست زنده skip و یک شکست در انتظار قدیمی confidence به پایان رسید؛ انتظار تست اصلاح شده است، اما CI آخرین commit هنوز مشاهده نشده و نباید این تغییر را CI-تأییدشده تلقی کرد. پذیرش زنده SQL Server/Ollama همچنان باز است.
+
+### نتیجه CI ارزیابی اطمینان ستون و رابطه
+
+- اجرای [CI شماره 654](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49765091594) روی هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد.
+- نتیجه هر محیط: 228 تست موفق، 5 تست زنده skip، پوشش 82.91٪ و Ruff موفق.
+- پنج تست skip شده به متغیرهای اتصال SQL Server و Ollama نیاز دارند؛ پذیرش زنده همچنان تأیید نشده است.
