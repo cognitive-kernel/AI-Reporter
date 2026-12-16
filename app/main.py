@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.config import get_settings
 from app.analysis.data_profiler import DataProfiler
+from app.analysis.business_rule_validator import validate_database_constraints
 from app.hardware import detect_hardware, recommend_model
 from app.knowledge import KnowledgeStore
 from app.ollama import OllamaClient
@@ -153,6 +154,9 @@ def scan_database(request: ConnectionRequest):
     try:
         connection = connect(_credentials(request))
         snapshot = inspect_database(connection)
+        snapshot["constraint_validation"] = validate_database_constraints(
+            connection, snapshot, timeout=settings.sql_query_timeout_seconds,
+        )
         snapshot["source"] = _database_identity(request)
         snapshot_id = store.save_snapshot(snapshot)
         # Build the database-wide, value-shape knowledge index during scanning,
@@ -171,6 +175,7 @@ def scan_database(request: ConnectionRequest):
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
+            "constraint_validation": snapshot.get("constraint_validation", {}),
             "catalog_counts": {key: len(value) for key, value in snapshot["catalog"].items()},
             "unavailable": snapshot.get("unavailable", [])}
     except (SqlServerError, ValueError) as exc:
