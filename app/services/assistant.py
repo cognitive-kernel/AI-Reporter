@@ -73,6 +73,9 @@ class DatabaseAssistant:
                 "stored data. For totals, counts, sums, averages or grouped summaries, "
                 "perform the aggregation in SQL with COUNT/SUM/AVG and GROUP BY when needed; "
                 "never fetch TOP rows and calculate totals in the model or application. "
+                "For today, this month or this year, use SQL Server date-range boundaries with "
+                "GETDATE, DATEADD and DATEFROMPARTS; compare the date column directly and do not "
+                "wrap the indexed date column in CAST or CONVERT. Order time-series results by date. "
                 "For chart/report requests, chart may be an object with "
                 "type (bar, line, pie, doughnut, area, or scatter), title, x_key, and y_key using exact result column "
                 "names; otherwise chart must be null. Choose a chart only when result columns "
@@ -114,8 +117,10 @@ class DatabaseAssistant:
                 {"role": "system", "content": (
                     "Write a clear database report answering the user's question using only "
                     "the supplied query result. Include meaningful totals, comparisons, units, "
-                    "and caveats when supported. If no rows are returned, say so. Do not infer "
-                    "facts absent from the result. Respond in the language of the question."
+                    "and caveats when supported. If no rows are returned, say so. If the "
+                    "result is truncated, explicitly state that the displayed rows are limited and "
+                    "do not present them as complete totals. Do not infer facts absent from the result. "
+                    "Respond in the language of the question."
                 )},
                 {"role": "user", "content": (
                     f"Question: {question}\nResult JSON: "
