@@ -120,9 +120,14 @@ def format_discovery_answer(analysis, profile):
     for link in sampled.get("relationships", [])[:20]:
         left = link.get("from_table") or {}
         right = link.get("to_table") or {}
-        lines.append(
+        relationship_label = (
+            "- رابطه اعتبارسنجی‌شده مبتنی بر داده نمونه‌برداری‌شده: "
+            if link.get("verified") else
             "- رابطه احتمالی مبتنی بر هم‌پوشانی داده نمونه‌برداری‌شده (بدون اتکا به نام ستون): "
-            f"[{left.get('schema')}].[{left.get('table')}].[{left.get('column')}] "
+        )
+        lines.append(
+            relationship_label
+            + f"[{left.get('schema')}].[{left.get('table')}].[{left.get('column')}] "
             "↔ "
             f"[{right.get('schema')}].[{right.get('table')}].[{right.get('column')}] "
             f"(اشتراک {link.get('shared_distinct_value_count', 0)} مقدار متمایز؛ "
