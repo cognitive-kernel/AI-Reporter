@@ -475,8 +475,8 @@ class DatabaseAssistant:
             lines.append("محدودیت: تعداد مسیرهای رابطه به سقف نمایش/تحلیل رسیده است.")
         if analysis.get("uncertainty"):
             lines.append("محدودیت: " + str(analysis["uncertainty"]))
-        if profile["truncated"] or profile["failed_table_count"]:
-            lines.append(f"پوشش: {profile['profiled_table_count']} از {profile['total_table_count']} جدول؛ خطای نمونه‌برداری: {profile['failed_table_count']}")
+        if profile.get("truncated") or profile.get("failed_table_count"):
+            lines.append(f"پوشش: {profile.get('profiled_table_count', 0)} از {profile.get('total_table_count', 0)} جدول؛ خطای نمونه‌برداری: {profile.get('failed_table_count', 0)}")
         return "\n".join(lines)
     @staticmethod
     def _answer_metadata_count(question, snapshot):
