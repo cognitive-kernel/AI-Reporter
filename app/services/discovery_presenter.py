@@ -127,7 +127,9 @@ def format_discovery_answer(analysis, profile):
             f"[{right.get('schema')}].[{right.get('table')}].[{right.get('column')}] "
             f"(اشتراک {link.get('shared_distinct_value_count', 0)} مقدار متمایز؛ "
             f"پوشش نمونه {link.get('larger_sample_coverage', 0):.0%}؛ "
-            "تأییدنشده و نیازمند join خواندنی)"
+            + ("join فقط‌خواندنی اعتبارسنجی شد" if link.get("verified")
+               else "تأییدنشده و نیازمند join خواندنی")
+            + ")"
         )
     if sampled.get("truncated"):
         lines.append("محدودیت: فهرست روابط مبتنی بر نمونه داده به سقف تحلیل رسیده است.")
