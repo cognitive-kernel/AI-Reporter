@@ -6,6 +6,7 @@ business meaning; validated remains false until business rules/examples are
 independently confirmed.
 """
 from collections import defaultdict
+import re
 
 
 CONCEPT_ROLES = {
@@ -46,8 +47,10 @@ def _catalog_tables(snapshot):
 def _safe_database_error(exc):
     """Expose bounded driver diagnostics, never query parameters or row values."""
     args = getattr(exc, "args", ())
-    sqlstate = str(args[0])[:16] if args and args[0] is not None else None
-    message = " ".join(str(exc).split())[:500]
+    first_arg = str(args[0]) if args and args[0] is not None else ""
+    sqlstate = first_arg if re.fullmatch(r"[A-Z0-9]{5}", first_arg) else None
+    detail = args[1] if sqlstate and len(args) > 1 else str(exc)
+    message = " ".join(str(detail).split())[:500]
     return {"error_type": type(exc).__name__, "sqlstate": sqlstate,
             "error_message": message}
 
