@@ -70,3 +70,17 @@ def test_query_reference_validator_fails_closed_without_catalog_identity():
 def test_query_reference_validator_rejects_unknown_unqualified_column():
     with pytest.raises(UnknownDatabaseReference, match="Unqualified column"):
         validate_query_references("SELECT secret FROM dbo.Orders", _snapshot())
+
+
+def test_query_reference_validator_does_not_allow_system_shipped_objects():
+    snapshot = _snapshot()
+    snapshot["catalog"]["objects"].append({
+        "schema_name": "sys", "name": "sysobjects",
+        "type": "U", "type_desc": "USER_TABLE", "is_ms_shipped": True,
+    })
+    snapshot["catalog"]["columns"].append({
+        "schema_name": "sys", "object_name": "sysobjects", "column_name": "id",
+    })
+
+    with pytest.raises(UnknownDatabaseReference, match="not present"):
+        validate_query_references("SELECT id FROM sys.sysobjects", snapshot)
