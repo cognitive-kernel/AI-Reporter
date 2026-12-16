@@ -83,7 +83,7 @@ class DatabaseAssistant:
                 "stored data. For totals, counts, sums, averages or grouped summaries, "
                 "perform the aggregation in SQL with COUNT/SUM/AVG and GROUP BY when needed; "
                 "never fetch TOP rows and calculate totals in the model or application. "
-                "For today, this month or this year, use SQL Server date-range boundaries with "
+                "For today/امروز, this month/این ماه or this year/امسال, use SQL Server date-range boundaries with "
                 "GETDATE, DATEADD and DATEFROMPARTS; compare the date column directly and do not "
                 "wrap the indexed date column in CAST or CONVERT. Order time-series results by date. "
                 "For chart/report requests, chart may be an object with "
