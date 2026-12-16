@@ -42,3 +42,41 @@ def test_sampled_value_relationships_reach_the_main_relationship_graph():
     assert graph_edges[0]["to_table_id"] == "T2"
     assert graph_edges[0]["verified"] is False
     assert result["sampled_value_relationship_evidence"]["raw_values_disclosed"] is False
+
+
+def test_opaque_metadata_relationships_reach_discovery_evidence():
+    profile = {
+        "tables": [
+            {"table_id": "T1", "schema": "s", "table": "X123",
+             "columns": [{"column": "A1", "data_type": "bigint",
+                          "sample_distinct_count": 8, "sample_distinct_ratio": 1.0}]},
+            {"table_id": "T2", "schema": "s", "table": "Q9",
+             "columns": [{"column": "B7", "data_type": "decimal",
+                          "sample_distinct_count": 8, "sample_distinct_ratio": 1.0}]},
+        ],
+        "table_identity_map": {
+            "T1": {"schema": "s", "table": "X123"},
+            "T2": {"schema": "s", "table": "Q9"},
+        },
+    }
+    snapshot = {"catalog": {
+        "primary_keys": [
+            {"schema_name": "s", "table_name": "X123", "column_name": "A1"}
+        ],
+        "indexes": [{
+            "schema_name": "s", "table_name": "Q9", "index_name": "IX_Q9_B7",
+            "column_name": "B7", "is_unique": False, "is_disabled": False,
+            "is_hypothetical": False, "has_filter": False,
+            "is_included_column": False,
+        }],
+    }}
+
+    result = attach_relationship_evidence(
+        {"tables": [{"table_id": "T1"}, {"table_id": "T2"}]},
+        profile, snapshot,
+    )
+
+    candidates = result["unconstrained_relationship_evidence"]["relationships"]
+    assert len(candidates) == 1
+    assert candidates[0]["evidence_type"] == "probable_metadata_match"
+    assert candidates[0]["verified"] is False
