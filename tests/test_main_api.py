@@ -34,6 +34,9 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
         "catalog": {"objects": [{"name": "Orders"}]},
         "coverage": {"unavailable_count": 0}
     })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda connection, snapshot, timeout: {
+        "method": "test", "results": [], "raw_values_disclosed": False
+    })
     response = client.post("/api/database/scan", json={
         "host": "sql01", "port": 1433, "database": "Reporting",
         "username": "reader", "password": "not-persisted"
@@ -42,6 +45,7 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     snapshot = main.store.latest_snapshot()
     assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
     assert "password" not in snapshot
+    assert snapshot["constraint_validation"]["method"] == "test"
     assert fake.closed is True
 
 
