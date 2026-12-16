@@ -40,6 +40,8 @@ def assess_relationship_hypothesis(link):
         or status == "validated_read_only_join"
     )
     contradictions = []
+    if int(link.get("max_shared_value_fanout") or 0) > 2:
+        contradictions.append("shared_values_have_high_cross_column_fanout")
     for key in ("left_to_right_orphan_count", "right_to_left_orphan_count"):
         if int(validation.get(key) or 0) > 0:
             contradictions.append(key)
