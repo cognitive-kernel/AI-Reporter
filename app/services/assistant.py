@@ -434,6 +434,30 @@ class DatabaseAssistant:
             return "با شواهد نمایه کامل دیتابیس نمی‌توان نقش جدول درخواستی را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
         lines = ["نتیجه جست‌وجو و تحلیل نمایه کامل دیتابیس:"]
         identity_map = profile.get("table_identity_map", {})
+        concept_evidence = analysis.get("business_concept_evidence") or {}
+        concept_labels = {
+            "sales": "فروش", "purchase": "خرید", "inventory": "انبار و موجودی",
+            "finance": "مالی", "customer": "مشتری", "supplier": "تأمین‌کننده",
+            "product": "کالا",
+        }
+        for concept, candidates in concept_evidence.get("concepts", {}).items():
+            for candidate in candidates[:5]:
+                identity = identity_map.get(str(candidate.get("table_id") or ""))
+                if identity:
+                    lines.append(
+                        f"- فرضیه مفهومی «{concept_labels.get(concept, concept)}»: "
+                        f"[{identity['schema']}].[{identity['table']}] "
+                        f"(اطمینان {candidate.get('confidence', 'پایین')}؛ نیازمند اعتبارسنجی)"
+                    )
+        for pair in concept_evidence.get("header_detail_candidates", [])[:10]:
+            header = pair.get("header") or {}
+            detail = pair.get("detail") or {}
+            if header.get("table") and detail.get("table"):
+                lines.append(
+                    f"- الگوی احتمالی سربرگ/ردیف: [{header.get('schema')}].[{header.get('table')}] "
+                    f"← [{detail.get('schema')}].[{detail.get('table')}] "
+                    "(بر اساس FK و نقش ستون‌ها؛ هنوز تأیید تجاری نشده)"
+                )
         for item in tables[:10]:
             if not isinstance(item, dict):
                 continue
