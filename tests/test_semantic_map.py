@@ -22,6 +22,7 @@ def test_builds_persistable_semantic_map_without_raw_values():
         "data_relationships": {"relationships": [{
             "from_table_id": "T1", "to_table_id": "T2",
             "evidence_type": "sampled_value_overlap", "verified": True,
+            "raw_values": ["secret-sample"],
         }], "raw_values_disclosed": False},
     }
 
@@ -35,3 +36,5 @@ def test_builds_persistable_semantic_map_without_raw_values():
     assert "فروش نقدی" not in repr(result)
     assert "فروش نقدی" not in repr(result)
     assert '"values":' not in repr(result)
+    assert "secret-sample" not in repr(result)
+    assert "raw_values" not in repr(result)
