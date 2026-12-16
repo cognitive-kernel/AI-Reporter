@@ -3,6 +3,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from numbers import Number
 
+import sqlglot
+from sqlglot import exp
+
 from app.knowledge import SchemaRetriever
 from app.analysis.business_glossary import expand_business_terms
 from app.analysis.answer_provenance import build_answer_provenance
@@ -67,8 +70,10 @@ class DatabaseAssistant:
                 "credentials or expose secrets. Support questions about database structure, "
                 "schemas, tables, views, columns, data types, keys, constraints, indexes, "
                 "relationships, procedures, functions, triggers, permissions, and actual "
-                "stored data. For data questions write useful aggregate/report SELECT queries "
-                "when appropriate. For chart/report requests, chart may be an object with "
+                "stored data. For totals, counts, sums, averages or grouped summaries, "
+                "perform the aggregation in SQL with COUNT/SUM/AVG and GROUP BY when needed; "
+                "never fetch TOP rows and calculate totals in the model or application. "
+                "For chart/report requests, chart may be an object with "
                 "type (bar, line, pie, doughnut, area, or scatter), title, x_key, and y_key using exact result column "
                 "names; otherwise chart must be null. Choose a chart only when result columns "
                 "support it. Do not return Markdown or prose outside JSON."
@@ -103,6 +108,7 @@ class DatabaseAssistant:
                              "reason": str(exc)},
                     "chart": None,
                 }
+            self._validate_report_intent(question, sql)
             result = execute_select(connection, sql, self.max_rows, self.timeout)
             summary = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
@@ -615,6 +621,34 @@ class DatabaseAssistant:
             "data": {"table_count": table_count, "source": "saved_database_catalog"},
             "chart": None,
         }
+
+    @staticmethod
+    def _validate_report_intent(question, sql):
+        normalized = str(question).casefold().replace("ي", "ی").replace("ك", "ک")
+        aggregate_requested = any(term in normalized for term in (
+            "تعداد", "جمع", "مجموع", "میانگین", "متوسط",
+            "count", "sum", "total", "average", "avg", "mean", "how many",
+        ))
+        grouping_requested = any(term in normalized for term in (
+            "به تفکیک", "بر اساس", "گروه بندی", "گروه‌بندی",
+            "ماهانه", "روزانه", "هفتگی", "سالانه", "روند",
+            "group by", "breakdown", "per month", "per day", "by month", "by day",
+        ))
+        if not aggregate_requested:
+            return
+        try:
+            tree = sqlglot.parse_one(sql, read="tsql")
+        except sqlglot.errors.ParseError as exc:
+            raise AssistantError("ساختار گزارش تجمیعی قابل بررسی نیست؛ پرس‌وجو اجرا نشد.") from exc
+        if not any(isinstance(node, exp.AggFunc) for node in tree.walk()):
+            raise AssistantError(
+                "این سؤال به محاسبه تجمیعی نیاز دارد؛ SQL باید از COUNT، SUM، AVG یا تابع "
+                "تجمیعی مناسب استفاده کند. هیچ ردیفی برای محاسبه در برنامه دریافت نشد."
+            )
+        if grouping_requested and tree.args.get("group") is None:
+            raise AssistantError(
+                "این گزارش به تفکیک گروهی درخواست شده است؛ SQL باید GROUP BY داشته باشد."
+            )
 
     @staticmethod
     def _validated_chart(chart, result):
