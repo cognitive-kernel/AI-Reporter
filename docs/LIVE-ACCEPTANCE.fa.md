@@ -31,7 +31,8 @@ $env:AI_REPORTER_OLLAMA_MODEL = "INSTALLED_MODEL_NAME"
 از ریشه مخزن:
 
 ```powershell
-python -m pytest tests/integration/test_live_acceptance.py -v
+New-Item -ItemType Directory -Force artifacts | Out-Null
+python -m pytest tests/integration/test_live_acceptance.py -v --junitxml=artifacts/live-acceptance.xml
 ```
 
 ## آزمون‌های اجراشده
@@ -40,6 +41,6 @@ python -m pytest tests/integration/test_live_acceptance.py -v
 2. اسکن کاتالوگ و تطبیق شمارش مستقل اشیا.
 3. پروفایل محدود داده و اعتبارسنجی aggregate-only نامزدهای مفهومی.
 4. کشف نامزدهای سربرگ/ردیف و اطمینان از وجود FK واقعی.
-5. اتصال Ollama و اجرای پرسش سرتاسری که باید یک ردیف با مقدار `health_check=1` برگرداند.
+5. اتصال Ollama و اجرای پرسش سرتاسری که باید یک ردیف با مقدار `health_check=1` برگرداند؛ سؤال، SQL، ردیف نتیجه و پاسخ دستیار به‌صورت JUnit properties ثبت می‌شوند.
 
 آزمون‌ها فقط SELECT اجرا می‌کنند. در صورت نبود جدول یا نامزد سربرگ/ردیف، آزمون مرتبط با توضیح skip می‌شود. نتیجه موفق این مجموعه، شواهد محیط همان اجراست و باید همراه با نسخه SQL Server، نام دیتابیس غیرمحرمانه، نسخه درایور، مدل Ollama و خروجی pytest ثبت شود. رمز عبور نباید در گزارش ثبت شود.
