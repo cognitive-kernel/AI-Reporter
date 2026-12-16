@@ -29,6 +29,9 @@ class DatabaseAssistant:
         metadata_answer = self._answer_metadata_count(question, schema_snapshot)
         if metadata_answer is not None:
             return metadata_answer
+        table_list_answer = self._answer_table_list(question, schema_snapshot)
+        if table_list_answer is not None:
+            return table_list_answer
         if self._asks_table_discovery(question):
             return self._discover_table_role(connection, question, schema_snapshot)
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
@@ -544,6 +547,70 @@ class DatabaseAssistant:
         from app.services.discovery_presenter import format_discovery_answer
 
         return format_discovery_answer(analysis, profile)
+
+    @staticmethod
+    def _answer_table_list(question, snapshot):
+        """Answer explicit table-list requests directly from the scanned catalog."""
+        import re
+
+        normalized = question.replace("ي", "ی").replace("ك", "ک")
+        digit_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+        normalized = normalized.translate(digit_map).casefold()
+        asks_tables = any(term in normalized for term in ("جدول", "تیبل", "table"))
+        asks_list = any(term in normalized for term in (
+            "اسم", "نام", "لیست", "فهرست", "اول", "list", "names", "name",
+        ))
+        if not (asks_tables and asks_list):
+            return None
+
+        match = re.search(r"\b(\d{1,3})\b", normalized)
+        limit = min(max(int(match.group(1)), 1), 100) if match else 20
+        catalog = snapshot.get("catalog", {})
+        tables = catalog.get("table_details") or []
+        if not tables:
+            tables = [
+                {"schema_name": item.get("schema_name"), "table_name": item.get("name")}
+                for item in catalog.get("objects", [])
+                if str(item.get("type") or "").strip() == "U"
+                or str(item.get("type_desc") or "").strip().upper() == "USER_TABLE"
+            ]
+
+        identities = sorted(
+            (
+                (str(item.get("schema_name") or ""), str(item.get("table_name") or ""))
+                for item in tables
+                if item.get("schema_name") and item.get("table_name")
+            ),
+            key=lambda item: (item[0].casefold(), item[1].casefold()),
+        )
+        selected = identities[:limit]
+        rows = [
+            {"schema": schema, "table": table, "qualified_name": f"[{schema}].[{table}]"}
+            for schema, table in selected
+        ]
+        lines = [f"{index}. [{item['schema']}].[{item['table']}]"
+                 for index, item in enumerate(rows, start=1)]
+        answer = (
+            f"۲۰ جدول اول دیتابیس بر اساس مرتب‌سازی نام schema و جدول:"
+            if limit == 20 else
+            f"{len(rows)} جدول اول دیتابیس بر اساس مرتب‌سازی نام schema و جدول:"
+        )
+        if not lines:
+            answer = "در کاتالوگ اسکن‌شده جدولی ثبت نشده است."
+        else:
+            answer += "\n" + "\n".join(lines)
+        return {
+            "answer": answer,
+            "sql": None,
+            "data": {
+                "tables": rows,
+                "returned_count": len(rows),
+                "available_table_count": len(identities),
+                "source": "saved_database_catalog",
+                "ordering": ["schema_name", "table_name"],
+            },
+            "chart": None,
+        }
 
     @staticmethod
     def _answer_metadata_count(question, snapshot):
