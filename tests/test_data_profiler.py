@@ -217,3 +217,15 @@ def test_profiler_includes_semantic_roles_in_column_profiles():
              for item in result["tables"][0]["columns"]}
     assert {"amount", "discount"} <= set(roles["DiscountAmount"])
     assert {"amount", "tax"} <= set(roles["TaxAmount"])
+
+
+def test_numeric_profile_preserves_large_decimal_precision():
+    from app.analysis.data_profiler import _sample_statistics
+
+    stats = _sample_statistics(
+        [Decimal("9007199254740993.01"), Decimal("9007199254740993.03")],
+        2, "decimal",
+    )
+    assert stats["sample_min"] == Decimal("9007199254740993.01")
+    assert stats["sample_max"] == Decimal("9007199254740993.03")
+    assert stats["sample_mean"] == Decimal("9007199254740993.02")
