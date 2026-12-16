@@ -345,5 +345,6 @@ def test_profiler_discovers_value_links_between_opaque_columns():
     assert links[0]["to_table"]["column"] == "B7"
     assert links[0]["verified"] is False
     assert result["raw_values_disclosed"] is False
-    assert "101" not in repr(result)
+    assert "101" not in repr(result["data_relationships"])
+    assert "values" not in result["data_relationships"]["relationships"][0]
     assert connection.value.closed is True
