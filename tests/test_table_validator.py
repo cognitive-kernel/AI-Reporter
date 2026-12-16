@@ -62,10 +62,13 @@ def test_discovery_candidate_requires_live_count_and_recomputes_confidence():
             "confidence": "high",
         }]},
         _profile(),
-        {"catalog": {"foreign_keys": [{
-            "parent_schema": "RMS3", "parent_table": "InvoiceItem",
-            "referenced_schema": "RMS3", "referenced_table": "Invoice",
-        }]}},
+        {"catalog": {
+            "table_details": [{"schema_name": "RMS3", "table_name": "InvoiceItem"}],
+            "foreign_keys": [{
+                "parent_schema": "RMS3", "parent_table": "InvoiceItem",
+                "referenced_schema": "RMS3", "referenced_table": "Invoice",
+            }],
+        }},
     )
     candidate = result["tables"][0]
     assert candidate["validation"] == "live_row_count_checked"
