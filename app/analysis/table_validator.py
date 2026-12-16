@@ -13,7 +13,7 @@ _NUMERIC_TYPES = {
 
 def _quote(value):
     text = str(value or "")
-    if not text or any(char in text for char in "\\x00\\r\\n"):
+    if not text or any(char in text for char in "\x00\r\n"):
         raise ValueError("Invalid SQL identifier")
     return "[" + text.replace("]", "]]") + "]"
 
