@@ -10,14 +10,14 @@ def test_relationship_confidence_is_low_without_independent_validation():
         "shared_distinct_value_count": 8,
         "smaller_sample_coverage": 1.0,
         "larger_sample_coverage": 0.8,
-        "from_table": {"data_type": "bigint"},
-        "to_table": {"data_type": "bigint"},
+        "from_table": {"data_type": "bigint", "distinct_count": 8, "distinct_ratio": 1.0},
+        "to_table": {"data_type": "bigint", "distinct_count": 10, "distinct_ratio": 0.9},
         "verified": False,
     })
 
     assert result["confidence"] != "high"
     assert result["confidence_assessment"]["validated"] is False
-    assert result["confidence_score"] == 0.44
+    assert result["confidence_score"] == 0.34
     assert "sampled_value_overlap" in result["confidence_evidence_kinds"]
 
 
@@ -27,8 +27,8 @@ def test_relationship_orphans_reduce_confidence_and_are_reported():
         "shared_distinct_value_count": 8,
         "smaller_sample_coverage": 1.0,
         "larger_sample_coverage": 0.8,
-        "from_table": {"data_type": "bigint"},
-        "to_table": {"data_type": "bigint"},
+        "from_table": {"data_type": "bigint", "distinct_count": 8, "distinct_ratio": 1.0},
+        "to_table": {"data_type": "bigint", "distinct_count": 10, "distinct_ratio": 0.9},
         "verified": True,
         "validation_status": "validated_read_only_join",
     }
