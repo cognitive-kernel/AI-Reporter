@@ -70,17 +70,23 @@ def _sample_statistics(values, sampled_rows, data_type):
         numbers = []
         for value in non_null:
             try:
-                number = float(value)
-                if isfinite(number):
+                number = value if isinstance(value, Decimal) else Decimal(str(value))
+                if number.is_finite():
                     numbers.append(number)
-            except (TypeError, ValueError, OverflowError):
+            except (TypeError, ValueError, ArithmeticError):
                 continue
         if numbers:
-            mean = sum(numbers) / len(numbers)
+            mean = sum(numbers, Decimal(0)) / Decimal(len(numbers))
+            # Preserve exact decimal precision for financial min/max/mean.
+            # Standard deviation is a descriptive sample statistic and is
+            # emitted as float to keep the result JSON-friendly.
+            variance = sum(
+                (float(number - mean) ** 2 for number in numbers), 0.0
+            ) / len(numbers)
             result.update({
                 "sample_min": min(numbers), "sample_max": max(numbers),
                 "sample_mean": mean,
-                "sample_stddev": sqrt(sum((n - mean) ** 2 for n in numbers) / len(numbers)),
+                "sample_stddev": sqrt(variance),
             })
     elif kind in DATE_TYPES and non_null:
         try:
