@@ -1,6 +1,8 @@
 import json
 import re
 
+from app.analysis.business_glossary import expand_business_terms
+
 
 GLOBAL_CATEGORIES = (
     "database", "schemas", "principals", "role_memberships", "permissions",
