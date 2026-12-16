@@ -131,10 +131,14 @@ def test_validator_rejects_unknown_concept_and_invalid_limits():
 
 
 
+class DriverError(Exception):
+    pass
+
+
 class FailingCursor(FakeCursor):
     def execute(self, sql):
         self.executed.append(sql)
-        raise RuntimeError("HYT00 query timeout expired")
+        raise DriverError("HYT00", "query timeout expired")
 
 
 def test_validator_exposes_bounded_sql_diagnostics_without_marking_hypothesis_valid():
@@ -147,8 +151,8 @@ def test_validator_exposes_bounded_sql_diagnostics_without_marking_hypothesis_va
 
     item = result["results"][0]
     assert item["status"] == "query_failed"
-    assert item["error_type"] == "RuntimeError"
+    assert item["error_type"] == "DriverError"
     assert item["sqlstate"] == "HYT00"
-    assert item["error_message"] == "HYT00 query timeout expired"
+    assert item["error_message"] == "query timeout expired"
     assert item["validated"] is False
     assert cursor.closed is True
