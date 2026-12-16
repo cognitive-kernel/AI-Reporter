@@ -19,8 +19,8 @@ def test_dictionary_extracts_only_validated_query_references_and_intent_shape():
     assert entry["snapshot_id"] == 42
     assert entry["intent"] == "aggregate a financial measure by period"
     assert entry["tables"] == ["dbo.Q9", "dbo.X123"]
-    assert "d.X7" in entry["columns"]
-    assert "h.K1" in entry["columns"]
+    assert "dbo.X123.X7" in entry["columns"]
+    assert "dbo.Q9.K1" in entry["columns"]
     assert entry["operations"]["aggregates"] == ["SUM"]
     assert entry["operations"]["grouped"] is True
     assert entry["operations"]["join_count"] == 1
