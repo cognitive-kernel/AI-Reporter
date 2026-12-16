@@ -573,6 +573,43 @@ class DatabaseAssistant:
 
         # Reuse the same evidence-ranked retrieval as ordinary SQL questions.
         ranked_candidates = self._rank_profile_tables(profile, question, limit=8)
+        dictionary_entries = []
+        if self.knowledge_store and self.snapshot_id is not None:
+            from app.analysis.question_dictionary import relevant_dictionary_entries
+            dictionary_index = self.knowledge_store.get_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent"
+            ) or []
+            candidate_names = {
+                f"{item.get('schema')}.{item.get('table')}".casefold()
+                for item in ranked_candidates
+            }
+            dictionary_entries = relevant_dictionary_entries(
+                dictionary_index, candidate_names, limit=12
+            )
+            profile_by_name = {
+                f"{item.get('schema')}.{item.get('table')}".casefold(): item
+                for item in profile.get("tables", [])
+            }
+            for entry in dictionary_entries:
+                for table_ref in entry.get("tables", []):
+                    identity = str(table_ref).casefold()
+                    if identity in candidate_names or identity not in profile_by_name:
+                        continue
+                    restored = profile_by_name[identity]
+                    ranked_candidates.append({
+                        **restored,
+                        "retrieval_method": "validated_semantic_question_dictionary",
+                        "retrieval_evidence": {
+                            "source": "prior_question_dictionary",
+                            "intent": entry.get("intent", ""),
+                        },
+                        "columns": restored.get("columns", [])[:40],
+                    })
+                    candidate_names.add(identity)
+                    if len(candidate_names) >= 12:
+                        break
+                if len(candidate_names) >= 12:
+                    break
         if not ranked_candidates:
             return {
                 "answer": (
@@ -616,6 +653,7 @@ class DatabaseAssistant:
             "profiled_table_count": profile["profiled_table_count"],
             "total_table_count": profile["total_table_count"],
             "candidates": compact_candidates,
+            "prior_semantic_question_dictionary": dictionary_entries,
             "relationship_graph": relationship_graph,
             "indirect_relationship_paths": relationship_evidence["indirect_paths"],
             "sampled_value_relationships": data_links,
@@ -745,6 +783,7 @@ class DatabaseAssistant:
             # Relationship evidence is optional and may be much larger than the
             # table candidates. Reduce it before discarding candidate identities.
             for key, minimum in (
+                ("prior_semantic_question_dictionary", 0),
                 ("business_concept_hypotheses", 0),
                 ("structural_role_hypotheses", 0),
                 ("data_shape_hypotheses", 0),
