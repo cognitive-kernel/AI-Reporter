@@ -398,6 +398,19 @@ class DatabaseAssistant:
                     + " ← ".join(names)
                     + f" ({path.get('hop_count')} مرحله؛ مدرک: FK)"
                 )
+        probable = analysis.get("unconstrained_relationship_evidence") or {}
+        for link in probable.get("relationships", [])[:20]:
+            left = link.get("from_table") or {}
+            right = link.get("to_table") or {}
+            lines.append(
+                "- رابطه احتمالی و تأییدنشده (بدون FK): "
+                f"[{left.get('schema')}].[{left.get('table')}].[{left.get('column')}] "
+                "↔ "
+                f"[{right.get('schema')}].[{right.get('table')}].[{right.get('column')}] "
+                f"(نوع داده سازگار؛ اطمینان پایین)"
+            )
+        if probable.get("truncated"):
+            lines.append("محدودیت: فهرست روابط احتمالی به سقف تحلیل رسیده است.")
         if relationship_evidence.get("truncated"):
             lines.append("محدودیت: تعداد مسیرهای رابطه به سقف نمایش/تحلیل رسیده است.")
         if analysis.get("uncertainty"):
