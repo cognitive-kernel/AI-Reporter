@@ -138,3 +138,23 @@ def test_discovers_sales_from_opaque_value_terms_and_transaction_shape():
     assert "sampled_value_semantics" in kinds
     assert "data_shape_and_relationships" in kinds
     assert sales[0]["validated"] is False
+
+
+def test_date_numeric_and_relationship_shape_does_not_guess_sales_purchase_or_finance():
+    profile = {
+        "tables": [{
+            "table_id": "T1", "schema": "s", "table": "X123",
+            "semantic_tokens": [], "relationship_count": 1,
+            "columns": [
+                {"column": "A1", "data_type": "datetime2",
+                 "semantic_roles": ["date"]},
+                {"column": "B7", "data_type": "decimal",
+                 "semantic_roles": ["amount"]},
+            ],
+        }],
+        "table_identity_map": {"T1": {"schema": "s", "table": "X123"}},
+    }
+
+    result = discover_business_concepts(profile)
+
+    assert result["concepts"] == {}
