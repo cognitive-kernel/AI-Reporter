@@ -95,3 +95,27 @@ def test_prompt_budget_also_compacts_attached_data_profile():
     assert len(result) <= 5000
     assert payload["relevant_objects"]
     assert len(payload["database_wide_data_profile"]) < 30
+
+
+
+def test_persian_profit_loss_retrieves_opaque_named_financial_measure_columns():
+    snapshot = {"catalog": {
+        "objects": [{
+            "schema_name": "dbo", "name": "X123", "type_desc": "USER_TABLE",
+        }],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "X123",
+             "column_name": "NetRevenue"},
+            {"schema_name": "dbo", "object_name": "X123",
+             "column_name": "CostOfGoodsSold"},
+            {"schema_name": "dbo", "object_name": "X123",
+             "column_name": "OperatingExpense"},
+        ],
+    }}
+
+    result = SchemaRetriever().retrieve(snapshot, "سود و زیان را چطور محاسبه کنم؟")
+
+    assert [row["name"] for row in result["relevant_objects"]] == ["X123"]
+    assert {row["column_name"] for row in result["relevant_columns"]} == {
+        "NetRevenue", "CostOfGoodsSold", "OperatingExpense",
+    }
