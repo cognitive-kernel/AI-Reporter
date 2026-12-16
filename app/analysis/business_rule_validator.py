@@ -40,7 +40,7 @@ def validate_database_constraints(connection, snapshot, timeout=30, max_constrai
             grouped[name].append(item)
 
     results = []
-    cursor = connection.cursor()
+    cursor = None
     try:
         for name, parts in list(grouped.items())[:max_constraints]:
             first = parts[0]
@@ -89,6 +89,8 @@ def validate_database_constraints(connection, snapshot, timeout=30, max_constrai
                 " AS r WHERE " + equality + ")"
             )
             try:
+                if cursor is None:
+                    cursor = connection.cursor()
                 cursor.timeout = timeout
                 cursor.execute(sql)
                 row = cursor.fetchone()
@@ -124,7 +126,8 @@ def validate_database_constraints(connection, snapshot, timeout=30, max_constrai
                 "limitations": "CHECK expression semantics are not evaluated by this validator.",
             })
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return {
         "method": "database_constraint_integrity_validation_v1",
