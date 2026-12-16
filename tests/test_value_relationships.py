@@ -32,7 +32,7 @@ def test_rejects_low_cardinality_and_same_table_overlaps():
         {"table_id": "T1", "column": "A", "type_family": "numeric",
          "values": {"1", "2"}, "distinct_ratio": 1.0},
         {"table_id": "T1", "column": "B", "type_family": "numeric",
-         "values": {"1", "2", "3"}, "distinct_ratio": 1.0},
+         "values": {"1", "2", "3"}, "distinct_ratio": 0.5},
         {"table_id": "T2", "column": "C", "type_family": "numeric",
          "values": {"1", "2", "3"}, "distinct_ratio": 0.5},
     ])
