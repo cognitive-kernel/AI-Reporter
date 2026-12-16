@@ -15,6 +15,7 @@ ROLE_TERMS = {
     "customer": {"customer", "client", "buyer", "مشتری", "خریدار"},
     "supplier": {"supplier", "vendor", "provider", "فروشنده", "تامین", "تأمین"},
     "product": {"product", "item", "material", "goods", "کالا", "محصول", "اقلام", "جنس"},
+    "document": {"document", "voucher", "order", "سند", "سفارش", "حواله"},
 }
 ROLE_VALUE_TERMS = {
     "sales": {"sales"},
@@ -24,6 +25,7 @@ ROLE_VALUE_TERMS = {
     "customer": {"customer"},
     "supplier": {"supplier"},
     "product": {"product"},
+    "document": {"document"},
 }
 
 DATE_TYPES = {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time"}
@@ -43,6 +45,7 @@ ROLE_COLUMNS = {
     "customer": {"customer"},
     "supplier": {"supplier"},
     "product": {"product"},
+    "document": {"document"},
     "warehouse": {"warehouse"},
     "status": {"status"},
 }
@@ -113,7 +116,7 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
             value_hits = sorted(value_roles & ROLE_VALUE_TERMS.get(role, set()))
             structural_hits = sorted(shape_families & (
                 {"transactional_data_shape", "multi_relation_movement_shape"}
-                if role in {"sales", "purchase", "inventory", "finance"}
+                if role in {"sales", "purchase", "inventory", "finance", "document"}
                 else {"referenced_entity_shape"} if role in {"customer", "supplier", "product"}
                 else set()
             ))
