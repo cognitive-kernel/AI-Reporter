@@ -20,6 +20,7 @@ ROLE_NAME_TERMS = {
 
 def _tokens(value):
     value = str(value or "").replace("ي", "ی").replace("ك", "ک")
+    value = value.replace("_", " ")
     value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
     return set(re.findall(r"[\w]+", value.casefold()))
 
