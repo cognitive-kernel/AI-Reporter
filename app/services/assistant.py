@@ -200,6 +200,14 @@ class DatabaseAssistant:
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
+            if not cached_analysis.get("tables") and not cached_analysis.get("discovery_source"):
+                from app.analysis.discovery_fallback import build_discovery_fallback
+                fallback = build_discovery_fallback(question, cached_concepts)
+                if fallback:
+                    cached_analysis.update(fallback)
+                    cached_analysis = validate_discovery_candidates(
+                        connection, cached_analysis, profile, snapshot, self.timeout
+                    )
             cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot, connection, self.timeout)
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
                     "data": {"analysis": cached_analysis, "profile_summary": {
@@ -316,6 +324,14 @@ class DatabaseAssistant:
             analysis = validate_discovery_candidates(
                 connection, analysis, profile, snapshot, self.timeout
             )
+            if not analysis.get("tables") and not analysis.get("discovery_source"):
+                from app.analysis.discovery_fallback import build_discovery_fallback
+                fallback = build_discovery_fallback(question, all_concept_evidence)
+                if fallback:
+                    analysis.update(fallback)
+                    analysis = validate_discovery_candidates(
+                        connection, analysis, profile, snapshot, self.timeout
+                    )
             analysis = self._attach_relationship_evidence(analysis, profile, snapshot, connection, self.timeout)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
