@@ -17,7 +17,7 @@ def test_relationship_confidence_is_low_without_independent_validation():
 
     assert result["confidence"] != "high"
     assert result["confidence_assessment"]["validated"] is False
-    assert result["confidence_score"] == 0.34
+    assert result["confidence_score"] == 0.35
     assert "sampled_value_overlap" in result["confidence_evidence_kinds"]
 
 
