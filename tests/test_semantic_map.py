@@ -28,7 +28,7 @@ def test_builds_persistable_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v1"
+    assert result["method"] == "semantic_map_v2"
     assert result["profile_version"] == "database_wide_profile_v8"
     assert result["tables"][0]["table"] == "x_1"
     assert result["data_relationship_count"] == 1
@@ -36,3 +36,49 @@ def test_builds_persistable_semantic_map_without_raw_values():
     assert "فروش نقدی" not in repr(result)
     assert '"values":' not in repr(result)
     assert "secret-sample" not in repr(result)
+
+
+
+def test_semantic_map_includes_name_independent_data_shape_hypotheses():
+    profile = {
+        "method": "database_wide_profile_v8",
+        "table_identity_map": {
+            "T1": {"schema": "s", "table": "X123"},
+            "T2": {"schema": "s", "table": "Q9"},
+        },
+        "tables": [
+            {
+                "table_id": "T1", "schema": "s", "table": "X123",
+                "sampled_rows": 8, "approximate_row_count": 40,
+                "relationship_count": 0,
+                "columns": [
+                    {"column": "A1", "data_type": "datetime2"},
+                    {"column": "B7", "data_type": "decimal"},
+                ],
+            },
+            {
+                "table_id": "T2", "schema": "s", "table": "Q9",
+                "sampled_rows": 8, "approximate_row_count": 20,
+                "relationship_count": 0,
+                "columns": [{"column": "Z4", "data_type": "bigint"}],
+            },
+        ],
+        "data_relationships": {
+            "relationships": [{
+                "from_table_id": "T1", "to_table_id": "T2",
+                "evidence_type": "sampled_value_overlap",
+                "verified": False, "shared_distinct_value_count": 5,
+            }],
+            "raw_values_disclosed": False,
+        },
+    }
+
+    result = build_semantic_map(profile, {"catalog": {}})
+
+    assert result["data_shape_hypothesis_count"] == 1
+    hypothesis = result["data_shape_evidence"]["hypotheses"][0]
+    assert hypothesis["table_id"] == "T1"
+    assert hypothesis["role"] == "transactional_record_candidate"
+    assert hypothesis["validated"] is False
+    assert "sales" not in hypothesis
+    assert result["raw_values_disclosed"] is False
