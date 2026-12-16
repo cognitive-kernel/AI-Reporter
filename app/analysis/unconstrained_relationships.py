@@ -34,7 +34,7 @@ def _metadata_columns(snapshot):
     unique = set()
     indexed = set()
 
-    constraints = defaultdict(set)
+    constraints = defaultdict(dict)
     for area in ("primary_keys", "unique_constraints"):
         for item in catalog.get(area, []):
             identity = (
@@ -43,13 +43,22 @@ def _metadata_columns(snapshot):
                 str(item.get("constraint_name") or "").casefold(),
             )
             column = str(item.get("column_name") or "").casefold()
-            if all(identity) and column:
-                constraints[(area, *identity)].add(column)
+            if not all(identity) or not column:
+                continue
+            try:
+                ordinal = int(item.get("key_ordinal") or 0)
+            except (TypeError, ValueError):
+                ordinal = 0
+            if ordinal > 0:
+                constraints[(area, *identity)][ordinal] = column
 
-    for (_, schema, table, _), columns in constraints.items():
-        if len(columns) == 1:
-            unique.add((schema, table, next(iter(columns))))
-        indexed.update((schema, table, column) for column in columns)
+    for (_, schema, table, _), key_columns in constraints.items():
+        ordered = [key_columns[key] for key in sorted(key_columns)]
+        if not ordered:
+            continue
+        indexed.add((schema, table, ordered[0]))
+        if len(ordered) == 1:
+            unique.add((schema, table, ordered[0]))
 
     indexes = defaultdict(lambda: {
         "unique": False, "usable": True, "key_columns": {},
@@ -79,9 +88,7 @@ def _metadata_columns(snapshot):
         if not entry["usable"] or not entry["key_columns"]:
             continue
         ordered = [entry["key_columns"][key] for key in sorted(entry["key_columns"])]
-        # Only the leading key column can independently support a seek.
         indexed.add((schema, table, ordered[0]))
-        # A multi-column unique index does not make each component unique.
         if entry["unique"] and len(ordered) == 1:
             unique.add((schema, table, ordered[0]))
 
