@@ -2,10 +2,9 @@ from app.sqlserver.introspection import CATALOG_QUERIES, inspect_database
 
 
 class FakeCursor:
-    description = [("value",)]
-
     def __init__(self):
         self.current_query = ""
+        self.description = []
         self.closed = False
 
     def execute(self, query):
@@ -13,8 +12,21 @@ class FakeCursor:
         assert query.lstrip().upper().startswith("SELECT")
         if "sys.sequences" in query:
             raise RuntimeError("catalog not available: unsupported catalog column")
+        if "GROUP BY s.name,o.type" in query:
+            self.description = [("schema_name",), ("type",), ("object_count",)]
+        elif "FROM sys.objects o JOIN sys.schemas s" in query:
+            self.description = [
+                ("schema_name",), ("name",), ("type",), ("type_desc",),
+                ("create_date",), ("modify_date",), ("is_ms_shipped",),
+            ]
+        else:
+            self.description = [("value",)]
 
     def fetchall(self):
+        if "GROUP BY s.name,o.type" in self.current_query:
+            return [("visible", "visible", 1)]
+        if "FROM sys.objects o JOIN sys.schemas s" in self.current_query:
+            return [("visible", "object", "visible", "OBJECT", None, None, False)]
         return [("visible",)]
 
     def close(self):
