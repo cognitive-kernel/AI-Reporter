@@ -1,0 +1,132 @@
+"""Opt-in live acceptance tests for a dedicated read-only SQL Server and local Ollama.
+
+Set AI_REPORTER_SQL_HOST, AI_REPORTER_SQL_DATABASE, AI_REPORTER_SQL_USERNAME,
+AI_REPORTER_SQL_PASSWORD, AI_REPORTER_OLLAMA_URL and AI_REPORTER_OLLAMA_MODEL.
+Secrets must be supplied through the local environment, never committed.
+"""
+import os
+
+import pytest
+
+from app.analysis.business_concept_validator import validate_business_concept_candidates
+from app.analysis.business_concepts import discover_business_concepts
+from app.analysis.data_profiler import DataProfiler
+from app.ollama import OllamaClient
+from app.services.assistant import DatabaseAssistant
+from app.sqlserver import SqlServerCredentials, connect, inspect_database
+
+
+def _required_environment():
+    names = (
+        "AI_REPORTER_SQL_HOST",
+        "AI_REPORTER_SQL_DATABASE",
+        "AI_REPORTER_SQL_USERNAME",
+        "AI_REPORTER_SQL_PASSWORD",
+        "AI_REPORTER_OLLAMA_URL",
+        "AI_REPORTER_OLLAMA_MODEL",
+    )
+    missing = [name for name in names if not os.getenv(name)]
+    if missing:
+        pytest.skip("Live acceptance environment is not configured: " + ", ".join(missing))
+
+
+@pytest.fixture(scope="module")
+def live_sql():
+    _required_environment()
+    credentials = SqlServerCredentials(
+        host=os.environ["AI_REPORTER_SQL_HOST"],
+        port=int(os.getenv("AI_REPORTER_SQL_PORT", "1433")),
+        database=os.environ["AI_REPORTER_SQL_DATABASE"],
+        username=os.environ["AI_REPORTER_SQL_USERNAME"],
+        password=os.environ["AI_REPORTER_SQL_PASSWORD"],
+        driver=os.getenv("AI_REPORTER_SQL_DRIVER", "ODBC Driver 18 for SQL Server"),
+        encrypt=os.getenv("AI_REPORTER_SQL_ENCRYPT", "true").casefold() == "true",
+        trust_server_certificate=(
+            os.getenv("AI_REPORTER_SQL_TRUST_CERTIFICATE", "false").casefold() == "true"
+        ),
+    )
+    connection = connect(credentials, timeout=10)
+    try:
+        snapshot = inspect_database(connection)
+        yield connection, snapshot
+    finally:
+        connection.close()
+
+
+def test_live_sqlserver_login_is_read_only(live_sql):
+    connection, _ = live_sql
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            "SELECT "
+            "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','INSERT') AS can_insert, "
+            "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','UPDATE') AS can_update, "
+            "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','DELETE') AS can_delete, "
+            "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','ALTER') AS can_alter, "
+            "IS_SRVROLEMEMBER('sysadmin') AS is_sysadmin, "
+            "IS_ROLEMEMBER('db_owner') AS is_db_owner"
+        )
+        row = cursor.fetchone()
+        assert row is not None
+        assert all(value in (0, None) for value in row), (
+            "The configured SQL login has write or administrator privileges"
+        )
+    finally:
+        cursor.close()
+
+
+def test_live_catalog_scan_and_independent_object_counts_match(live_sql):
+    _, snapshot = live_sql
+    unavailable = {
+        item.get("area")
+        for item in snapshot.get("unavailable", [])
+    }
+    assert "objects" not in unavailable
+    assert "catalog_object_counts" not in unavailable
+    reconciliation = snapshot.get("catalog_reconciliation", {})
+    assert reconciliation.get("status") == "matched", reconciliation.get("differences")
+
+
+def test_live_profile_and_business_hypotheses_are_validated_with_aggregates(live_sql):
+    connection, snapshot = live_sql
+    profiler = DataProfiler(sample_rows=2, max_tables=10)
+    profile = profiler.profile(connection, snapshot)
+    assert profile["raw_values_disclosed"] is False
+    assert profile["indexed_table_count"] <= 10
+    if not profile["tables"]:
+        pytest.skip("The target database has no visible user tables")
+
+    hypotheses = discover_business_concepts(profile, snapshot)
+    if not hypotheses.get("concepts"):
+        pytest.skip("No business-concept hypotheses were found in this database")
+    result = validate_business_concept_candidates(
+        connection, hypotheses, profile, snapshot, timeout=20, max_candidates=10,
+    )
+    assert result["raw_values_disclosed"] is False
+    assert all(item.get("status") != "query_failed" for item in result["results"])
+
+
+def test_live_ollama_and_sql_assistant_end_to_end(live_sql):
+    connection, snapshot = live_sql
+    client = OllamaClient(
+        os.environ["AI_REPORTER_OLLAMA_URL"],
+        timeout=int(os.getenv("AI_REPORTER_OLLAMA_TIMEOUT", "120")),
+    )
+    health = client.health()
+    assert health["available"] is True
+    model = os.environ["AI_REPORTER_OLLAMA_MODEL"]
+    installed = {
+        item.get("name") for item in health.get("models", [])
+        if isinstance(item, dict)
+    }
+    assert model in installed, "Configured Ollama model is not installed"
+
+    assistant = DatabaseAssistant(client, model, max_rows=5, timeout=20)
+    result = assistant.answer(
+        connection,
+        "Return exactly one row with the integer value 1 in a column named health_check.",
+        snapshot,
+    )
+    assert result.get("sql")
+    assert result["data"]["rows"]
+    assert result["data"]["rows"][0].get("health_check") == 1
