@@ -43,6 +43,15 @@ def _catalog_tables(snapshot):
     }
 
 
+def _safe_database_error(exc):
+    """Expose bounded driver diagnostics, never query parameters or row values."""
+    args = getattr(exc, "args", ())
+    sqlstate = str(args[0])[:16] if args and args[0] is not None else None
+    message = " ".join(str(exc).split())[:500]
+    return {"error_type": type(exc).__name__, "sqlstate": sqlstate,
+            "error_message": message}
+
+
 def validate_business_concept_candidates(
     connection, concept_evidence, profile, snapshot, timeout=30, max_candidates=50
 ):
@@ -170,7 +179,7 @@ def validate_business_concept_candidates(
                     "concept": concept, "table_id": table_id,
                     "schema": schema, "table": table_name,
                     "status": "query_failed", "validated": False,
-                    "error_type": type(exc).__name__,
+                    **_safe_database_error(exc),
                 })
     finally:
         cursor.close()
