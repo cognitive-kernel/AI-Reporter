@@ -345,14 +345,16 @@ class DatabaseAssistant:
             for item in candidates:
                 columns = item.get("columns", []) if isinstance(item, dict) else []
                 if columns:
-                    item["columns"] = [
+                    reduced_columns = [
                         {key: column.get(key) for key in
                          ("column", "column_name", "data_type", "is_nullable",
                           "semantic_tokens", "sample_value_kinds")
                          if key in column}
                         for column in columns[:12] if isinstance(column, dict)
                     ]
-                    changed = True
+                    if reduced_columns != columns:
+                        item["columns"] = reduced_columns
+                        changed = True
             if changed and size() <= max_chars:
                 break
             if changed:
