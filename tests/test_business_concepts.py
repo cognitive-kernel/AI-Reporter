@@ -1,0 +1,68 @@
+from app.analysis.business_concepts import discover_business_concepts
+
+
+def test_business_concept_requires_multiple_independent_evidence_families():
+    profile = {
+        "tables": [
+            {"table_id": "T1", "table": "SalesLedger", "semantic_tokens": ["sales", "ledger"],
+             "columns": [{"semantic_roles": ["amount", "date"]}], "relationship_count": 1},
+            {"table_id": "T2", "table": "SalesArchive", "semantic_tokens": ["sales"],
+             "columns": [], "relationship_count": 0},
+        ],
+        "table_identity_map": {
+            "T1": {"schema": "dbo", "table": "SalesLedger"},
+            "T2": {"schema": "dbo", "table": "SalesArchive"},
+        },
+    }
+
+    result = discover_business_concepts(profile)
+
+    sales = result["concepts"]["sales"]
+    assert [item["table_id"] for item in sales] == ["T1"]
+    assert sales[0]["validated"] is False
+    assert {item["kind"] for item in sales[0]["evidence"]} >= {
+        "object_name_tokens", "semantic_column_roles"
+    }
+
+
+def test_header_detail_candidate_requires_catalog_fk_and_semantic_roles():
+    profile = {
+        "tables": [
+            {"table_id": "H", "table": "DocHeader", "semantic_tokens": [],
+             "columns": [{"semantic_roles": ["document", "date", "customer"]}],
+             "relationship_count": 1},
+            {"table_id": "D", "table": "DocLine", "semantic_tokens": [],
+             "columns": [{"semantic_roles": ["product", "quantity"]}],
+             "relationship_count": 1},
+        ],
+        "table_identity_map": {
+            "H": {"schema": "dbo", "table": "DocHeader"},
+            "D": {"schema": "dbo", "table": "DocLine"},
+        },
+    }
+    snapshot = {"catalog": {"foreign_keys": [{
+        "parent_schema": "dbo", "parent_table": "DocLine",
+        "referenced_schema": "dbo", "referenced_table": "DocHeader",
+        "foreign_key_name": "FK_DocLine_Header",
+    }]}}
+
+    result = discover_business_concepts(profile, snapshot)
+
+    assert len(result["header_detail_candidates"]) == 1
+    candidate = result["header_detail_candidates"][0]
+    assert candidate["header_table_id"] == "H"
+    assert candidate["detail_table_id"] == "D"
+    assert candidate["validated"] is False
+
+
+def test_no_foreign_key_means_no_proven_header_detail_candidate():
+    profile = {
+        "tables": [
+            {"table_id": "H", "columns": [{"semantic_roles": ["document", "date"]}]},
+            {"table_id": "D", "columns": [{"semantic_roles": ["product", "quantity"]}]},
+        ],
+        "table_identity_map": {"H": {"schema": "dbo", "table": "H"},
+                               "D": {"schema": "dbo", "table": "D"}},
+    }
+
+    assert discover_business_concepts(profile)["header_detail_candidates"] == []
