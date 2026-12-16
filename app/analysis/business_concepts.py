@@ -147,10 +147,14 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
     concepts = defaultdict(list)
     for item in hypotheses:
         concepts[item["concept"]].append(item)
+    from app.analysis.document_lifecycle import discover_document_lifecycle
+
+    lifecycle = discover_document_lifecycle(profile, snapshot)
     return {
         "method": "catalog_names_semantic_column_roles_and_foreign_key_evidence_v1",
         "concepts": {key: value for key, value in sorted(concepts.items())},
         "header_detail_candidates": header_detail,
+        "document_lifecycle": lifecycle,
         "hypothesis_count": len(hypotheses),
         "validated_concept_count": 0,
         "limitations": [
