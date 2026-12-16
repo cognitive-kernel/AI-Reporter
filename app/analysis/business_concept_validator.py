@@ -13,6 +13,15 @@ CONCEPT_ROLES = {
     "purchase": {"document", "amount", "date", "supplier", "product"},
     "inventory": {"product", "quantity", "warehouse", "date"},
     "finance": {"document", "amount", "date", "status"},
+    "customer": {"customer"},
+    "supplier": {"supplier"},
+    "product": {"product"},
+    "document": {"document"},
+    "amount": {"amount"},
+    "quantity": {"quantity"},
+    "date": {"date"},
+    "warehouse": {"warehouse"},
+    "status": {"status"},
 }
 
 
