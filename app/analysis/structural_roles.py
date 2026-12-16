@@ -144,9 +144,18 @@ def discover_structural_roles(profile, snapshot=None, candidate_ids=None):
                 "validated": False,
             })
 
+    # Add a separate name-independent signal family. It intentionally produces
+    # only generic structural candidates, never a sales/purchase business claim.
+    from app.analysis.data_shape_roles import discover_data_shape_roles
+
+    data_shape = discover_data_shape_roles(profile, candidate_ids)
+    hypotheses.extend(data_shape.get("hypotheses", []))
+
     return {
-        "method": "catalog_fk_and_semantic_column_structure_v1",
+        "method": "catalog_fk_semantic_columns_and_sampled_data_shape_v2",
         "hypotheses": hypotheses,
+        "data_shape_method": data_shape.get("method"),
+        "data_shape_hypothesis_count": data_shape.get("hypothesis_count", 0),
         "hypothesis_count": len(hypotheses),
         "validated_count": 0,
         "limitations": [
