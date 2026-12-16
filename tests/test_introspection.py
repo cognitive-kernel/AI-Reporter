@@ -12,7 +12,14 @@ class FakeCursor:
         assert query.lstrip().upper().startswith("SELECT")
         if "sys.sequences" in query:
             raise RuntimeError("catalog not available: unsupported catalog column")
-        if "GROUP BY s.name,o.type" in query:
+        if "JOIN sys.columns c ON c.object_id=o.object_id" in query:
+            self.description = [
+                ("schema_name",), ("object_name",), ("column_id",),
+                ("column_name",), ("type_schema",), ("data_type",),
+                ("max_length",), ("precision",), ("scale",), ("is_nullable",),
+                ("is_identity",), ("is_computed",),
+            ]
+        elif "GROUP BY s.name,o.type" in query:
             self.description = [("schema_name",), ("type",), ("object_count",)]
         elif "FROM sys.objects o JOIN sys.schemas s" in query:
             self.description = [
@@ -23,6 +30,9 @@ class FakeCursor:
             self.description = [("value",)]
 
     def fetchall(self):
+        if "JOIN sys.columns c ON c.object_id=o.object_id" in self.current_query:
+            return [("visible", "object", 1, "id", "sys", "int",
+                     4, 10, 0, False, False, False)]
         if "GROUP BY s.name,o.type" in self.current_query:
             return [("visible", "visible", 1)]
         if "FROM sys.objects o JOIN sys.schemas s" in self.current_query:
