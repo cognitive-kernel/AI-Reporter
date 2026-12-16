@@ -126,3 +126,20 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         "evidence_status": "discovery_candidates_live_validated",
         "reusable_as_fact": False,
     }
+
+def build_unresolved_dictionary(question, semantic_dictionary=None, snapshot_id=None):
+    """Retain a compact intent even when current evidence cannot support a query."""
+    intent_data = semantic_dictionary if isinstance(semantic_dictionary, dict) else {}
+    normalized = re.sub(r"\\s+", " ", str(question or "").strip().casefold())
+    return {
+        "version": DICTIONARY_VERSION,
+        "snapshot_id": snapshot_id,
+        "question_fingerprint": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        "intent": str(intent_data.get("intent") or "unresolved")[:500],
+        "concepts": _bounded_strings(intent_data.get("concepts"), 12),
+        "tables": [],
+        "columns": [],
+        "operations": {},
+        "evidence_status": "insufficient_evidence",
+        "reusable_as_fact": False,
+    }
