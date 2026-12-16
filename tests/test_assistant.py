@@ -303,27 +303,3 @@ def test_detail_report_is_not_forced_to_use_aggregate_sql():
         "فهرست فاکتورهای امروز",
         "SELECT InvoiceNo, DocumentDate FROM dbo.T1",
     )
-
-
-def test_aggregate_intent_requires_sql_aggregate_and_grouping():
-    with pytest.raises(AssistantError, match="COUNT"):
-        DatabaseAssistant._validate_report_intent(
-            "مجموع مبلغ فروش", "SELECT TOP 500 Amount FROM dbo.T1"
-        )
-    with pytest.raises(AssistantError, match="GROUP BY"):
-        DatabaseAssistant._validate_report_intent(
-            "مجموع فروش به تفکیک ماه",
-            "SELECT SUM(Amount) AS Total FROM dbo.T1",
-        )
-    DatabaseAssistant._validate_report_intent(
-        "مجموع فروش به تفکیک ماه",
-        "SELECT MONTH(DocumentDate) AS Month, SUM(Amount) AS Total "
-        "FROM dbo.T1 GROUP BY MONTH(DocumentDate)",
-    )
-
-
-def test_detail_report_is_not_forced_to_use_aggregate_sql():
-    DatabaseAssistant._validate_report_intent(
-        "فهرست فاکتورهای امروز",
-        "SELECT InvoiceNo, DocumentDate FROM dbo.T1",
-    )
