@@ -6,6 +6,8 @@ from app.contracts.models import (
     Evidence,
     ModuleRequest,
     ModuleResult,
+    validate_request,
+    validate_result,
 )
 
 __all__ = [
@@ -14,4 +16,6 @@ __all__ = [
     "Evidence",
     "ModuleRequest",
     "ModuleResult",
+    "validate_request",
+    "validate_result",
 ]
