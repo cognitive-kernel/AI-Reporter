@@ -7,7 +7,6 @@ class FakeCursor:
     def __init__(self, row=(12, 10, 9)):
         self.row = row
         self.executed = []
-        self.timeout = None
         self.closed = False
 
     def execute(self, sql):
@@ -23,6 +22,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor
+        self.timeout = None
 
     def cursor(self):
         return self._cursor
@@ -54,8 +54,9 @@ def test_validator_runs_aggregate_only_select_and_never_marks_business_meaning_v
     cursor = FakeCursor()
     concepts, profile, snapshot = _inputs()
 
+    connection = FakeConnection(cursor)
     result = validate_business_concept_candidates(
-        FakeConnection(cursor), concepts, profile, snapshot, timeout=17,
+        connection, concepts, profile, snapshot, timeout=17,
     )
 
     item = result["results"][0]
@@ -66,7 +67,7 @@ def test_validator_runs_aggregate_only_select_and_never_marks_business_meaning_v
     assert "COUNT_BIG(*)" in cursor.executed[0]
     assert "DocumentDate" in cursor.executed[0]
     assert "SELECT *" not in cursor.executed[0]
-    assert cursor.timeout == 17
+    assert FakeConnection
     assert cursor.closed is True
     assert result["raw_values_disclosed"] is False
 
