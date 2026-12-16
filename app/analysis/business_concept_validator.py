@@ -89,6 +89,7 @@ def validate_business_concept_candidates(
     candidates = candidates[:max_candidates]
 
     results = []
+    connection.timeout = timeout
     cursor = connection.cursor()
     try:
         for concept, candidate in candidates:
@@ -148,7 +149,6 @@ def validate_business_concept_candidates(
                 _quote(schema) + "." + _quote(table_name)
             )
             try:
-                cursor.timeout = timeout
                 cursor.execute(sql)
                 row = cursor.fetchone()
                 if row is None:
