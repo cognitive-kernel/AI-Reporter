@@ -231,3 +231,29 @@ def test_discovery_answer_displays_only_catalog_proven_indirect_paths():
     assert "[dbo].[InvoiceLine]" in answer
     assert "[dbo].[Invoice] ← [dbo].[Customer]" in answer
     assert "مدرک: FK" in answer
+
+
+def test_discovery_prompt_budget_compacts_unconstrained_relationship_evidence():
+    import json
+
+    prompt = {
+        "question": "جدول فروش",
+        "candidates": [
+            {"table_id": "T00001", "schema": "dbo", "table": "SalesHeader",
+             "columns": [{"column": "SalesID", "data_type": "int"}]},
+        ],
+        "unconstrained_relationships": [
+            {"from_table": {"table": "A" + str(i)},
+             "to_table": {"table": "B" + str(i)},
+             "evidence": "x" * 500}
+            for i in range(500)
+        ],
+        "relationship_graph": [],
+        "indirect_relationship_paths": [],
+    }
+
+    serialized = DatabaseAssistant._fit_discovery_prompt(prompt, max_chars=5000)
+    parsed = json.loads(serialized)
+    assert len(serialized) <= 5000
+    assert parsed["candidates"][0]["table_id"] == "T00001"
+    assert parsed["candidates"][0]["table"] == "SalesHeader"
