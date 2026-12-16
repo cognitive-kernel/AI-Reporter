@@ -16,6 +16,8 @@ def test_home_serves_local_ui(client):
     response = client.get("/")
     assert response.status_code == 200
     assert "AI-Reporter" in response.text
+    assert "حافظه معنایی و اصلاح تشخیص‌ها" in response.text
+    assert "saveSemanticCorrection" in response.text
 
 
 def test_knowledge_requires_a_completed_scan(client):
