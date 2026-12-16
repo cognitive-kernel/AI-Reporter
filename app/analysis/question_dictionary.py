@@ -113,7 +113,7 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         ]],
         12,
     )
-    normalized = re.sub(r"\\s+", " ", str(question or "").strip().casefold())
+    normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
     return {
         "version": DICTIONARY_VERSION,
         "snapshot_id": snapshot_id,
@@ -130,7 +130,7 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
 def build_unresolved_dictionary(question, semantic_dictionary=None, snapshot_id=None):
     """Retain a compact intent even when current evidence cannot support a query."""
     intent_data = semantic_dictionary if isinstance(semantic_dictionary, dict) else {}
-    normalized = re.sub(r"\\s+", " ", str(question or "").strip().casefold())
+    normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
     return {
         "version": DICTIONARY_VERSION,
         "snapshot_id": snapshot_id,
