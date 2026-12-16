@@ -228,6 +228,10 @@ class DatabaseAssistant:
             "candidates": compact_candidates,
             "relationship_graph": relationship_graph,
             "indirect_relationship_paths": relationship_evidence["indirect_paths"],
+            "unconstrained_relationships": __import__(
+                "app.analysis.unconstrained_relationships",
+                fromlist=["discover_unconstrained_relationships"],
+            ).discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200),
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
@@ -238,7 +242,9 @@ class DatabaseAssistant:
                 "with data types, sampled value kinds, row counts, cardinality and FK links. "
                 "Do not rely on names alone: confirm with structural and data-shape evidence. "
                 "Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. "
-                "Confidence low/medium/high. If evidence is insufficient return role unknown."
+                "Confidence low/medium/high. If evidence is insufficient return role unknown. "
+                "Non-FK column-name/type matches are only probable hints, never proven joins; "
+                "do not present them as verified relationships."
             ),
         }
         try:
@@ -280,6 +286,12 @@ class DatabaseAssistant:
         }
         analysis["relationship_evidence"] = build_relationship_evidence(
             snapshot, identity_map, candidate_ids, max_hops=4, max_paths=200
+        )
+        from app.analysis.unconstrained_relationships import (
+            discover_unconstrained_relationships,
+        )
+        analysis["unconstrained_relationship_evidence"] = (
+            discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200)
         )
         return analysis
 
