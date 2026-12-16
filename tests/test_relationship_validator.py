@@ -129,3 +129,20 @@ def test_query_failure_keeps_relationship_unverified():
     assert result["relationships"][0]["validation_status"] == "query_failed"
     assert result["relationships"][0]["verified"] is False
     assert result["relationships"][0]["validation_error_type"] == "RuntimeError"
+
+
+def test_high_fanout_join_match_remains_ambiguous_and_unverified():
+    sampled, evidence, snapshot = _evidence()
+    evidence["relationships"][0]["max_shared_value_fanout"] = 3
+    cursor = FakeCursor()
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["validation_status"] == "ambiguous_shared_value_fanout"
+    assert link["verified"] is False
+    assert link["confidence"] == "low"
+    assert link["confidence_assessment"]["contradiction_count"] == 1
+    assert result["validated_relationship_count"] == 0
