@@ -62,12 +62,12 @@ def validate_query_references(sql, snapshot):
         str(cte.alias_or_name).casefold()
         for cte in tree.find_all(exp.CTE) if cte.alias_or_name
     }
-    projection_aliases = {
-        str(expression.alias_or_name).casefold()
-        for select in tree.find_all(exp.Select)
-        for expression in select.expressions
-        if expression.alias_or_name
-    }
+    projection_aliases = set()
+    for select in tree.find_all(exp.Select):
+        for expression in select.expressions:
+            alias = expression.args.get("alias")
+            if isinstance(alias, exp.Identifier) and alias.name:
+                projection_aliases.add(alias.name.casefold())
 
     by_name = {}
     for identity, item in objects.items():
