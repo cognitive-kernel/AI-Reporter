@@ -38,6 +38,17 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     monkeypatch.setattr(main, "validate_database_constraints", lambda connection, snapshot, timeout: {
         "method": "test", "results": [], "raw_values_disclosed": False
     })
+    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot: {
+        "method": main.DataProfiler.VERSION, "indexed_table_count": 0,
+        "profiled_table_count": 0, "failed_table_count": 0,
+        "truncated": False, "raw_values_disclosed": False, "tables": [],
+    })
+    import app.analysis.semantic_map as semantic_map_module
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot: {
+        "method": semantic_map_module.VERSION, "table_count": 0,
+        "business_concept_hypothesis_count": 0,
+        "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
+    })
     response = client.post("/api/database/scan", json={
         "host": "sql01", "port": 1433, "database": "Reporting",
         "username": "reader", "password": "not-persisted"
@@ -47,6 +58,16 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
     assert "password" not in snapshot
     assert snapshot["constraint_validation"]["method"] == "test"
+    assert main.store.get_cached_analysis(
+        response.json()["snapshot_id"], "table_profile", main.DataProfiler.VERSION
+    )["method"] == main.DataProfiler.VERSION
+    assert main.store.get_cached_analysis(
+        response.json()["snapshot_id"], "semantic_map",
+        f"semantic_map_v3:{main.DataProfiler.VERSION}"
+    )["table_count"] == 0
+    assert response.json()["profile_summary"]["semantic_map_version"] == (
+        f"semantic_map_v3:{main.DataProfiler.VERSION}"
+    )
     assert fake.closed is True
 
 
@@ -121,3 +142,40 @@ def test_saved_preferences_keep_password_only_in_os_credential_vault(
     saved = main.preferences.load()
     assert "password" not in saved
     assert "do-not-store-in-sqlite" not in repr(saved)
+
+
+def test_semantic_correction_api_is_database_scoped_and_persistent(client):
+    payload = {
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "object_type": "table", "object_key": "dbo.T041",
+        "confirmed_role": "sales_header", "note": "confirmed by data owner",
+    }
+
+    saved = client.post("/api/database/semantic-memory", json=payload)
+
+    assert saved.status_code == 200
+    assert saved.json()["saved"] is True
+    assert saved.json()["corrections"][0]["confirmed_role"] == "sales_header"
+
+    loaded = client.get(
+        "/api/database/semantic-memory",
+        params={"host": "sql01", "port": 1433, "database": "Reporting"},
+    )
+
+    assert loaded.status_code == 200
+    assert loaded.json()["corrections"][0]["object_key"] == "dbo.T041"
+
+    isolated = client.get(
+        "/api/database/semantic-memory",
+        params={"host": "sql02", "port": 1433, "database": "Reporting"},
+    )
+    assert isolated.json()["corrections"] == []
+
+
+def test_semantic_correction_api_rejects_unknown_object_type(client):
+    response = client.post("/api/database/semantic-memory", json={
+        "host": "sql01", "database": "Reporting",
+        "object_type": "database", "object_key": "Reporting",
+        "confirmed_role": "sales",
+    })
+    assert response.status_code == 422
