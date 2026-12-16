@@ -102,24 +102,28 @@ class DatabaseAssistant:
     def _save_discovery_dictionary(self, question, analysis, profile):
         if not self.knowledge_store or self.snapshot_id is None:
             return None
-        from app.analysis.question_dictionary import build_discovery_dictionary
-        entry = build_discovery_dictionary(
-            question, analysis, profile, snapshot_id=self.snapshot_id
-        )
-        if not entry.get("tables"):
+        try:
+            from app.analysis.question_dictionary import build_discovery_dictionary
+            entry = build_discovery_dictionary(
+                question, analysis, profile, snapshot_id=self.snapshot_id
+            )
+            if not entry.get("tables"):
+                return None
+            index = self.knowledge_store.get_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent"
+            ) or []
+            index = [
+                item for item in index
+                if item.get("question_fingerprint") != entry["question_fingerprint"]
+            ]
+            index.insert(0, entry)
+            self.knowledge_store.save_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent", index[:100]
+            )
+            return entry
+        except Exception:
+            # The semantic dictionary is auxiliary and must not break discovery.
             return None
-        index = self.knowledge_store.get_cached_analysis(
-            self.snapshot_id, "question_dictionary", "recent"
-        ) or []
-        index = [
-            item for item in index
-            if item.get("question_fingerprint") != entry["question_fingerprint"]
-        ]
-        index.insert(0, entry)
-        self.knowledge_store.save_cached_analysis(
-            self.snapshot_id, "question_dictionary", "recent", index[:100]
-        )
-        return entry
 
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
