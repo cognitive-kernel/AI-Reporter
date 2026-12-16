@@ -213,6 +213,7 @@ def test_discovery_runs_read_only_business_concept_validation():
     class AggregateConnection:
         def __init__(self):
             self.value = AggregateCursor()
+            self.timeout = None
 
         def cursor(self):
             return self.value
