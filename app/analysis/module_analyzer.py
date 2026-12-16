@@ -103,7 +103,7 @@ def analyze_module_definitions(modules, dependencies=None):
             selects = list(statement.find_all(exp.Select))
             item["select_count"] += len(selects)
             for select in selects:
-                for join in select.args.get("joins") or []:
+                for _join in select.args.get("joins") or []:
                     item["join_count"] += 1
                 for projection in select.expressions:
                     alias = projection.alias_or_name if isinstance(projection, exp.Expression) else ""
