@@ -5,7 +5,6 @@ class FakeCursor:
     def __init__(self, value=0):
         self.value = value
         self.sql = []
-        self.timeout = None
         self.closed = False
 
     def execute(self, sql):
@@ -21,6 +20,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self, cursor):
         self.value = cursor
+        self.timeout = None
 
     def cursor(self):
         return self.value
@@ -51,7 +51,8 @@ def _snapshot():
 
 def test_untrusted_foreign_key_is_checked_with_aggregate_anti_join():
     cursor = FakeCursor(value=3)
-    result = validate_database_constraints(FakeConnection(cursor), _snapshot(), timeout=9)
+    connection = FakeConnection(cursor)
+    result = validate_database_constraints(connection, _snapshot(), timeout=9)
 
     fk = result["results"][0]
     assert fk["status"] == "orphan_rows_found"
@@ -59,7 +60,7 @@ def test_untrusted_foreign_key_is_checked_with_aggregate_anti_join():
     assert fk["validated"] is False
     assert "NOT EXISTS" in cursor.sql[0]
     assert "COUNT_BIG(*)" in cursor.sql[0]
-    assert cursor.timeout == 9
+    assert connection.timeout == 9
     assert cursor.closed is True
 
 
