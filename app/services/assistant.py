@@ -4,6 +4,7 @@ from numbers import Number
 
 from app.knowledge import SchemaRetriever
 from app.analysis.answer_provenance import build_answer_provenance
+from app.analysis.claim_validation import safe_result_summary, validate_numeric_claims
 from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient, OllamaError
 from app.sqlserver.query import execute_select
@@ -89,13 +90,17 @@ class DatabaseAssistant:
                     f"{json.dumps(result, ensure_ascii=False, default=str)[:50000]}"
                 )}
             ])
+            claim_validation = validate_numeric_claims(summary, result)
+            if not claim_validation["valid"]:
+                summary = safe_result_summary(result)
             chart = self._validated_chart(payload.get("chart"), result)
             provenance = build_answer_provenance(
                 result["sql"], schema_snapshot, self.snapshot_id, result
             )
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
-                    "provenance": provenance, "chart": chart}
+                    "provenance": provenance, "claim_validation": claim_validation,
+                    "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
 
