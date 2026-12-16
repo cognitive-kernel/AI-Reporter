@@ -97,3 +97,20 @@ def test_dictionary_keeps_recent_entries_for_model_semantic_matching_without_nam
     assert [item["intent"] for item in result] == [
         "same semantic intent", "different intent"
     ]
+
+def test_unresolved_question_still_creates_a_non_authoritative_dictionary_entry():
+    from app.analysis.question_dictionary import build_unresolved_dictionary
+
+    entry = build_unresolved_dictionary(
+        "How is the unknown metric calculated?",
+        {"intent": "identify the formula for a derived metric",
+         "concepts": ["derived metric"]},
+        snapshot_id=13,
+    )
+
+    assert entry["snapshot_id"] == 13
+    assert entry["intent"] == "identify the formula for a derived metric"
+    assert entry["tables"] == []
+    assert entry["evidence_status"] == "insufficient_evidence"
+    assert entry["reusable_as_fact"] is False
+    assert "unknown metric" not in str(entry)
