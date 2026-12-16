@@ -119,7 +119,7 @@ class DatabaseAssistant:
                 ][:50]
                 if self.knowledge_store and schema_snapshot.get("source"):
                     context_payload["user_confirmed_semantic_corrections"] = (
-                        self.knowledge_store.get_semantic_corrections(schema_snapshot["source"])
+                        self.knowledge_store.get_semantic_corrections(schema_snapshot["source"], limit=30)
                     )
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
@@ -136,8 +136,8 @@ class DatabaseAssistant:
                 "Use it to identify likely business tables and measure columns. Treat sampled-value links as "
                 "probabilistic evidence, not declared foreign keys. When names do not match, use "
                 "structural profile evidence and sampled links; never choose arbitrary first tables. "
-                "Verify " 
-                "with joins and filters grounded in catalog relationships. Sampled-value links are probabilistic evidence, not declared foreign keys. When names do not match, use structural profile evidence and sampled links; never choose arbitrary first tables. If the catalog " 
+                "Apply user-confirmed semantic corrections only to the exact database objects they identify. "
+                "Verify joins and filters against catalog relationships. If the catalog "
                 "does not support the question, return "
                 "{\"sql\":null,\"explanation\":\"Insufficient schema information\","
                 "\"chart\":null}. Do not invent table or column names. Never request "
@@ -326,7 +326,7 @@ class DatabaseAssistant:
 
     def _discover_table_role(self, connection, question, snapshot):
         corrections = (
-            self.knowledge_store.get_semantic_corrections(snapshot.get("source"))
+            self.knowledge_store.get_semantic_corrections(snapshot.get("source"), limit=30)
             if self.knowledge_store and snapshot.get("source") else []
         )
         correction_fingerprint = (
