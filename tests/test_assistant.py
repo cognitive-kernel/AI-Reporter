@@ -53,6 +53,11 @@ def test_assistant_generates_executes_and_summarizes_select():
     )
     assert result["answer"] == "تعداد یک رکورد"
     assert result["data"]["rows"] == [{"id": 7}]
+    assert result["provenance"]["sql"] == result["sql"]
+    assert result["provenance"]["execution"]["row_count"] == 1
+    assert result["provenance"]["tables"] == [
+        {"database": None, "schema": "dbo", "table": "Orders"}
+    ]
     assert connection.cursor_called is True
     assert connection.fake_cursor.closed is True
 
