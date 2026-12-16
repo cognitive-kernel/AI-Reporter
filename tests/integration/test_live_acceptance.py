@@ -106,7 +106,7 @@ def test_live_profile_and_business_hypotheses_are_validated_with_aggregates(live
     assert all(item.get("status") != "query_failed" for item in result["results"])
 
 
-def test_live_ollama_and_sql_assistant_end_to_end(live_sql):
+def test_live_ollama_and_sql_assistant_end_to_end(live_sql, record_property):
     connection, snapshot = live_sql
     client = OllamaClient(
         os.environ["AI_REPORTER_OLLAMA_URL"],
@@ -122,14 +122,15 @@ def test_live_ollama_and_sql_assistant_end_to_end(live_sql):
     assert model in installed, "Configured Ollama model is not installed"
 
     assistant = DatabaseAssistant(client, model, max_rows=5, timeout=20)
-    result = assistant.answer(
-        connection,
-        "Return exactly one row with the integer value 1 in a column named health_check.",
-        snapshot,
-    )
+    question = "Return exactly one row with the integer value 1 in a column named health_check."
+    result = assistant.answer(connection, question, snapshot)
     assert result.get("sql")
     assert result["data"]["rows"]
     assert result["data"]["rows"][0].get("health_check") == 1
+    record_property("question", question)
+    record_property("sql", result["sql"])
+    record_property("result_rows", repr(result["data"]["rows"]))
+    record_property("assistant_answer", result["answer"])
 
 
 
