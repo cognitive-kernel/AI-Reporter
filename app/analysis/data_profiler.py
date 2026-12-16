@@ -113,7 +113,7 @@ def _sample_statistics(values, sampled_rows, data_type):
 class DataProfiler:
     """Read-only database-wide table profiling; raw cell values never leave this class."""
 
-    VERSION = "database_wide_profile_v6"
+    VERSION = "database_wide_profile_v7"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=None, max_tables=MAX_TABLES_PER_ANALYSIS,
@@ -150,6 +150,7 @@ class DataProfiler:
 
         profiles = []
         failures = []
+        sample_value_sets = []
         cursor = connection.cursor() if tables else None
         try:
             for table_index, table in enumerate(tables[:self.max_tables], start=1):
@@ -185,6 +186,26 @@ class DataProfiler:
                             non_null = [value for value in values if value is not None]
                             kinds = Counter(_value_kind(value) for value in non_null)
                             data_type = str(col.get("data_type") or "").casefold()
+                            from app.analysis.value_relationships import (
+                                canonicalize_sample_value, value_type_family,
+                            )
+                            family = value_type_family(data_type)
+                            signatures = {
+                                canonicalize_sample_value(value, family)
+                                for value in non_null
+                            }
+                            signatures.discard(None)
+                            if family and len(signatures) >= 3:
+                                sample_value_sets.append({
+                                    "table_id": f"T{table_index:05d}",
+                                    "schema": schema, "table": name,
+                                    "column": str(col["column_name"]),
+                                    "data_type": data_type, "type_family": family,
+                                    "values": signatures,
+                                    "distinct_ratio": (
+                                        len(signatures) / len(non_null) if non_null else 0
+                                    ),
+                                })
                             from app.analysis.semantic_columns import classify_column
                             value_profiles.append({
                                 "column": str(col["column_name"]),
@@ -232,6 +253,8 @@ class DataProfiler:
             item["table_id"]: {"schema": item["schema"], "table": item["table"]}
             for item in profiles
         }
+        from app.analysis.value_relationships import discover_sample_value_relationships
+        data_relationships = discover_sample_value_relationships(sample_value_sets)
         return {
             "method": self.VERSION,
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
@@ -243,12 +266,14 @@ class DataProfiler:
             # Preserve every table. Question-specific retrieval happens later.
             "tables": profiles,
             "table_identity_map": identity_map,
+            "data_relationships": data_relationships,
             "raw_values_disclosed": False,
             "sampling_policy": {
                 "sample_rows_per_table": self.sample_rows,
                 "max_tables": self.max_tables,
                 "max_columns_per_table": self.max_columns,
                 "sensitive_name_filter_enabled": self.sensitive_name is not None,
+                "value_relationship_discovery": "sample_overlap_without_raw_value_retention",
                 "excluded_sql_types": sorted(self.excluded_types),
             },
         }
