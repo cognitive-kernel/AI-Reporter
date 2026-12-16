@@ -6,7 +6,6 @@ class FakeCursor:
         self.counts = list(counts or [3, 3])
         self.fail = fail
         self.calls = []
-        self.timeout = None
         self.closed = False
 
     def execute(self, sql, params):
@@ -24,6 +23,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self, cursor):
         self.value = cursor
+        self.timeout = None
 
     def cursor(self):
         return self.value
@@ -81,7 +81,7 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
     assert all("101" not in sql for sql, _ in cursor.calls)
     assert all(params == (101, 102, 103) for _, params in cursor.calls)
     assert "101" not in repr(result)
-    assert cursor.timeout == 5
+    assert connection.timeout == 5
     assert cursor.closed is True
 
 
