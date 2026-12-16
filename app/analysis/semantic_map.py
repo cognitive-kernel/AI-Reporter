@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v2"
+VERSION = "semantic_map_v3"
 
 
 def build_semantic_map(profile, snapshot=None):
