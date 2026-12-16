@@ -116,3 +116,9 @@ def test_query_reference_validator_accepts_derived_table_projected_columns():
     """
 
     assert validate_query_references(sql, _snapshot()) == sql
+
+
+def test_query_reference_validator_allows_order_by_projection_alias():
+    sql = "SELECT id AS display_id FROM dbo.Orders ORDER BY display_id"
+
+    assert validate_query_references(sql, _snapshot()) == sql
