@@ -119,8 +119,6 @@ def validate_query_references(sql, snapshot):
                 )
             identity, item = target
             available = columns.get(identity, set())
-            if item["kind"] == "view" and not available:
-                continue
             if name.casefold() not in available:
                 raise UnknownDatabaseReference(
                     f"Column is not present in the scanned catalog: "
