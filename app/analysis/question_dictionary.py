@@ -30,14 +30,27 @@ def _bounded_strings(values, limit=20, width=160):
 def build_question_dictionary(question, sql, semantic_dictionary=None, snapshot_id=None):
     """Build a reusable entry from a validated SELECT and optional model intent."""
     tree = sqlglot.parse_one(sql, read="tsql")
-    tables = sorted({
-        ".".join(part for part in (table.db, table.name) if part)
-        for table in tree.find_all(exp.Table) if table.name
-    })
-    columns = sorted({
-        ".".join(part for part in (column.table, column.name) if part)
-        for column in tree.find_all(exp.Column) if column.name and column.name != "*"
-    })
+    alias_to_table = {}
+    table_names = set()
+    for table in tree.find_all(exp.Table):
+        if not table.name:
+            continue
+        qualified = ".".join(part for part in (table.db, table.name) if part)
+        table_names.add(qualified)
+        alias_to_table[str(table.alias_or_name).casefold()] = qualified
+        alias_to_table[str(table.name).casefold()] = qualified
+    tables = sorted(table_names)
+    columns = set()
+    for column in tree.find_all(exp.Column):
+        if not column.name or column.name == "*":
+            continue
+        qualifier = str(column.table or "").casefold()
+        resolved_table = alias_to_table.get(qualifier, column.table)
+        reference = ".".join(
+            part for part in (resolved_table, column.name) if part
+        )
+        columns.add(reference)
+    columns = sorted(columns)
     aggregates = sorted({
         node.sql_name().upper()
         for node in tree.walk()
