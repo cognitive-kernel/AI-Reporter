@@ -1,7 +1,8 @@
 """Discover probable cross-table links from sampled values, independent of names.
 
-Only overlap metrics are returned. Sampled cell values stay inside DataProfiler and
-are discarded after this function returns; no raw values or reusable hashes persist.
+Only overlap metrics are returned. Sampled cell values are held transiently by the
+DataProfiler pipeline for parameterized validation, then discarded; no raw values
+or reusable hashes are returned or persisted.
 """
 from collections import Counter, defaultdict
 from datetime import date, datetime
@@ -110,7 +111,7 @@ def discover_sample_value_relationships(sampled_columns, max_relationships=200,
             "verified": False,
             "limitations": [
                 "The link was inferred from bounded samples, not a declared foreign key.",
-                "No raw sampled values are retained or returned.",
+                "Raw samples are used transiently only for parameterized validation and are not returned or persisted.",
                 "A bounded read-only join validation is required before using this link as fact.",
             ],
         })
