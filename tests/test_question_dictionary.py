@@ -116,3 +116,57 @@ def test_unresolved_question_still_creates_a_non_authoritative_dictionary_entry(
     assert entry["evidence_status"] == "insufficient_evidence"
     assert entry["reusable_as_fact"] is False
     assert "unknown metric" not in str(entry)
+
+
+def test_dictionary_persists_open_vocabulary_formula_intent_without_confidence_claims():
+    entry = build_question_dictionary(
+        "Explain the derived operating result",
+        "SELECT SUM(t.V1) AS metric FROM dbo.X123 AS t",
+        {
+            "intent": "explain a derived operating measure",
+            "concepts": ["derived operating result"],
+            "operation": "formula_analysis",
+            "measures": ["primary inflow", "recognized outflow"],
+            "dimensions": ["accounting period"],
+            "formula_components": ["gross contribution", "adjustments", "operating costs"],
+            "evidence_requirements": ["identify source records", "verify join coverage"],
+            "ambiguities": ["treatment of reversals is unknown"],
+            "confidence": "high",
+        },
+        snapshot_id=81,
+    )
+
+    assert entry["operation"] == "formula_analysis"
+    assert entry["measures"] == ["primary inflow", "recognized outflow"]
+    assert entry["dimensions"] == ["accounting period"]
+    assert entry["formula_components"] == [
+        "gross contribution", "adjustments", "operating costs"
+    ]
+    assert entry["evidence_requirements"] == [
+        "identify source records", "verify join coverage"
+    ]
+    assert entry["ambiguities"] == ["treatment of reversals is unknown"]
+    assert "confidence" not in entry
+    assert entry["reusable_as_fact"] is False
+
+
+def test_unresolved_dictionary_preserves_semantic_formula_hypotheses_safely():
+    from app.analysis.question_dictionary import build_unresolved_dictionary
+
+    entry = build_unresolved_dictionary(
+        "How is the derived result determined?",
+        {
+            "intent": "discover a derived measure formula",
+            "concepts": ["derived result"],
+            "operation": "formula_analysis",
+            "formula_components": ["source measure", "adjustment"],
+            "evidence_requirements": ["trace source records"],
+        },
+        snapshot_id=82,
+    )
+
+    assert entry["operation"] == "formula_analysis"
+    assert entry["formula_components"] == ["source measure", "adjustment"]
+    assert entry["evidence_requirements"] == ["trace source records"]
+    assert entry["tables"] == []
+    assert entry["evidence_status"] == "insufficient_evidence"
