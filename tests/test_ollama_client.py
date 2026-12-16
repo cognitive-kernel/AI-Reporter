@@ -33,11 +33,22 @@ def test_health_reports_unavailable_service(monkeypatch):
     assert result["models"] == []
 
 
-def test_chat_returns_message_content(monkeypatch):
-    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse({
-        "message": {"content": "سلام"}
-    }))
-    assert OllamaClient().chat("local-model", [{"role": "user", "content": "سلام"}]) == "سلام"
+def test_chat_uses_deterministic_options_and_strips_reasoning(monkeypatch):
+    captured = {}
+
+    def fake_post(*args, **kwargs):
+        captured.update(kwargs["json"])
+        return FakeResponse({"message": {"content": "<think>internal reasoning</think>{\\"ok\\":true}"}})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    result = OllamaClient().chat(
+        "qwen3:8b", [{"role": "user", "content": "سلام"}], response_format="json"
+    )
+
+    assert result == '{"ok":true}'
+    assert captured["options"] == {"temperature": 0, "num_ctx": 32768}
+    assert captured["model"] == "qwen3:8b"
+    assert captured["format"] == "json"
 
 
 def test_chat_rejects_empty_response(monkeypatch):
