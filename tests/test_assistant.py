@@ -312,6 +312,14 @@ def test_aggregate_validator_requires_the_requested_aggregate_function():
     DatabaseAssistant._validate_report_intent(
         "تعداد سفارش‌ها", "SELECT COUNT(*) AS Total FROM dbo.T1"
     )
+    DatabaseAssistant._validate_report_intent(
+        "میانگین تعداد سفارش‌ها",
+        "SELECT AVG(Quantity) AS AverageQuantity FROM dbo.T1",
+    )
+    DatabaseAssistant._validate_report_intent(
+        "تعداد و مجموع مبلغ سفارش‌ها",
+        "SELECT COUNT(*) AS Orders, SUM(Amount) AS Total FROM dbo.T1",
+    )
 
 
 def test_detail_report_is_not_forced_to_use_aggregate_sql():
