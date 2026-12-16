@@ -61,12 +61,12 @@ def test_discovers_opaque_name_relationship_from_key_and_index_metadata():
     ]}
     snapshot = {"catalog": {
         "primary_keys": [
-            {"schema_name": "s", "table_name": "X123", "column_name": "A1"}
+            {"schema_name": "s", "table_name": "X123", "constraint_name": "PK_X", "column_name": "A1", "key_ordinal": 1}
         ],
         "unique_constraints": [],
         "indexes": [{
             "schema_name": "s", "table_name": "Q9", "index_name": "IX_Q9_B7",
-            "column_name": "B7", "is_unique": False, "is_disabled": False,
+            "column_name": "B7", "key_ordinal": 1, "is_unique": False, "is_disabled": False,
             "is_hypothetical": False, "has_filter": False,
             "is_included_column": False,
         }],
