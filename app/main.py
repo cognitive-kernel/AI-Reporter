@@ -214,6 +214,48 @@ def database_knowledge():
     return snapshot
 
 
+@app.get("/api/database/profile")
+def database_profile():
+    record = store.latest_snapshot_record()
+    if record is None:
+        raise HTTPException(status_code=404, detail="No database metadata snapshot exists")
+    profile = store.get_cached_analysis(
+        record["id"], "table_profile", DataProfiler.VERSION
+    )
+    if profile is None:
+        raise HTTPException(status_code=404, detail="No data profile exists for the latest scan")
+    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+    semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+    semantic_map = store.get_cached_analysis(
+        record["id"], "semantic_map", semantic_map_version
+    ) or {}
+    return {
+        "snapshot_id": record["id"],
+        "profile_summary": {
+            "indexed_table_count": profile.get("indexed_table_count", 0),
+            "profiled_table_count": profile.get("profiled_table_count", 0),
+            "failed_table_count": profile.get("failed_table_count", 0),
+            "truncated": profile.get("truncated", False),
+            "table_truncated": profile.get("table_truncated", False),
+            "column_truncated_table_count": profile.get("column_truncated_table_count", 0),
+            "relationship_sampling_truncated": profile.get("relationship_sampling_truncated", False),
+            "budget_exhausted": profile.get("budget_exhausted", False),
+            "processed_table_count": profile.get("processed_table_count", 0),
+            "raw_values_disclosed": False,
+            "semantic_map_version": semantic_map_version,
+            "business_concept_hypothesis_count": semantic_map.get(
+                "business_concept_hypothesis_count", 0
+            ),
+            "structural_hypothesis_count": semantic_map.get(
+                "structural_hypothesis_count", 0
+            ),
+            "data_shape_hypothesis_count": semantic_map.get(
+                "data_shape_hypothesis_count", 0
+            ),
+        },
+    }
+
+
 @app.get("/api/database/semantic-memory")
 def get_semantic_memory(host: str, database: str, port: int = 1433):
     try:
