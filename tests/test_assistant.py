@@ -282,7 +282,7 @@ def test_explicit_table_list_parses_persian_digit_and_caps_requested_limit():
 
 
 def test_aggregate_intent_requires_sql_aggregate_and_grouping():
-    with pytest.raises(AssistantError, match="COUNT"):
+    with pytest.raises(AssistantError, match="SUM"):
         DatabaseAssistant._validate_report_intent(
             "مجموع مبلغ فروش", "SELECT TOP 500 Amount FROM dbo.T1"
         )
@@ -295,6 +295,22 @@ def test_aggregate_intent_requires_sql_aggregate_and_grouping():
         "مجموع فروش به تفکیک ماه",
         "SELECT MONTH(DocumentDate) AS Month, SUM(Amount) AS Total "
         "FROM dbo.T1 GROUP BY MONTH(DocumentDate)",
+    )
+
+
+
+
+def test_aggregate_validator_requires_the_requested_aggregate_function():
+    with pytest.raises(AssistantError, match="COUNT"):
+        DatabaseAssistant._validate_report_intent(
+            "تعداد سفارش‌ها", "SELECT SUM(Amount) AS Total FROM dbo.T1"
+        )
+    with pytest.raises(AssistantError, match="AVG"):
+        DatabaseAssistant._validate_report_intent(
+            "میانگین مبلغ سفارش‌ها", "SELECT SUM(Amount) AS Total FROM dbo.T1"
+        )
+    DatabaseAssistant._validate_report_intent(
+        "تعداد سفارش‌ها", "SELECT COUNT(*) AS Total FROM dbo.T1"
     )
 
 
