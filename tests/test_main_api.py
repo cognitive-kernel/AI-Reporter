@@ -181,3 +181,31 @@ def test_semantic_correction_api_rejects_unknown_object_type(client):
         "confirmed_role": "sales",
     })
     assert response.status_code == 422
+
+
+def test_scan_does_not_publish_snapshot_when_profiling_fails(client, monkeypatch):
+    class FakeConnection:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+    monkeypatch.setattr(main, "connect", lambda credentials: connection)
+    monkeypatch.setattr(main, "inspect_database", lambda conn: {
+        "catalog": {"table_details": [], "columns": [], "foreign_keys": []},
+        "coverage": {"unavailable_count": 0},
+    })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        main.DataProfiler, "profile",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("profile failed")),
+    )
+
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password",
+    })
+
+    assert response.status_code == 400
+    assert main.store.latest_snapshot() is None
+    assert connection.closed is True
