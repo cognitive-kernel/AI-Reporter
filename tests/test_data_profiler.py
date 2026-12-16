@@ -198,3 +198,22 @@ def test_sample_statistics_report_null_and_distinct_ratios():
     assert stats["sample_null_ratio"] == 0.25
     assert stats["sample_distinct_count"] == 2
     assert stats["sample_distinct_ratio"] == pytest.approx(2 / 3)
+
+
+def test_profiler_includes_semantic_roles_in_column_profiles():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "sales", "table_name": "invoice_line"}],
+        "columns": [
+            {"schema_name": "sales", "object_name": "invoice_line",
+             "column_name": "DiscountAmount", "data_type": "decimal"},
+            {"schema_name": "sales", "object_name": "invoice_line",
+             "column_name": "TaxAmount", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+    result = DataProfiler().profile(connection, snapshot)
+    roles = {item["column"]: item["semantic_roles"]
+             for item in result["tables"][0]["columns"]}
+    assert {"amount", "discount"} <= set(roles["DiscountAmount"])
+    assert {"amount", "tax"} <= set(roles["TaxAmount"])
