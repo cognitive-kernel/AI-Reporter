@@ -2,17 +2,35 @@ from collections import defaultdict, deque
 
 
 def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
-                                max_hops=4, max_paths=200, max_explored=50000):
-    """Build deterministic FK paths between candidate tables.
+                                max_hops=4, max_paths=200, max_explored=50000,
+                                data_relationships=None):
+    """Build bounded paths from declared and data-discovered relationships.
 
-    Edges are traversable in both directions, while preserving the declared
-    FK direction and column metadata. Only catalog-declared foreign keys are
-    treated as proven relationships.
+    Declared foreign keys remain distinguishable from inferred links. Inferred
+    edges retain their validation state and are never promoted to declared FKs.
     """
-    catalog = snapshot.get("catalog", {})
+    catalog = (snapshot or {}).get("catalog", {})
     adjacency = defaultdict(list)
     direct = []
     seen_edges = set()
+
+    def add_edge(edge, confidence_key):
+        source_id = str(edge.get("from_table_id") or "")
+        target_id = str(edge.get("to_table_id") or "")
+        if not source_id or not target_id or source_id == target_id:
+            return
+        identity = (source_id, target_id, edge.get("direction"),
+                    repr(edge.get(confidence_key)))
+        if identity in seen_edges:
+            return
+        seen_edges.add(identity)
+        direct.append(edge)
+        adjacency[source_id].append({
+            "table_id": target_id, "edge": edge, "traversal": "forward",
+        })
+        adjacency[target_id].append({
+            "table_id": source_id, "edge": edge, "traversal": "reverse",
+        })
 
     for fk in catalog.get("foreign_keys", []):
         parent = (
@@ -27,7 +45,6 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
         target_id = id_by_identity.get(referenced)
         if not source_id or not target_id:
             continue
-
         metadata = {
             key: value for key, value in fk.items()
             if key not in {
@@ -35,29 +52,42 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
                 "referenced_schema", "referenced_table",
             }
         }
-        edge = {
-            "from_table_id": source_id,
-            "to_table_id": target_id,
+        add_edge({
+            "from_table_id": str(source_id),
+            "to_table_id": str(target_id),
             "direction": "declared_fk",
+            "evidence_type": "declared_fk",
+            "verified": True,
             "foreign_key": metadata,
-        }
-        edge_key = (source_id, target_id, repr(sorted(metadata.items())))
-        if edge_key not in seen_edges:
-            seen_edges.add(edge_key)
-            direct.append(edge)
+        }, "foreign_key")
 
-        adjacency[source_id].append({
-            "table_id": target_id, "edge": edge, "traversal": "forward",
-        })
-        adjacency[target_id].append({
-            "table_id": source_id, "edge": edge, "traversal": "reverse",
-        })
+    for link in (data_relationships or {}).get("relationships", []):
+        if not isinstance(link, dict):
+            continue
+        status = link.get("validation_status")
+        evidence_type = (
+            "validated_read_only_join" if link.get("verified") is True
+            or status == "validated_read_only_join"
+            else "probable_sample_value_overlap"
+        )
+        add_edge({
+            "from_table_id": str(link.get("from_table_id") or ""),
+            "to_table_id": str(link.get("to_table_id") or ""),
+            "direction": evidence_type,
+            "evidence_type": evidence_type,
+            "verified": evidence_type == "validated_read_only_join",
+            "confidence": link.get("confidence", "low"),
+            "validation_status": status or "not_validated",
+            "from_table": link.get("from_table"),
+            "to_table": link.get("to_table"),
+            "shared_distinct_value_count": link.get("shared_distinct_value_count"),
+            "smaller_sample_coverage": link.get("smaller_sample_coverage"),
+            "larger_sample_coverage": link.get("larger_sample_coverage"),
+        }, "evidence_type")
 
-    targets = set(candidate_ids)
-    paths = []
-    emitted = set()
-    explored = 0
-    truncated = False
+    targets = {str(value) for value in candidate_ids}
+    paths, emitted = [], set()
+    explored, truncated = 0, False
     for start in sorted(targets):
         queue = deque([(start, [start], [])])
         while queue and len(paths) < max_paths and explored < max_explored:
@@ -65,33 +95,47 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
             explored += 1
             if len(steps) >= max_hops:
                 continue
-            for neighbor in sorted(
+            neighbors = sorted(
                 adjacency.get(current, []),
-                key=lambda item: (item["table_id"], item["traversal"],
-                                  repr(item["edge"]["foreign_key"])),
-            ):
+                key=lambda item: (
+                    item["table_id"], item["traversal"],
+                    item["edge"].get("evidence_type", ""),
+                ),
+            )
+            for neighbor in neighbors:
                 next_id = neighbor["table_id"]
                 if next_id in nodes:
                     continue
+                edge = neighbor["edge"]
                 next_nodes = nodes + [next_id]
                 next_steps = steps + [{
                     "from_table_id": current,
                     "to_table_id": next_id,
                     "traversal": neighbor["traversal"],
-                    "foreign_key": neighbor["edge"]["foreign_key"],
-                    "declared_from_table_id": neighbor["edge"]["from_table_id"],
-                    "declared_to_table_id": neighbor["edge"]["to_table_id"],
+                    "evidence_type": edge.get("evidence_type"),
+                    "verified": edge.get("verified", False),
+                    "confidence": edge.get("confidence"),
+                    "validation_status": edge.get("validation_status"),
+                    "foreign_key": edge.get("foreign_key"),
+                    "from_column": edge.get("from_table"),
+                    "to_column": edge.get("to_table"),
                 }]
                 if next_id in targets and len(next_steps) >= 2:
                     key = tuple(next_nodes)
-                    reverse_key = tuple(reversed(next_nodes))
-                    canonical = min(key, reverse_key)
+                    canonical = min(key, tuple(reversed(key)))
                     if canonical not in emitted:
                         emitted.add(canonical)
+                        types = sorted({step["evidence_type"] for step in next_steps
+                                        if step.get("evidence_type")})
                         paths.append({
                             "table_ids": next_nodes,
                             "hop_count": len(next_steps),
-                            "evidence_type": "foreign_key_path",
+                            "evidence_type": "mixed_relationship_path" if len(types) > 1
+                                else (types[0] if types else "unknown"),
+                            "evidence_types": types,
+                            "all_edges_verified": all(
+                                step.get("verified") is True for step in next_steps
+                            ),
                             "steps": next_steps,
                         })
                     continue
