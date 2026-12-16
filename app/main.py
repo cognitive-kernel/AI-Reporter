@@ -1,5 +1,6 @@
 import logging
 from pathlib import Path
+from typing import Literal
 
 import keyring
 from fastapi import FastAPI, HTTPException
@@ -38,6 +39,16 @@ class ConnectionRequest(BaseModel):
 class AskRequest(ConnectionRequest):
     model: str = Field(min_length=1, max_length=200)
     question: str = Field(min_length=1, max_length=4000)
+
+
+class SemanticCorrectionRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=1433, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    object_type: Literal["table", "column", "relationship"]
+    object_key: str = Field(min_length=1, max_length=512)
+    confirmed_role: str = Field(min_length=1, max_length=128)
+    note: str = Field(default="", max_length=2000)
 
 
 class PreferencesRequest(BaseModel):
@@ -191,6 +202,33 @@ def database_knowledge():
     if snapshot is None:
         raise HTTPException(status_code=404, detail="No database metadata snapshot exists")
     return snapshot
+
+
+@app.get("/api/database/semantic-memory")
+def get_semantic_memory(host: str, database: str, port: int = 1433):
+    try:
+        return {"corrections": store.get_semantic_corrections({
+            "host": host, "port": port, "database": database,
+        })}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/database/semantic-memory")
+def save_semantic_memory(request: SemanticCorrectionRequest):
+    source = _database_identity(request)
+    try:
+        correction_id = store.save_semantic_correction(
+            source, request.object_type, request.object_key,
+            request.confirmed_role, request.note,
+        )
+        return {
+            "saved": True,
+            "correction_id": correction_id,
+            "corrections": store.get_semantic_corrections(source),
+        }
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.post("/api/assistant/ask")
