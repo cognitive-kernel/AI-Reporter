@@ -103,7 +103,8 @@ def test_live_profile_and_business_hypotheses_are_validated_with_aggregates(live
         connection, hypotheses, profile, snapshot, timeout=20, max_candidates=10,
     )
     assert result["raw_values_disclosed"] is False
-    assert all(item.get("status") != "query_failed" for item in result["results"])
+    failed = [item for item in result["results"] if item.get("status") == "query_failed"]
+    assert not failed, failed
 
 
 def test_live_ollama_and_sql_assistant_end_to_end(live_sql, record_property):
