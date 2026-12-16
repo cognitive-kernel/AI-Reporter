@@ -80,5 +80,5 @@ def test_semantic_map_includes_name_independent_data_shape_hypotheses():
     assert hypothesis["table_id"] == "T1"
     assert hypothesis["role"] == "transactional_record_candidate"
     assert hypothesis["validated"] is False
-    assert "sales" not in hypothesis
+    assert "concept" not in hypothesis
     assert result["raw_values_disclosed"] is False
