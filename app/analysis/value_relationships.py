@@ -124,6 +124,8 @@ def discover_sample_value_relationships(sampled_columns, max_relationships=200,
                 "A bounded read-only join validation is required before using this link as fact.",
             ],
         })
+        from app.analysis.hypothesis_confidence import assess_relationship_hypothesis
+        results[-1].update(assess_relationship_hypothesis(results[-1]))
         if len(results) >= max(1, int(max_relationships)):
             break
     return {
