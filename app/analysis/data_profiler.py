@@ -207,6 +207,7 @@ class DataProfiler:
                                     ),
                                 })
                             from app.analysis.semantic_columns import classify_column
+                            from app.analysis.value_semantics import extract_value_semantics
                             value_profiles.append({
                                 "column": str(col["column_name"]),
                                 "semantic_roles": classify_column(col),
@@ -215,6 +216,10 @@ class DataProfiler:
                                 "is_identity": bool(col.get("is_identity", False)),
                                 **_sample_statistics(values, sampled_rows, data_type),
                                 "sample_value_kinds": dict(kinds),
+                                "sample_value_semantics": (
+                                    extract_value_semantics(values)
+                                    if data_type in TEXT_TYPES else {}
+                                ),
                                 "semantic_tokens": sorted(set(re.findall(
                                     r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(col["column_name"]).replace("_", " ")).casefold()
                                 ))),
