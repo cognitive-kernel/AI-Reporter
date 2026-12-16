@@ -494,6 +494,15 @@ class DatabaseAssistant:
                         f"[{identity['schema']}].[{identity['table']}] "
                         f"(اطمینان {candidate.get('confidence', 'پایین')}؛ نیازمند اعتبارسنجی)"
                     )
+        lifecycle = concept_evidence.get("document_lifecycle") or {}
+        for candidate in lifecycle.get("candidates", [])[:10]:
+            status_columns = "، ".join(candidate.get("status_columns", []))
+            date_columns = "، ".join(candidate.get("date_columns", []))
+            lines.append(
+                f"- نامزد چرخه عمر سند: [{candidate.get('schema')}].[{candidate.get('table')}] "
+                f"(ستون وضعیت: {status_columns or 'نامشخص'}؛ "
+                f"ستون تاریخ: {date_columns or 'نامشخص'}؛ فرضیه تأییدنشده)"
+            )
         glossary = analysis.get("business_glossary") or {}
         for entry in glossary.get("entries", [])[:10]:
             terms = entry.get("terms") or {}
