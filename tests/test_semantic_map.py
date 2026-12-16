@@ -1,0 +1,36 @@
+from app.analysis.semantic_map import build_semantic_map
+
+
+def test_builds_persistable_semantic_map_without_raw_values():
+    profile = {
+        "method": "database_wide_profile_v8",
+        "table_identity_map": {"T1": {"schema": "s", "table": "x_1"}},
+        "tables": [{
+            "table_id": "T1", "schema": "s", "table": "x_1",
+            "column_count": 2, "profiled_column_count": 2,
+            "sampled_rows": 4, "approximate_row_count": 10,
+            "relationship_count": 1,
+            "columns": [
+                {"column": "A1", "data_type": "nvarchar",
+                 "semantic_roles": [], "sample_value_semantics": {
+                     "concepts": ["sales"], "matched_terms": {"sales": ["فروش"]},
+                 }, "sample_value_kinds": {"text": 4},
+                 "sample_non_null_count": 4, "sample_null_ratio": 0.0,
+                 "sample_distinct_count": 2, "sample_distinct_ratio": 0.5},
+            ],
+        }],
+        "data_relationships": {"relationships": [{
+            "from_table_id": "T1", "to_table_id": "T2",
+            "evidence_type": "sampled_value_overlap", "verified": True,
+        }], "raw_values_disclosed": False},
+    }
+
+    result = build_semantic_map(profile, {"catalog": {}})
+
+    assert result["method"] == "semantic_map_v1"
+    assert result["profile_version"] == "database_wide_profile_v8"
+    assert result["tables"][0]["table"] == "x_1"
+    assert result["data_relationship_count"] == 1
+    assert result["raw_values_disclosed"] is False
+    assert "فروش نقدی" not in repr(result)
+    assert "raw_values" not in repr(result)
