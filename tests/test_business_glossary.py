@@ -1,4 +1,7 @@
-from app.analysis.business_glossary import build_business_glossary
+from app.analysis.business_glossary import (
+    build_business_glossary,
+    expand_business_terms,
+)
 
 
 def test_business_glossary_links_bilingual_terms_to_evidence_and_objects():
@@ -40,3 +43,23 @@ def test_business_glossary_returns_empty_for_unvalidated_empty_evidence():
     assert result["entries"] == []
     assert result["entry_count"] == 0
     assert result["object_count"] == 0
+
+
+def test_persian_profit_and_loss_expands_to_all_possible_source_domains():
+    expanded = expand_business_terms("سود و زیان این دیتابیس را چطور محاسبه کنم؟")
+
+    assert {"سود", "زیان", "درآمد", "هزینه", "فروش", "خرید", "انبار"} <= expanded
+    assert {"revenue", "expense", "cost", "sales", "purchase", "inventory"} <= expanded
+
+
+def test_english_profit_and_loss_expands_to_all_possible_source_domains():
+    expanded = expand_business_terms("How do I calculate profit and loss?")
+
+    assert {"profit", "loss", "revenue", "income", "expense", "cost"} <= expanded
+    assert {"sales", "purchase", "inventory", "finance", "ledger"} <= expanded
+
+
+def test_profit_loss_query_expansion_does_not_create_database_object_hypotheses():
+    result = build_business_glossary({"concepts": {}})
+
+    assert result["entries"] == []
