@@ -47,9 +47,16 @@ class DatabaseAssistant:
         if profile:
             try:
                 context_payload = json.loads(schema_context)
-                context_payload["database_wide_data_profile"] = self._rank_profile_tables(
-                    profile, question, limit=8
-                )
+                profile_candidates = self._rank_profile_tables(profile, question, limit=8)
+                context_payload["database_wide_data_profile"] = profile_candidates
+                candidate_ids = {item.get("table_id") for item in profile_candidates}
+                context_payload["sampled_value_relationships"] = [
+                    link for link in (profile.get("data_relationships") or {}).get(
+                        "relationships", []
+                    )
+                    if link.get("from_table_id") in candidate_ids
+                    or link.get("to_table_id") in candidate_ids
+                ][:50]
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
@@ -152,14 +159,67 @@ class DatabaseAssistant:
                 column_tokens.update(column.get("semantic_tokens", []))
             score = len(expanded & table_tokens) * 12 + len(expanded & column_tokens) * 4
             if score:
-                ranked.append((score, table))
+                ranked.append((score, "lexical", {}, table))
+
+        if not ranked:
+            links = (profile.get("data_relationships") or {}).get("relationships", [])
+            link_counts = {}
+            for link in links:
+                for table_id in (link.get("from_table_id"), link.get("to_table_id")):
+                    if table_id:
+                        link_counts[table_id] = link_counts.get(table_id, 0) + 1
+            date_types = {
+                "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset",
+            }
+            numeric_types = {
+                "tinyint", "smallint", "int", "bigint", "decimal", "numeric",
+                "money", "smallmoney", "float", "real",
+            }
+            for table in profile.get("tables", []):
+                columns = table.get("columns", [])
+                date_count = sum(
+                    str(column.get("data_type") or "").casefold() in date_types
+                    or bool({"date", "date_like"} & set(
+                        (column.get("sample_value_kinds") or {}).keys()
+                    ))
+                    for column in columns
+                )
+                numeric_count = sum(
+                    str(column.get("data_type") or "").casefold() in numeric_types
+                    or "numeric" in (column.get("sample_value_kinds") or {})
+                    for column in columns
+                )
+                value_semantic_count = sum(
+                    bool(column.get("sample_value_semantics")) for column in columns
+                )
+                link_count = link_counts.get(table.get("table_id"), 0)
+                declared_links = int(table.get("relationship_count") or 0)
+                evidence = {
+                    "date_columns": date_count,
+                    "numeric_columns": numeric_count,
+                    "value_semantic_columns": value_semantic_count,
+                    "sampled_relationships": link_count,
+                    "declared_relationships": declared_links,
+                }
+                score = (
+                    link_count * 8 + declared_links * 5 + date_count * 2
+                    + numeric_count * 2 + value_semantic_count * 3
+                )
+                if score:
+                    ranked.append((score, "structural_evidence", evidence, table))
+
         ranked.sort(key=lambda item: (
-            item[0], item[1].get("relationship_count", 0),
-            item[1].get("approximate_row_count") or 0
+            item[0], item[3].get("relationship_count", 0),
+            item[3].get("approximate_row_count") or 0
         ), reverse=True)
         return [
-            {**table, "columns": table.get("columns", [])[:25]}
-            for _, table in ranked[:limit]
+            {
+                **table,
+                "retrieval_method": method,
+                "retrieval_evidence": evidence,
+                "columns": table.get("columns", [])[:25],
+            }
+            for _, method, evidence, table in ranked[:limit]
         ]
 
     @staticmethod
