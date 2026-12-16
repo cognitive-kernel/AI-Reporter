@@ -280,3 +280,18 @@ def test_profiler_exposes_effective_policy_and_supports_custom_sensitive_pattern
     assert result["sampling_policy"]["max_tables"] == 10
     assert result["sampling_policy"]["sensitive_name_filter_enabled"] is True
     assert result["sampling_policy"]["excluded_sql_types"] == ["image", "xml"]
+
+
+def test_profiler_does_not_treat_pin_substring_inside_shipping_as_sensitive():
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "orders"}],
+        "columns": [{"schema_name": "s", "object_name": "orders",
+                     "column_name": "shipping_method", "data_type": "nvarchar"}],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler().profile(FakeConnection(), snapshot)
+
+    assert [item["column"] for item in result["tables"][0]["columns"]] == [
+        "shipping_method"
+    ]
