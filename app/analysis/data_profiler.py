@@ -20,7 +20,7 @@ DEFAULT_SENSITIVE_NAME_PATTERNS = (
     r"password|passwd|pwd|secret|token|credential|api.?key",
     r"national.?id|ssn|tax.?id|passport|birth.?date|date.?of.?birth|dob",
     r"bank.?account|account.?number|iban|swift|routing.?number|card.?number|"
-    r"credit.?card|debit.?card|cvv|cvc|pin",
+    r"credit.?card|debit.?card|cvv|cvc|(?:^|[_\\W])pin(?:$|[_\\W])|card.?pin",
     r"phone|telephone|mobile|cell.?phone|email|e.?mail|address|postal.?code|"
     r"zip.?code|first.?name|last.?name|full.?name|person.?name",
     r"کد.?ملی|شناسه.?ملی|رمز|گذرواژه|کلید.?محرمانه|توکن|"
