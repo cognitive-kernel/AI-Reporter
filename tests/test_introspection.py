@@ -49,6 +49,8 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     assert "coverage" in result
     assert "server_info" in CATALOG_QUERIES
     assert "metadata_permissions" in CATALOG_QUERIES
+    assert "GROUP BY s.name,o.type" in CATALOG_QUERIES["catalog_object_counts"]
+    assert result["catalog_reconciliation"]["status"] == "matched"
     assert result["coverage"]["counts"]["catalog_object_count"] == 1
     assert "server_version_unknown" in {
         item["code"] for item in result["coverage"]["limitations"]
