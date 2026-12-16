@@ -195,7 +195,7 @@ class DatabaseAssistant:
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
-            cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot)
+            cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot, connection, self.timeout)
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
                     "data": {"analysis": cached_analysis, "profile_summary": {
                         "profiled_table_count": profile["profiled_table_count"],
@@ -301,7 +301,7 @@ class DatabaseAssistant:
             analysis = validate_discovery_candidates(
                 connection, analysis, profile, snapshot, self.timeout
             )
-            analysis = self._attach_relationship_evidence(analysis, profile, snapshot)
+            analysis = self._attach_relationship_evidence(analysis, profile, snapshot, connection, self.timeout)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
                     self.snapshot_id, "semantic_discovery", cache_key, analysis)
@@ -310,7 +310,7 @@ class DatabaseAssistant:
         return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
 
     @staticmethod
-    def _attach_relationship_evidence(analysis, profile, snapshot):
+    def _attach_relationship_evidence(analysis, profile, snapshot, connection=None, timeout=30):
         from app.analysis.relationship_graph import build_relationship_evidence
 
         identity_map = {
@@ -334,6 +334,19 @@ class DatabaseAssistant:
         )
         from app.analysis.business_concepts import discover_business_concepts
         analysis["business_concept_evidence"] = discover_business_concepts(profile, snapshot)
+        if connection is not None:
+            from app.analysis.business_concept_validator import (
+                validate_business_concept_candidates,
+            )
+            analysis["business_concept_validation"] = (
+                validate_business_concept_candidates(
+                    connection,
+                    analysis["business_concept_evidence"],
+                    profile,
+                    snapshot,
+                    timeout=timeout,
+                )
+            )
         from app.analysis.business_glossary import build_business_glossary
         analysis["business_glossary"] = build_business_glossary(
             analysis["business_concept_evidence"]
@@ -496,6 +509,20 @@ class DatabaseAssistant:
                         f"[{identity['schema']}].[{identity['table']}] "
                         f"(اطمینان {candidate.get('confidence', 'پایین')}؛ نیازمند اعتبارسنجی)"
                     )
+        validation = analysis.get("business_concept_validation") or {}
+        for item in validation.get("results", [])[:20]:
+            if item.get("status") == "live_sql_verified":
+                lines.append(
+                    f"- بررسی فقط‌خواندنی [{item.get('schema')}].[{item.get('table')}] "
+                    f"برای مفهوم «{concept_labels.get(item.get('concept'), item.get('concept'))}»: "
+                    f"{item.get('row_count', 0):,} ردیف؛ این نتیجه فقط وجود داده و پوشش ستون‌ها را "
+                    "تأیید می‌کند و معنای تجاری همچنان تأییدنشده است."
+                )
+            elif item.get("status") in {"empty_table", "query_failed", "rejected"}:
+                lines.append(
+                    f"- اعتبارسنجی زنده مفهوم «{concept_labels.get(item.get('concept'), item.get('concept'))}» "
+                    f"برای شناسه {item.get('table_id')}: {item.get('status')}؛ فرضیه تأیید نشد."
+                )
         for candidate in lifecycle.get("candidates", [])[:10]:
             status_columns = "، ".join(candidate.get("status_columns", []))
             date_columns = "، ".join(candidate.get("date_columns", []))
