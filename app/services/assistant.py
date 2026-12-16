@@ -127,7 +127,7 @@ class DatabaseAssistant:
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
-                "Return ONLY JSON with keys sql, explanation, and chart. sql must be exactly "
+                "Return ONLY JSON with keys sql, explanation, chart, and parameters. sql must be exactly "
                 "one read-only T-SQL SELECT query. Never use DML, DDL, EXEC, stored procedures, "
                 "SELECT INTO, dynamic SQL, OPENROWSET, OPENQUERY, linked servers, sequence "
                 "advancement, or side effects. Use only objects and columns present in the "
@@ -151,6 +151,9 @@ class DatabaseAssistant:
                 "For today/امروز, this month/این ماه or this year/امسال, use SQL Server date-range boundaries with "
                 "GETDATE, DATEADD and DATEFROMPARTS; compare the date column directly and do not "
                 "wrap the indexed date column in CAST or CONVERT. Order time-series results by date. "
+                "Bind every user-supplied filter value with a ? placeholder and return its value in "
+                "parameters in exact placeholder order; never interpolate user text into SQL. "
+                "Use an empty parameters array when no placeholders are present. "
                 "For chart/report requests, chart may be an object with "
                 "type (bar, line, pie, doughnut, area, or scatter), title, x_key, and y_key using exact result column "
                 "names; otherwise chart must be null. Choose a chart only when result columns "
@@ -191,8 +194,13 @@ class DatabaseAssistant:
                              "reason": str(exc)},
                     "chart": None,
                 }
+            parameters = self._validate_query_parameters(
+                sql, payload.get("parameters", [])
+            )
             self._validate_report_intent(question, sql)
-            result = execute_select(connection, sql, self.max_rows, self.timeout)
+            result = execute_select(
+                connection, sql, self.max_rows, self.timeout, parameters=parameters
+            )
             summary = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "Write a clear database report answering the user's question using only "
@@ -755,6 +763,29 @@ class DatabaseAssistant:
             "data": {"table_count": table_count, "source": "saved_database_catalog"},
             "chart": None,
         }
+
+    @staticmethod
+    def _validate_query_parameters(sql, parameters):
+        if not isinstance(parameters, list) or len(parameters) > 100:
+            raise AssistantError("فهرست پارامترهای SQL نامعتبر یا بیش از حد مجاز است.")
+        try:
+            tree = sqlglot.parse_one(sql, read="tsql")
+            placeholder_count = sum(
+                isinstance(node, exp.Placeholder) for node in tree.walk()
+            )
+        except (sqlglot.errors.ParseError, ValueError) as exc:
+            raise AssistantError("پارامترهای پرس‌وجو قابل اعتبارسنجی نیستند.") from exc
+        if placeholder_count != len(parameters):
+            raise AssistantError(
+                "تعداد پارامترهای ارسالی با جای‌نگهدارهای SQL برابر نیست؛ "
+                "برای جلوگیری از اجرای گزارش ناقص، پرس‌وجو اجرا نشد."
+            )
+        for value in parameters:
+            if value is not None and type(value) not in {str, int, float, bool}:
+                raise AssistantError("نوع یکی از پارامترهای SQL مجاز نیست.")
+            if isinstance(value, str) and len(value) > 2048:
+                raise AssistantError("طول یکی از پارامترهای SQL بیش از حد مجاز است.")
+        return parameters
 
     @staticmethod
     def _validate_report_intent(question, sql):
