@@ -44,9 +44,9 @@ class DatabaseAssistant:
             try:
                 context_payload = json.loads(schema_context)
                 context_payload["database_wide_data_profile"] = self._rank_profile_tables(
-                    profile, question, limit=40
+                    profile, question, limit=8
                 )
-                schema_context = json.dumps(context_payload, ensure_ascii=False, default=str)
+                schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
         messages = [
