@@ -65,3 +65,8 @@ def test_query_reference_validator_allows_scalar_select_without_table():
 def test_query_reference_validator_fails_closed_without_catalog_identity():
     with pytest.raises(UnknownDatabaseReference, match="no table or view"):
         validate_query_references("SELECT 1", {"catalog": {"columns": []}})
+
+
+def test_query_reference_validator_rejects_unknown_unqualified_column():
+    with pytest.raises(UnknownDatabaseReference, match="Unqualified column"):
+        validate_query_references("SELECT secret FROM dbo.Orders", _snapshot())
