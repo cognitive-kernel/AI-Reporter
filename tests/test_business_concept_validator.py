@@ -67,7 +67,7 @@ def test_validator_runs_aggregate_only_select_and_never_marks_business_meaning_v
     assert "COUNT_BIG(*)" in cursor.executed[0]
     assert "DocumentDate" in cursor.executed[0]
     assert "SELECT *" not in cursor.executed[0]
-    assert FakeConnection
+    assert connection.timeout == 17
     assert cursor.closed is True
     assert result["raw_values_disclosed"] is False
 
