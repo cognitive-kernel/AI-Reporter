@@ -48,3 +48,39 @@ def test_snapshots_for_different_databases_are_not_replaced(tmp_path):
 
     assert first != second
     assert store.latest_snapshot()["source"]["host"] == "db2"
+
+
+def test_semantic_corrections_are_database_scoped_and_latest_wins(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first_db = {"host": "sql01", "port": 1433, "database": "Reporting"}
+    other_db = {"host": "sql02", "port": 1433, "database": "Reporting"}
+
+    first_id = store.save_semantic_correction(
+        first_db, "table", "dbo.T041", "sales_header", "confirmed by review"
+    )
+    second_id = store.save_semantic_correction(
+        first_db, "table", "dbo.T041", "purchase_header", "corrected role"
+    )
+    store.save_semantic_correction(
+        other_db, "table", "dbo.T041", "inventory_header"
+    )
+
+    corrections = store.get_semantic_corrections(first_db)
+
+    assert len(corrections) == 1
+    assert corrections[0]["id"] == second_id
+    assert corrections[0]["confirmed_role"] == "purchase_header"
+    assert corrections[0]["note"] == "corrected role"
+    assert first_id < second_id
+    assert store.get_semantic_corrections(other_db)[0]["confirmed_role"] == "inventory_header"
+
+
+def test_semantic_corrections_reject_invalid_objects_and_empty_roles(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Reporting"}
+
+    import pytest
+    with pytest.raises(ValueError, match="Unsupported"):
+        store.save_semantic_correction(source, "database", "dbo.T1", "sales")
+    with pytest.raises(ValueError, match="Confirmed role"):
+        store.save_semantic_correction(source, "table", "dbo.T1", "")
