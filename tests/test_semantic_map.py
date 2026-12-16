@@ -28,7 +28,7 @@ def test_builds_persistable_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v2"
+    assert result["method"] == "semantic_map_v3"
     assert result["profile_version"] == "database_wide_profile_v8"
     assert result["tables"][0]["table"] == "x_1"
     assert result["data_relationship_count"] == 1
@@ -82,3 +82,30 @@ def test_semantic_map_includes_name_independent_data_shape_hypotheses():
     assert hypothesis["validated"] is False
     assert "concept" not in hypothesis
     assert result["raw_values_disclosed"] is False
+
+
+def test_semantic_map_attaches_role_confidence_without_promoting_unvalidated_columns():
+    profile = {
+        "method": "database_wide_profile_v8",
+        "table_identity_map": {"T1": {"schema": "s", "table": "X123"}},
+        "tables": [{
+            "table_id": "T1", "schema": "s", "table": "X123",
+            "sampled_rows": 20,
+            "columns": [{
+                "column": "A1", "data_type": "decimal",
+                "semantic_roles": ["amount"],
+                "sample_value_semantics": {"concepts": ["finance"]},
+                "sample_non_null_count": 20,
+                "sample_distinct_count": 18,
+                "sample_distinct_ratio": 0.9,
+            }],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = build_semantic_map(profile, {"catalog": {}})
+    assessment = result["tables"][0]["columns"][0]["semantic_role_confidence"]["amount"]
+
+    assert assessment["confidence"] == "medium"
+    assert assessment["confidence_assessment"]["validated"] is False
+    assert result["method"] == "semantic_map_v3"
