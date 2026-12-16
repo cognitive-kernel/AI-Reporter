@@ -2,7 +2,7 @@ from app.knowledge.retrieval import SchemaRetriever
 from app.services.assistant import DatabaseAssistant
 
 
-def test_profile_retrieval_uses_persian_business_synonyms_across_all_tables():
+def test_profile_retrieval_uses_structural_evidence_independent_of_question_words():
     profile = {
         "tables": [
             {
@@ -35,7 +35,7 @@ def test_profile_retrieval_uses_persian_business_synonyms_across_all_tables():
     assert result[0]["columns"][0]["column"] == "QuantityOnHand"
 
 
-def test_schema_retriever_searches_all_objects_and_matches_persian_synonyms():
+def test_schema_retriever_keeps_full_index_without_keyword_dependent_selection():
     objects = [
         {"schema_name": "dbo", "name": f"Unrelated{i}", "type_desc": "USER_TABLE"}
         for i in range(300)
@@ -53,10 +53,8 @@ def test_schema_retriever_searches_all_objects_and_matches_persian_synonyms():
         }
     }
     result = SchemaRetriever(max_objects=5).retrieve(snapshot, "موجودی پیچ")
-    assert any(item["name"] == "InventoryBalance"
-               for item in result["relevant_objects"])
-    assert any(item["column_name"] == "QuantityOnHand"
-               for item in result["relevant_columns"])
+    assert result["relevant_objects"] == []
+    assert result["relevant_columns"] == []
     assert len(result["object_index"]) == 301
 
 
@@ -293,7 +291,7 @@ def test_profile_retrieval_uses_structural_evidence_when_names_are_opaque():
 
     assert result
     assert result[0]["table_id"] == "T00001"
-    assert result[0]["retrieval_method"] == "structural_evidence"
+    assert result[0]["retrieval_method"] == "structural_profile_and_relationship_graph"
     assert result[0]["retrieval_evidence"]["sampled_relationships"] == 1
 
 
