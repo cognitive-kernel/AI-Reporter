@@ -301,3 +301,13 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - اجرای [CI شماره 654](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49765091594) روی هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد.
 - نتیجه هر محیط: 228 تست موفق، 5 تست زنده skip، پوشش 82.91٪ و Ruff موفق.
 - پنج تست skip شده به متغیرهای اتصال SQL Server و Ollama نیاز دارند؛ پذیرش زنده همچنان تأیید نشده است.
+
+### benchmark روابط و بازبینی محرمانگی — 2026-12-16
+
+- ابزار عمومی precision/recall/F1 اضافه شد؛ کلید رابطه نسبت به جهت endpoint مستقل است.
+- benchmark مصنوعی با نام‌های opaque نشان داد هم‌پوشانی یکسان سه ستون می‌تواند دو false positive بسازد: precision=0.33 و recall=1.00. این عدد فقط مربوط به fixture مصنوعی است، نه دیتابیس واقعی.
+- کنترل fanout اضافه شد: اگر یک مقدار نمونه در بیش از دو ستون دیده شود، query موفق نیز رابطه را تأییدشده نمی‌کند؛ وضعیت `ambiguous_shared_value_fanout` و `verified=false` ثبت می‌شود. نسخه پروفایل به v9 ارتقا یافت.
+- بازبینی مسیر داده: نمونه‌های خام فقط در متغیرهای محلی DataProfiler برای محاسبه و query پارامتری نگهداری می‌شوند؛ در profile، semantic map یا KnowledgeStore ذخیره نمی‌شوند. خروجی فقط aggregateها و metadata است.
+- بازبینی اعتبارنامه: snapshot فقط هویت دیتابیس را نگه می‌دارد؛ رمز از snapshot حذف می‌شود، تنظیمات SQLite با `exclude={"password"}` ذخیره می‌شوند و رمز در OS credential vault قرار می‌گیرد. تست جدید برای این تفکیک در `tests/test_main_api.py` اضافه شد.
+- CI اجرای [667](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/49765852508) روی چهار محیط موفق شد: 234 passed، 5 skipped، coverage 83.10٪ و Ruff موفق. تست جدید ذخیره رمز پس از این اجرای CI اضافه شده و هنوز در اجرای CI جداگانه تأیید نشده است.
+- آزمون‌های زنده SQL Server/Ollama همچنان به تنظیم امن متغیرهای محیطی و دیتابیس آزمایشی نیاز دارند.
