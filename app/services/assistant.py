@@ -155,9 +155,37 @@ class DatabaseAssistant:
                         f"{item.get('schema')}.{item.get('table')}".casefold()
                         for item in profile_candidates
                     }
-                    context_payload["prior_semantic_question_dictionary"] = (
-                        relevant_dictionary_entries(dictionary_index, candidate_tables)
+                    dictionary_entries = relevant_dictionary_entries(
+                        dictionary_index, candidate_tables, limit=12
                     )
+                    # Rehydrate a few previously validated table references from
+                    # this exact snapshot so similar questions can reuse mappings
+                    # even when structural ranking alone would omit the table.
+                    by_identity = {
+                        f"{item.get('schema')}.{item.get('table')}".casefold(): item
+                        for item in profile.get("tables", [])
+                    }
+                    for entry in dictionary_entries:
+                        for table_ref in entry.get("tables", []):
+                            identity = str(table_ref).casefold()
+                            if identity in candidate_tables or identity not in by_identity:
+                                continue
+                            restored = by_identity[identity]
+                            profile_candidates.append({
+                                **restored,
+                                "retrieval_method": "validated_semantic_question_dictionary",
+                                "retrieval_evidence": {
+                                    "source": "prior_question_dictionary",
+                                    "intent": entry.get("intent", ""),
+                                },
+                                "columns": restored.get("columns", [])[:25],
+                            })
+                            candidate_tables.add(identity)
+                            if len(candidate_tables) >= 16:
+                                break
+                        if len(candidate_tables) >= 16:
+                            break
+                    context_payload["prior_semantic_question_dictionary"] = dictionary_entries
                 context_payload["database_wide_data_profile"] = profile_candidates
                 candidate_ids = {item.get("table_id") for item in profile_candidates}
                 context_payload["sampled_value_relationships"] = [
