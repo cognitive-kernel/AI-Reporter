@@ -65,8 +65,9 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
     sampled, evidence, snapshot = _evidence()
     cursor = FakeCursor()
 
+    connection = FakeConnection(cursor)
     result = validate_sample_value_relationships(
-        FakeConnection(cursor), sampled, evidence, snapshot,
+        connection, sampled, evidence, snapshot,
     )
 
     link = result["relationships"][0]
