@@ -190,11 +190,13 @@ class DataProfiler:
                                 canonicalize_sample_value, value_type_family,
                             )
                             family = value_type_family(data_type)
-                            signatures = {
-                                canonicalize_sample_value(value, family)
-                                for value in non_null
-                            }
-                            signatures.discard(None)
+                            raw_values = {}
+                            signatures = set()
+                            for value in non_null:
+                                signature = canonicalize_sample_value(value, family)
+                                if signature is not None:
+                                    signatures.add(signature)
+                                    raw_values.setdefault(signature, value)
                             if family and len(signatures) >= 3:
                                 sample_value_sets.append({
                                     "table_id": f"T{table_index:05d}",
@@ -202,6 +204,7 @@ class DataProfiler:
                                     "column": str(col["column_name"]),
                                     "data_type": data_type, "type_family": family,
                                     "values": signatures,
+                                    "raw_values": raw_values,
                                     "distinct_ratio": (
                                         len(signatures) / len(non_null) if non_null else 0
                                     ),
@@ -259,7 +262,13 @@ class DataProfiler:
             for item in profiles
         }
         from app.analysis.value_relationships import discover_sample_value_relationships
+        from app.analysis.relationship_validator import validate_sample_value_relationships
+
         data_relationships = discover_sample_value_relationships(sample_value_sets)
+        data_relationships = validate_sample_value_relationships(
+            connection, sample_value_sets, data_relationships, snapshot,
+            timeout=5, max_relationships=10,
+        )
         return {
             "method": self.VERSION,
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
