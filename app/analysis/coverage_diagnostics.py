@@ -33,7 +33,7 @@ def build_coverage_diagnostics(catalog, unavailable, module_analysis=None):
             "count": len(hidden_modules),
             "detail": "A NULL or empty module definition can indicate encryption or unavailable metadata; the cause is not inferred.",
         })
-    if not server:
+    if not server.get("product_version"):
         limitations.append({
             "code": "server_version_unknown",
             "detail": "SQL Server version information could not be retrieved.",
