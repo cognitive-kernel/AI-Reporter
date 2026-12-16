@@ -3,7 +3,7 @@ from collections import Counter
 
 
 def _key(schema, type_code):
-    return (str(schema or "").casefold(), str(type_code or "UNKNOWN").casefold())
+    return (str(schema or "").casefold(), str(type_code or "UNKNOWN").upper())
 
 
 def reconcile_catalog_object_counts(objects, reference_counts):
