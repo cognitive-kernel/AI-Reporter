@@ -169,12 +169,18 @@ def scan_database(request: ConnectionRequest):
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(request)
-        snapshot_id = store.save_snapshot(snapshot)
-        # Build the database-wide, value-shape knowledge index during scanning,
-        # not on the first user question. Only aggregate shape metadata is persisted.
+        # Complete profiling and semantic indexing before publishing a snapshot;
+        # a failed scan must not leave a seemingly usable partial snapshot.
         profile = DataProfiler().profile(connection, snapshot)
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
+        semantic_map = build_semantic_map(profile, snapshot)
+        snapshot_id = store.save_snapshot(snapshot)
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile
+        )
+        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+        store.save_cached_analysis(
+            snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
             "profile_summary": {
@@ -183,6 +189,10 @@ def scan_database(request: ConnectionRequest):
                 "failed_table_count": profile["failed_table_count"],
                 "truncated": profile["truncated"],
                 "raw_values_disclosed": profile["raw_values_disclosed"],
+                "semantic_map_version": semantic_map_version,
+                "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
+                "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
+                "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
