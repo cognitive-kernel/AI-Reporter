@@ -3,6 +3,7 @@ from decimal import Decimal
 from numbers import Number
 
 from app.knowledge import SchemaRetriever
+from app.analysis.answer_provenance import build_answer_provenance
 from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient, OllamaError
 from app.sqlserver.query import execute_select
@@ -89,9 +90,12 @@ class DatabaseAssistant:
                 )}
             ])
             chart = self._validated_chart(payload.get("chart"), result)
+            provenance = build_answer_provenance(
+                result["sql"], schema_snapshot, self.snapshot_id, result
+            )
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
-                    "chart": chart}
+                    "provenance": provenance, "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
 
