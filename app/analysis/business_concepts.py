@@ -17,6 +17,10 @@ ROLE_TERMS = {
     "product": {"product", "item", "material", "goods", "کالا", "محصول", "اقلام", "جنس"},
 }
 ROLE_COLUMNS = {
+    "sales": {"document", "amount", "date", "customer", "product"},
+    "purchase": {"document", "amount", "date", "supplier", "product"},
+    "inventory": {"product", "quantity", "warehouse", "date"},
+    "finance": {"document", "amount", "date", "status"},
     "document": {"document"},
     "amount": {"amount"},
     "quantity": {"quantity"},
