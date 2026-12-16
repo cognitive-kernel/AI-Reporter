@@ -1,9 +1,10 @@
 CATALOG_QUERIES = {
 "database": "SELECT name, compatibility_level, collation_name, recovery_model_desc, is_read_only FROM sys.databases WHERE database_id=DB_ID()",
 "server_info": "SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ProductVersion')) AS product_version,CONVERT(nvarchar(128),SERVERPROPERTY('ProductLevel')) AS product_level,CONVERT(nvarchar(128),SERVERPROPERTY('Edition')) AS edition,CONVERT(int,SERVERPROPERTY('EngineEdition')) AS engine_edition,DB_NAME() AS database_name",
-"metadata_permissions": "SELECT USER_NAME() AS database_user,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION') AS view_definition,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DATABASE STATE') AS view_database_state,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW ANY DEFINITION') AS view_any_definition",
+"metadata_permissions": "SELECT USER_NAME() AS database_user,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DEFINITION') AS view_definition,HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','VIEW DATABASE STATE') AS view_database_state,HAS_PERMS_BY_NAME(NULL,'SERVER','VIEW ANY DEFINITION') AS view_any_definition",
 "schemas": "SELECT s.name,s.schema_id,p.name AS principal_name FROM sys.schemas s LEFT JOIN sys.database_principals p ON p.principal_id=s.principal_id ORDER BY s.name",
 "objects": "SELECT s.name AS schema_name,o.name,o.type,o.type_desc,o.create_date,o.modify_date,o.is_ms_shipped FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id ORDER BY s.name,o.name",
+"catalog_object_counts": "SELECT s.name AS schema_name,o.type,COUNT_BIG(*) AS object_count FROM sys.objects o JOIN sys.schemas s ON s.schema_id=o.schema_id GROUP BY s.name,o.type ORDER BY s.name,o.type",
 "table_details": "SELECT s.name AS schema_name,t.name AS table_name,t.object_id,t.temporal_type_desc,t.is_memory_optimized,t.durability_desc,t.lock_escalation_desc,t.is_filetable,t.is_external,ds.name AS data_space_name,ps.row_count AS approximate_row_count FROM sys.tables t JOIN sys.schemas s ON s.schema_id=t.schema_id LEFT JOIN sys.indexes i ON i.object_id=t.object_id AND i.index_id IN (0,1) LEFT JOIN sys.data_spaces ds ON ds.data_space_id=i.data_space_id LEFT JOIN (SELECT object_id,SUM(rows) AS row_count FROM sys.partitions WHERE index_id IN (0,1) GROUP BY object_id) ps ON ps.object_id=t.object_id ORDER BY s.name,t.name",
 "columns": "SELECT s.name AS schema_name,t.name AS object_name,c.column_id,c.name AS column_name,SCHEMA_NAME(ty.schema_id) AS type_schema,ty.name AS data_type,c.max_length,c.precision,c.scale,c.is_nullable,c.is_identity,c.is_computed FROM sys.schemas s JOIN sys.tables t ON s.schema_id=t.schema_id JOIN sys.columns c ON c.object_id=t.object_id JOIN sys.types ty ON ty.user_type_id=c.user_type_id WHERE t.is_ms_shipped=0",
 "primary_keys": "SELECT s.name AS schema_name,o.name AS table_name,kc.name AS constraint_name,c.name AS column_name,ic.key_ordinal FROM sys.key_constraints kc JOIN sys.objects o ON o.object_id=kc.parent_object_id JOIN sys.schemas s ON s.schema_id=o.schema_id JOIN sys.index_columns ic ON ic.object_id=o.object_id AND ic.index_id=kc.unique_index_id JOIN sys.columns c ON c.object_id=o.object_id AND c.column_id=ic.column_id WHERE kc.type='PK' ORDER BY s.name,o.name,ic.key_ordinal",
@@ -24,7 +25,7 @@ CATALOG_QUERIES = {
 "principals": "SELECT name,type_desc,authentication_type_desc,default_schema_name,is_fixed_role FROM sys.database_principals WHERE principal_id>4 ORDER BY name",
 "role_memberships": "SELECT rolep.name AS role_name,memberp.name AS member_name FROM sys.database_role_members drm JOIN sys.database_principals rolep ON rolep.principal_id=drm.role_principal_id JOIN sys.database_principals memberp ON memberp.principal_id=drm.member_principal_id ORDER BY rolep.name,memberp.name",
 "permissions": "SELECT USER_NAME(grantee_principal_id) AS grantee,permission_name,state_desc,class_desc,OBJECT_SCHEMA_NAME(major_id) AS schema_name,OBJECT_NAME(major_id) AS object_name FROM sys.database_permissions ORDER BY grantee,permission_name",
-"extended_properties": "SELECT class,class_desc,major_id,minor_id,OBJECT_SCHEMA_NAME(major_id) AS schema_name,OBJECT_NAME(major_id) AS object_name,name,CONVERT(nvarchar(max),value) AS value FROM sys.extended_properties ORDER BY class,major_id,minor_id,name",
+"extended_properties": "SELECT class,class_desc,major_id,minor_id,OBJECT_SCHEMA_NAME(major_id) AS schema_name,OBJECT_NAME(major_id) AS object_name,name,CONVERT(nvarchar(max),value) AS value FROM sys.extended_properties ORDER BY class,major_id,minor_id",
 "external_tables": "SELECT s.name AS schema_name,t.name,et.location,et.data_source_id,et.file_format_id FROM sys.external_tables et JOIN sys.tables t ON t.object_id=et.object_id JOIN sys.schemas s ON s.schema_id=t.schema_id ORDER BY s.name,t.name",
 "partition_schemes": "SELECT name,type_desc,function_id,data_space_id FROM sys.partition_schemes ORDER BY name",
 "fulltext_indexes": "SELECT OBJECT_SCHEMA_NAME(object_id) AS schema_name,OBJECT_NAME(object_id) AS object_name,unique_index_id,fulltext_catalog_id,is_enabled,change_tracking_state_desc FROM sys.fulltext_indexes ORDER BY schema_name,object_name"
@@ -76,7 +77,11 @@ def inspect_database(connection):
         objects, result["catalog"].get("table_details", [])
     )
     from app.analysis.module_analyzer import analyze_module_definitions
+    from app.analysis.catalog_reconciliation import reconcile_catalog_object_counts
 
+    result["catalog_reconciliation"] = reconcile_catalog_object_counts(
+        objects, result["catalog"].get("catalog_object_counts", [])
+    )
     result["module_analysis"] = analyze_module_definitions(
         result["catalog"].get("modules", []),
         result["catalog"].get("dependencies", []),
