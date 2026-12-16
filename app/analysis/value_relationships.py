@@ -7,6 +7,7 @@ or reusable hashes are returned or persisted.
 from collections import Counter, defaultdict
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+from uuid import UUID
 
 
 _NUMERIC_TYPES = {
@@ -15,6 +16,7 @@ _NUMERIC_TYPES = {
 }
 _TEXT_TYPES = {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}
 _DATE_TYPES = {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time"}
+_GUID_TYPES = {"uniqueidentifier"}
 
 
 def value_type_family(data_type):
@@ -25,6 +27,8 @@ def value_type_family(data_type):
         return "text"
     if value in _DATE_TYPES:
         return "date"
+    if value in _GUID_TYPES:
+        return "guid"
     return None
 
 
@@ -42,6 +46,11 @@ def canonicalize_sample_value(value, family):
         if isinstance(value, (date, datetime)):
             return value.isoformat()
         return str(value).strip() or None
+    if family == "guid":
+        try:
+            return UUID(str(value)).hex
+        except (TypeError, ValueError, AttributeError):
+            return None
     if family == "text":
         text = str(value).strip().casefold()
         return text if len(text) >= 3 else None
