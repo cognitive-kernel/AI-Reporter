@@ -181,7 +181,7 @@ class DatabaseAssistant:
         return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
 
     def _discover_table_role(self, connection, question, snapshot):
-        cache_key = "semantic_discovery_v2:" + question.strip().casefold()
+        cache_key = "semantic_discovery_v3:" + question.strip().casefold()
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
@@ -192,6 +192,19 @@ class DatabaseAssistant:
                            if self.knowledge_store and self.snapshot_id is not None else None)
         if cached_analysis is not None:
             from app.analysis.table_validator import validate_discovery_candidates
+            cached_concepts = cached_analysis.get("business_concept_evidence") or {}
+            if not cached_concepts:
+                from app.analysis.business_concepts import discover_business_concepts
+                cached_concepts = discover_business_concepts(profile, snapshot)
+                cached_analysis["business_concept_evidence"] = cached_concepts
+            from app.analysis.business_concept_validator import validate_business_concept_candidates
+            concept_role = cached_analysis.get("role")
+            relevant_concepts = {
+                "concepts": {concept_role: cached_concepts.get("concepts", {}).get(concept_role, [])}
+            } if concept_role in cached_concepts.get("concepts", {}) else {"concepts": {}}
+            cached_analysis["business_concept_validation"] = validate_business_concept_candidates(
+                connection, relevant_concepts, profile, snapshot, timeout=self.timeout
+            )
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
@@ -248,6 +261,9 @@ class DatabaseAssistant:
         compact_candidates = []
         for candidate in selected_tables:
             compact_candidates.append({**candidate, "columns": candidate.get("columns", [])[:40]})
+        from app.analysis.business_concepts import discover_business_concepts
+        all_concept_evidence = discover_business_concepts(profile, snapshot)
+
         prompt = {
             "question": question,
             "analysis_method": profile["method"],
@@ -297,6 +313,22 @@ class DatabaseAssistant:
                 {"role": "user", "content": prompt_json},
             ], response_format="json")
             analysis = self._parse_discovery(raw)
+            analysis["business_concept_evidence"] = all_concept_evidence
+            if analysis.get("role") == "unknown" or not analysis.get("tables"):
+                from app.analysis.discovery_fallback import build_discovery_fallback
+                fallback = build_discovery_fallback(question, all_concept_evidence)
+                if fallback:
+                    analysis.update(fallback)
+
+            concept_role = analysis.get("role")
+            relevant_concepts = {
+                "concepts": {concept_role: all_concept_evidence.get("concepts", {}).get(concept_role, [])}
+            } if concept_role in all_concept_evidence.get("concepts", {}) else {"concepts": {}}
+            from app.analysis.business_concept_validator import validate_business_concept_candidates
+            analysis["business_concept_validation"] = validate_business_concept_candidates(
+                connection, relevant_concepts, profile, snapshot, timeout=self.timeout
+            )
+
             from app.analysis.table_validator import validate_discovery_candidates
             analysis = validate_discovery_candidates(
                 connection, analysis, profile, snapshot, self.timeout
