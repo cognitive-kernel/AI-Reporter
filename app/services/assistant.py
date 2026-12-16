@@ -232,6 +232,10 @@ class DatabaseAssistant:
                 "app.analysis.unconstrained_relationships",
                 fromlist=["discover_unconstrained_relationships"],
             ).discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200),
+            "business_concept_hypotheses": __import__(
+                "app.analysis.business_concepts",
+                fromlist=["discover_business_concepts"],
+            ).discover_business_concepts(profile, snapshot),
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
@@ -293,6 +297,8 @@ class DatabaseAssistant:
         analysis["unconstrained_relationship_evidence"] = (
             discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200)
         )
+        from app.analysis.business_concepts import discover_business_concepts
+        analysis["business_concept_evidence"] = discover_business_concepts(profile, snapshot)
         return analysis
 
     @staticmethod
@@ -328,6 +334,7 @@ class DatabaseAssistant:
             # Relationship evidence is optional and may be much larger than the
             # table candidates. Reduce it before discarding candidate identities.
             for key, minimum in (
+                ("business_concept_hypotheses", 0),
                 ("unconstrained_relationships", 0),
                 ("indirect_relationship_paths", 0),
                 ("relationship_graph", 0),
@@ -382,6 +389,7 @@ class DatabaseAssistant:
                 if isinstance(path, dict)
             ]
             compact.pop("unconstrained_relationships", None)
+            compact.pop("business_concept_hypotheses", None)
             compact.pop("search_scope", None)
             compact.pop("analysis_method", None)
             compact.pop("relationship_path_limits", None)
