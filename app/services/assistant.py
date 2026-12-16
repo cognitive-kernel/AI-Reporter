@@ -212,6 +212,9 @@ class DatabaseAssistant:
             "structural_hypothesis_count": semantic_map.get(
                 "structural_hypothesis_count", 0
             ),
+            "data_shape_hypothesis_count": semantic_map.get(
+                "data_shape_hypothesis_count", 0
+            ),
             "data_relationship_count": semantic_map.get("data_relationship_count", 0),
             "raw_values_disclosed": False,
         }
@@ -329,6 +332,12 @@ class DatabaseAssistant:
                 )
                 if item.get("table_id") in candidate_ids
             ],
+            "data_shape_hypotheses": [
+                item for item in (semantic_map.get("data_shape_evidence") or {}).get(
+                    "hypotheses", []
+                )
+                if item.get("table_id") in candidate_ids
+            ],
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
@@ -431,6 +440,7 @@ class DatabaseAssistant:
             for key, minimum in (
                 ("business_concept_hypotheses", 0),
                 ("structural_role_hypotheses", 0),
+                ("data_shape_hypotheses", 0),
                 ("sampled_value_relationships", 0),
                 ("unconstrained_relationships", 0),
                 ("indirect_relationship_paths", 0),
@@ -491,6 +501,7 @@ class DatabaseAssistant:
             compact.pop("sampled_value_relationships", None)
             compact.pop("business_concept_hypotheses", None)
             compact.pop("structural_role_hypotheses", None)
+            compact.pop("data_shape_hypotheses", None)
             compact.pop("search_scope", None)
             compact.pop("analysis_method", None)
             compact.pop("relationship_path_limits", None)
