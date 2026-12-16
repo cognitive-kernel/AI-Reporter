@@ -20,7 +20,8 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
         if not source_id or not target_id or source_id == target_id:
             return
         identity = (source_id, target_id, edge.get("direction"),
-                    repr(edge.get(confidence_key)))
+                    repr(edge.get(confidence_key)), repr(edge.get("from_table")),
+                    repr(edge.get("to_table")))
         if identity in seen_edges:
             return
         seen_edges.add(identity)
