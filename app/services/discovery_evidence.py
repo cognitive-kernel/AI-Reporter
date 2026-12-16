@@ -14,7 +14,8 @@ def attach_relationship_evidence(analysis, profile, snapshot, connection=None, t
         if isinstance(item, dict) and item.get("table_id")
     }
     analysis["relationship_evidence"] = build_relationship_evidence(
-        snapshot, identity_map, candidate_ids, max_hops=4, max_paths=200
+        snapshot, identity_map, candidate_ids, max_hops=4, max_paths=200,
+        data_relationships=profile.get("data_relationships"),
     )
     from app.analysis.unconstrained_relationships import (
         discover_unconstrained_relationships,
