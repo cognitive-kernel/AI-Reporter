@@ -115,10 +115,23 @@ class DatabaseAssistant:
         profile = (self.knowledge_store.get_cached_analysis(
             self.snapshot_id, "table_profile", DataProfiler.VERSION
         ) if self.knowledge_store and self.snapshot_id is not None else None)
+        profile_candidates = []
         if profile:
             try:
                 context_payload = json.loads(schema_context)
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
+                if self.knowledge_store and self.snapshot_id is not None:
+                    from app.analysis.question_dictionary import relevant_dictionary_entries
+                    dictionary_index = self.knowledge_store.get_cached_analysis(
+                        self.snapshot_id, "question_dictionary", "recent"
+                    ) or []
+                    candidate_tables = {
+                        f"{item.get('schema')}.{item.get('table')}".casefold()
+                        for item in profile_candidates
+                    }
+                    context_payload["prior_semantic_question_dictionary"] = (
+                        relevant_dictionary_entries(dictionary_index, candidate_tables)
+                    )
                 context_payload["database_wide_data_profile"] = profile_candidates
                 candidate_ids = {item.get("table_id") for item in profile_candidates}
                 context_payload["sampled_value_relationships"] = [
@@ -138,7 +151,9 @@ class DatabaseAssistant:
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
-                "Return ONLY JSON with keys sql, explanation, chart, and parameters. sql must be exactly "
+                "Return ONLY JSON with keys sql, explanation, chart, parameters, and semantic_dictionary. "
+                "semantic_dictionary must contain a short intent string and a concepts array; it describes "
+                "the user's requested meaning, not verified business facts. sql must be exactly "
                 "one read-only T-SQL SELECT query. Never use DML, DDL, EXEC, stored procedures, "
                 "SELECT INTO, dynamic SQL, OPENROWSET, OPENQUERY, linked servers, sequence "
                 "advancement, or side effects. Use only objects and columns present in the "
@@ -170,6 +185,9 @@ class DatabaseAssistant:
                 "Bind every user-supplied filter value with a ? placeholder and return its value in "
                 "parameters in exact placeholder order; never interpolate user text into SQL. "
                 "Use an empty parameters array when no placeholders are present. "
+                "Prior semantic question dictionary entries are reusable hints only. Reuse an entry only when "
+                "the current request has the same meaning and its referenced objects remain in the supplied "
+                "current snapshot evidence; never copy an old SQL statement or assume old results are current. "
                 "For chart/report requests, chart may be an object with "
                 "type (bar, line, pie, doughnut, area, or scatter), title, x_key, and y_key using exact result column "
                 "names; otherwise chart must be null. Choose a chart only when result columns "
@@ -179,7 +197,9 @@ class DatabaseAssistant:
                 f"Database catalog JSON:\n{schema_context}\n\n"
                 f"Resolved Jalali date context (use exact Gregorian dates shown): "
                 f"{json.dumps(resolve_persian_dates(question), ensure_ascii=False)}\n\n"
-                f"Question:\n{question}"
+                f"Question:\n{question}\n\n"
+                "Prior semantic dictionary entries (hints, not facts): "
+                f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
             )}
         ]
         try:
@@ -238,10 +258,28 @@ class DatabaseAssistant:
             provenance = build_answer_provenance(
                 result["sql"], schema_snapshot, self.snapshot_id, result
             )
+            dictionary_entry = None
+            if self.knowledge_store and self.snapshot_id is not None:
+                from app.analysis.question_dictionary import build_question_dictionary
+                dictionary_entry = build_question_dictionary(
+                    question, result["sql"], payload.get("semantic_dictionary"),
+                    snapshot_id=self.snapshot_id,
+                )
+                dictionary_index = self.knowledge_store.get_cached_analysis(
+                    self.snapshot_id, "question_dictionary", "recent"
+                ) or []
+                dictionary_index = [
+                    item for item in dictionary_index
+                    if item.get("question_fingerprint") != dictionary_entry["question_fingerprint"]
+                ]
+                dictionary_index.insert(0, dictionary_entry)
+                self.knowledge_store.save_cached_analysis(
+                    self.snapshot_id, "question_dictionary", "recent", dictionary_index[:100]
+                )
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
                     "provenance": provenance, "claim_validation": claim_validation,
-                    "chart": chart}
+                    "semantic_dictionary": dictionary_entry, "chart": chart}
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
 
@@ -948,6 +986,8 @@ class DatabaseAssistant:
             value, _ = json.JSONDecoder().raw_decode(text[start:])
         except json.JSONDecodeError as exc:
             raise AssistantError("Model did not return valid JSON") from exc
-        if not isinstance(value, dict) or set(value) - {"sql", "explanation", "chart"}:
+        if not isinstance(value, dict) or set(value) - {
+            "sql", "explanation", "chart", "parameters", "semantic_dictionary"
+        }:
             raise AssistantError("Model response has an invalid structure")
         return value
