@@ -45,16 +45,7 @@ class SchemaRetriever:
         objects = catalog.get("objects", [])
         columns = catalog.get("columns", [])
         question_tokens = _tokens(question)
-        synonym_groups = (
-            {"فروش", "فروشی", "فاکتور", "فاکتوری", "فروخته", "sales", "sale", "invoice", "invoices", "order", "orders"},
-            {"موجودی", "مانده", "انبار", "stock", "inventory", "onhand", "balance", "quantity", "qty"},
-            {"پیچ", "مهره", "واشر", "bolt", "screw", "nut", "washer"},
-            {"خرید", "خریداری", "purchase", "purchases", "procurement"},
-        )
-        expanded_tokens = set(question_tokens)
-        for group in synonym_groups:
-            if question_tokens & group:
-                expanded_tokens.update(group)
+        expanded_tokens = expand_business_terms(question) | question_tokens
         columns_by_object = {}
         for column in columns:
             columns_by_object.setdefault(_object_key(column), []).append(column)
