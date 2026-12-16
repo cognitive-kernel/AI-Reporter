@@ -146,7 +146,7 @@ class DatabaseAssistant:
             item[1].get("approximate_row_count") or 0
         ), reverse=True)
         return [
-            {**table, "columns": table.get("columns", [])[:40]}
+            {**table, "columns": table.get("columns", [])[:25]}
             for _, table in ranked[:limit]
         ]
 
