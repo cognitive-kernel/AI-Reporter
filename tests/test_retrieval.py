@@ -47,3 +47,35 @@ def test_prompt_context_is_valid_json_and_respects_limit():
     assert len(result) <= 50
     assert isinstance(json.loads(result), dict)
 
+
+
+def test_opaque_catalog_does_not_fall_back_to_arbitrary_first_tables():
+    snapshot = {"catalog": {
+        "objects": [
+            {"schema_name": "dbo", "name": "T041", "type_desc": "USER_TABLE"},
+            {"schema_name": "dbo", "name": "C019", "type_desc": "USER_TABLE"},
+        ],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "T041", "column_name": "A1"},
+            {"schema_name": "dbo", "object_name": "C019", "column_name": "B7"},
+        ],
+    }}
+
+    result = SchemaRetriever().retrieve(snapshot, "سؤال نامرتبط درباره یک موضوع ناشناخته")
+
+    assert result["relevant_objects"] == []
+    assert result["relevant_columns"] == []
+
+
+def test_prompt_defaults_are_bounded_for_local_eight_billion_model():
+    result = SchemaRetriever.to_prompt_json({
+        "object_index": [{"name": f"T{i}"} for i in range(500)],
+        "relevant_objects": [{"name": f"T{i}"} for i in range(30)],
+        "relevant_columns": [{"column_name": f"C{i}"} for i in range(1000)],
+    })
+
+    payload = json.loads(result)
+    assert len(result) <= 28000
+    assert len(payload["object_index"]) <= 100
+    assert len(payload["relevant_objects"]) <= 8
+    assert len(payload["relevant_columns"]) <= 200
