@@ -66,3 +66,36 @@ def test_no_foreign_key_means_no_proven_header_detail_candidate():
     }
 
     assert discover_business_concepts(profile)["header_detail_candidates"] == []
+
+
+def test_foreign_key_degree_does_not_turn_a_name_match_into_a_business_concept():
+    profile = {
+        "tables": [{
+            "table_id": "T1", "table": "SalesArchive",
+            "semantic_tokens": ["sales"], "columns": [],
+            "relationship_count": 4,
+        }],
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "SalesArchive"}},
+    }
+
+    assert discover_business_concepts(profile)["concepts"] == {}
+
+
+def test_candidate_filter_does_not_hide_fk_header_detail_context():
+    profile = {
+        "tables": [
+            {"table_id": "H", "columns": [{"semantic_roles": ["document", "date"]}]},
+            {"table_id": "D", "columns": [{"semantic_roles": ["product", "quantity"]}]},
+        ],
+        "table_identity_map": {"H": {"schema": "dbo", "table": "H"},
+                               "D": {"schema": "dbo", "table": "D"}},
+    }
+    snapshot = {"catalog": {"foreign_keys": [{
+        "parent_schema": "dbo", "parent_table": "D",
+        "referenced_schema": "dbo", "referenced_table": "H",
+        "foreign_key_name": "FK_D_H",
+    }]}}
+
+    result = discover_business_concepts(profile, snapshot, candidate_ids={"H"})
+
+    assert result["header_detail_candidates"][0]["detail_table_id"] == "D"
