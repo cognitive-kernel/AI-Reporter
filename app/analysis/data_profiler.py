@@ -294,12 +294,23 @@ class DataProfiler:
             bool(data_relationships.get("truncated")) or relationship_sampling_truncated
         )
         data_relationships["sampled_column_limit"] = MAX_RELATIONSHIP_COLUMNS
+        table_truncated = len(tables) > processed_table_count
+        column_truncated_table_count = sum(
+            bool(item.get("column_profile_truncated")) for item in profiles
+        )
+        truncated = (
+            table_truncated or column_truncated_table_count > 0
+            or relationship_sampling_truncated
+        )
         return {
             "method": self.VERSION,
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
             "total_table_count": len(tables),
             "indexed_table_count": len(profiles),
-            "truncated": len(tables) > processed_table_count,
+            "truncated": truncated,
+            "table_truncated": table_truncated,
+            "column_truncated_table_count": column_truncated_table_count,
+            "relationship_sampling_truncated": relationship_sampling_truncated,
             "budget_exhausted": budget_exhausted,
             "processed_table_count": processed_table_count,
             "failed_table_count": len(failures),
@@ -311,6 +322,8 @@ class DataProfiler:
             "raw_values_disclosed": False,
             "sampling_policy": {
                 "sample_rows_per_table": self.sample_rows,
+                "sample_method": "bounded_top_n_without_order",
+                "sample_is_statistically_representative": False,
                 "max_tables": self.max_tables,
                 "max_columns_per_table": self.max_columns,
                 "max_elapsed_seconds": self.max_elapsed_seconds,
