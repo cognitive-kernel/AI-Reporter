@@ -65,7 +65,7 @@ def test_discovery_dictionary_keeps_only_live_validated_objects():
         {
             "role": "transactional_record_candidate",
             "tables": [
-                {"table_id": "T00001", "validation": "live_sql_verified"},
+                {"table_id": "T00001", "validation": "live_row_count_checked"},
                 {"table_id": "T00002", "validated": False},
             ],
             "business_concept_evidence": {
@@ -84,7 +84,7 @@ def test_discovery_dictionary_keeps_only_live_validated_objects():
 
     assert entry["tables"] == ["dbo.X123"]
     assert entry["concepts"] == ["transactional_record_candidate", "inventory"]
-    assert entry["evidence_status"] == "discovery_candidates_live_row_count_checked"
+    assert entry["evidence_status"] == "discovery_candidates_live_row_count_checked_business_role_unverified"
 
 def test_dictionary_keeps_recent_entries_for_model_semantic_matching_without_name_overlap():
     entries = [
