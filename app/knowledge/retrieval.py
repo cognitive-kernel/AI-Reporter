@@ -118,11 +118,11 @@ class SchemaRetriever:
         return result
 
     @staticmethod
-    def to_prompt_json(retrieved, max_chars=90000):
+    def to_prompt_json(retrieved, max_chars=28000):
         compact = dict(retrieved)
-        compact["object_index"] = compact.get("object_index", [])[:250]
-        compact["relevant_objects"] = compact.get("relevant_objects", [])[:16]
-        compact["relevant_columns"] = compact.get("relevant_columns", [])[:1000]
+        compact["object_index"] = compact.get("object_index", [])[:100]
+        compact["relevant_objects"] = compact.get("relevant_objects", [])[:8]
+        compact["relevant_columns"] = compact.get("relevant_columns", [])[:200]
         compact["modules"] = [
             {**row, "definition": str(row.get("definition", ""))[:2000]}
             for row in compact.get("modules", [])
