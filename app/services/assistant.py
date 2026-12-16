@@ -57,6 +57,10 @@ class DatabaseAssistant:
                     if link.get("from_table_id") in candidate_ids
                     or link.get("to_table_id") in candidate_ids
                 ][:50]
+                if self.knowledge_store and schema_snapshot.get("source"):
+                    context_payload["user_confirmed_semantic_corrections"] = (
+                        self.knowledge_store.get_semantic_corrections(schema_snapshot["source"])
+                    )
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
@@ -247,7 +251,18 @@ class DatabaseAssistant:
         return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
 
     def _discover_table_role(self, connection, question, snapshot):
-        cache_key = "semantic_discovery_v4:" + question.strip().casefold()
+        corrections = (
+            self.knowledge_store.get_semantic_corrections(snapshot.get("source"))
+            if self.knowledge_store and snapshot.get("source") else []
+        )
+        correction_fingerprint = (
+            self.knowledge_store._cache_key(corrections)
+            if self.knowledge_store else "none"
+        )
+        cache_key = (
+            "semantic_discovery_v5:" + question.strip().casefold()
+            + ":" + correction_fingerprint
+        )
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
@@ -316,40 +331,31 @@ class DatabaseAssistant:
         if not all_tables:
             return {"answer": "هیچ جدولی در نمایه دانش ثبت نشده است.", "sql": None, "data": {"profile": profile}, "chart": None}
 
-        # Search every indexed table and every indexed column before selecting prompt evidence.
-        expanded = expand_business_terms(question)
+        # Reuse the same evidence-ranked retrieval as ordinary SQL questions.
+        ranked_candidates = self._rank_profile_tables(profile, question, limit=8)
+        if not ranked_candidates:
+            return {
+                "answer": (
+                    "در پروفایل موجود شواهد کافی برای انتخاب جدول مرتبط پیدا نشد؛ "
+                    "هیچ جدولی به‌صورت تصادفی انتخاب نشد."
+                ),
+                "sql": None,
+                "data": {"profiled_table_count": profile.get("profiled_table_count", 0),
+                         "candidate_count": 0, "live_validation": False},
+                "chart": None,
+            }
+        selected_tables = ranked_candidates
         data_links = (profile.get("data_relationships") or {}).get("relationships", [])
-        data_link_counts = {}
-        for link in data_links:
-            for table_id in (link.get("from_table_id"), link.get("to_table_id")):
-                if table_id:
-                    data_link_counts[table_id] = data_link_counts.get(table_id, 0) + 1
-        ranked_tables = []
-        for table in all_tables:
-            table_tokens = set(table.get("semantic_tokens", []))
-            column_tokens = set()
-            for column in table.get("columns", []):
-                column_tokens.update(column.get("semantic_tokens", []))
-            data_link_count = data_link_counts.get(table.get("table_id"), 0)
-            score = (
-                len(expanded & table_tokens) * 12
-                + len(expanded & column_tokens) * 4
-                + min(data_link_count, 5) * 8
-            )
-            if score:
-                ranked_tables.append((score, table))
-        ranked_tables.sort(key=lambda item: (item[0], item[1].get("relationship_count", 0),
-                                               item[1].get("approximate_row_count") or 0),
-                           reverse=True)
-        if not ranked_tables:
-            ranked_tables = sorted(((data_link_counts.get(table.get("table_id"), 0) * 8, table)
-                                    for table in all_tables),
-                key=lambda item: (item[0], item[1].get("relationship_count", 0),
-                                  item[1].get("approximate_row_count") or 0), reverse=True)
-        selected_tables = [item[1] for item in ranked_tables[:8]]
-        id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key
-                          for key, value in profile["table_identity_map"].items()}
         candidate_ids = {item["table_id"] for item in selected_tables}
+        data_links = [
+            link for link in data_links
+            if link.get("from_table_id") in candidate_ids
+            or link.get("to_table_id") in candidate_ids
+        ][:50]
+        id_by_identity = {
+            (value["schema"].casefold(), value["table"].casefold()): key
+            for key, value in profile["table_identity_map"].items()
+        }
         from app.analysis.relationship_graph import build_relationship_evidence
         relationship_evidence = build_relationship_evidence(
             snapshot, id_by_identity, candidate_ids, max_hops=4, max_paths=200,
@@ -373,6 +379,7 @@ class DatabaseAssistant:
             "relationship_graph": relationship_graph,
             "indirect_relationship_paths": relationship_evidence["indirect_paths"],
             "sampled_value_relationships": data_links,
+            "user_confirmed_semantic_corrections": corrections,
             "unconstrained_relationships": __import__(
                 "app.analysis.unconstrained_relationships",
                 fromlist=["discover_unconstrained_relationships"],
@@ -408,7 +415,9 @@ class DatabaseAssistant:
                 "Confidence low/medium/high. If evidence is insufficient return role unknown. "
                 "Non-FK column-name/type matches are only probable hints, never proven joins; "
                 "do not present them as verified relationships. Structural-role hypotheses "
-                "are unvalidated and must not be presented as confirmed business meaning."
+                "are unvalidated and must not be presented as confirmed business meaning. "
+                "Apply user_confirmed_semantic_corrections as human-confirmed labels for the "
+                "exact objects only; these labels override model hypotheses for those objects."
             ),
         }
         try:
@@ -418,6 +427,8 @@ class DatabaseAssistant:
                     "You are a database forensic analyst. Analyze semantic object names, "
                     "column names, SQL types, actual sampled value-overlap evidence, "
                     "value-shape evidence and relationships. Names are evidence, not proof. "
+                    "Apply user-confirmed semantic corrections only to the exact database objects; "
+                    "do not generalize a correction to other objects. "
                     "A sampled overlap is probabilistic, not a verified foreign key. "
                     "Return JSON only."
                 )},
