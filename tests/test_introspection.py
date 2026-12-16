@@ -46,6 +46,13 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     assert "CONVERT(nvarchar(100),current_value)" in CATALOG_QUERIES["sequences"]
     assert "CONVERT(nvarchar(max),value)" in CATALOG_QUERIES["extended_properties"]
     assert "module_analysis" in result
+    assert "coverage" in result
+    assert "server_info" in CATALOG_QUERIES
+    assert "metadata_permissions" in CATALOG_QUERIES
+    assert result["coverage"]["counts"]["catalog_object_count"] == 1
+    assert "server_version_unknown" in {
+        item["code"] for item in result["coverage"]["limitations"]
+    }
     assert result["module_analysis"]["summary"]["module_count"] == 1
     assert result["module_analysis"]["summary"]["hidden_or_empty_definition_count"] == 1
     assert connection.fake_cursor.closed is True
