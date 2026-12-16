@@ -29,6 +29,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self):
         self.fake_cursor = FakeCursor()
+        self.timeout = None
 
     def cursor(self):
         return self.fake_cursor
@@ -81,6 +82,8 @@ class FailingCursor(FakeCursor):
 
 
 class FailingConnection:
+    timeout = None
+
     def cursor(self):
         return FailingCursor()
 
@@ -361,7 +364,7 @@ def test_profiler_applies_a_bounded_query_timeout():
 
     result = DataProfiler(query_timeout_seconds=7).profile(connection, snapshot)
 
-    assert connection.fake_cursor.timeout == 7
+    assert connection.timeout == 7
     assert result["sampling_policy"]["query_timeout_seconds"] == 7
 
 
