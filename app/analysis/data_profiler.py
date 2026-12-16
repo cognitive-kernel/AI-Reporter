@@ -2,7 +2,7 @@ import re
 from collections import Counter
 from datetime import date, datetime
 from decimal import Decimal
-from math import isfinite, sqrt
+from math import sqrt
 
 
 SAMPLE_ROWS_PER_TABLE = 8
