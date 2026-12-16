@@ -99,6 +99,28 @@ class DatabaseAssistant:
             "status": "user_confirmed",
         } for item in corrections]
 
+    def _save_discovery_dictionary(self, question, analysis, profile):
+        if not self.knowledge_store or self.snapshot_id is None:
+            return None
+        from app.analysis.question_dictionary import build_discovery_dictionary
+        entry = build_discovery_dictionary(
+            question, analysis, profile, snapshot_id=self.snapshot_id
+        )
+        if not entry.get("tables"):
+            return None
+        index = self.knowledge_store.get_cached_analysis(
+            self.snapshot_id, "question_dictionary", "recent"
+        ) or []
+        index = [
+            item for item in index
+            if item.get("question_fingerprint") != entry["question_fingerprint"]
+        ]
+        index.insert(0, entry)
+        self.knowledge_store.save_cached_analysis(
+            self.snapshot_id, "question_dictionary", "recent", index[:100]
+        )
+        return entry
+
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
@@ -469,6 +491,7 @@ class DatabaseAssistant:
                         connection, cached_analysis, profile, snapshot, self.timeout
                     )
             cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot, connection, self.timeout)
+            self._save_discovery_dictionary(question, cached_analysis, profile)
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
                     "data": {"analysis": cached_analysis, "profile_summary": {
                         "profiled_table_count": profile["profiled_table_count"],
@@ -608,6 +631,7 @@ class DatabaseAssistant:
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
                     self.snapshot_id, "semantic_discovery", cache_key, analysis)
+            self._save_discovery_dictionary(question, analysis, profile)
         except (OllamaError, ValueError) as exc:
             raise AssistantError(str(exc)) from exc
         return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
