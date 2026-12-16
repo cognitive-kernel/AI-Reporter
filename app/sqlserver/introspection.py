@@ -73,6 +73,12 @@ def inspect_database(connection):
     result["catalog_summary"] = _catalog_summary(
         objects, result["catalog"].get("table_details", [])
     )
+    from app.analysis.module_analyzer import analyze_module_definitions
+
+    result["module_analysis"] = analyze_module_definitions(
+        result["catalog"].get("modules", []),
+        result["catalog"].get("dependencies", []),
+    )
     result["coverage"] = {"queried_areas": list(CATALOG_QUERIES),
         "unavailable_count": len(result["unavailable"]),
         "limitations": ["Encrypted module definitions may be hidden.",
