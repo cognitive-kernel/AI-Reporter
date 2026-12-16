@@ -25,6 +25,7 @@ def classify_column(column):
     """Return conservative role labels supported by column name and SQL type."""
     name = str(column.get("column_name") or column.get("column") or "")
     normalized = name.replace("ي", "ی").replace("ك", "ک")
+    normalized = re.sub(r"(?<=[A-Z])(?=[A-Z][a-z])", " ", normalized)
     normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
     tokens = set(re.findall(r"[\w]+", normalized.replace("_", " ").casefold()))
     data_type = str(column.get("data_type") or "").casefold()
