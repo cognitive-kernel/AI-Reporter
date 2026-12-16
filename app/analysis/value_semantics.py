@@ -4,7 +4,7 @@ Raw strings are never returned. Only recognized domain tokens and their counts
 are emitted, which allows opaque columns to contribute semantic evidence safely.
 """
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 
 
 VALUE_TERMS = {
@@ -24,9 +24,10 @@ VALUE_TERMS = {
 
 def extract_value_semantics(values, max_terms=20):
     """Return only recognized domain terms; never return source text."""
-    vocabulary = {
-        token: role for role, terms in VALUE_TERMS.items() for token in terms
-    }
+    vocabulary = defaultdict(set)
+    for role, terms in VALUE_TERMS.items():
+        for token in terms:
+            vocabulary[token].add(role)
     counts = Counter()
     matched_samples = Counter()
     for value in values or []:
@@ -36,13 +37,14 @@ def extract_value_semantics(values, max_terms=20):
         tokens = set(re.findall(r"[\w]+", text))
         matched = tokens & vocabulary.keys()
         if matched:
-            matched_samples.update({vocabulary[token] for token in matched})
-            counts.update(matched)
+            for token in matched:
+                matched_samples.update(vocabulary[token])
+                counts[token] += 1
 
     roles = sorted(matched_samples)
     terms_by_role = {
         role: sorted(token for token, count in counts.most_common(max_terms)
-                     if vocabulary[token] == role)
+                     if role in vocabulary[token])
         for role in roles
     }
     return {
