@@ -1,4 +1,5 @@
 import json
+from datetime import date, datetime
 from decimal import Decimal
 from numbers import Number
 
@@ -617,20 +618,60 @@ class DatabaseAssistant:
 
     @staticmethod
     def _validated_chart(chart, result):
-        if not isinstance(chart, dict):
+        if not isinstance(chart, dict) or result.get("truncated"):
             return None
         chart_type = chart.get("type")
         x_key, y_key = chart.get("x_key"), chart.get("y_key")
         columns = result.get("columns", [])
-        if chart_type not in {"bar", "line", "pie", "doughnut", "area", "scatter"} or x_key not in columns or y_key not in columns:
+        if (
+            chart_type not in {"bar", "line", "pie", "doughnut", "area", "scatter"}
+            or x_key not in columns or y_key not in columns or x_key == y_key
+        ):
             return None
         rows = result.get("rows", [])
-        numeric = [row.get(y_key) for row in rows]
-        if not numeric or not all(isinstance(value, (Number, Decimal)) and not isinstance(value, bool)
-                                  for value in numeric):
+        if not rows:
+            return None
+        x_values = [row.get(x_key) for row in rows]
+        y_values = [row.get(y_key) for row in rows]
+        numeric_y = all(
+            isinstance(value, (Number, Decimal)) and not isinstance(value, bool)
+            for value in y_values
+        )
+        if not numeric_y:
+            return None
+        numeric_x = all(
+            isinstance(value, (Number, Decimal)) and not isinstance(value, bool)
+            for value in x_values
+        )
+        date_x = all(DatabaseAssistant._is_date_value(value) for value in x_values)
+        category_x = all(isinstance(value, str) and value.strip() for value in x_values)
+        distinct_x = len({str(value) for value in x_values})
+        if chart_type in {"line", "area"} and not date_x:
+            return None
+        if chart_type in {"bar", "pie", "doughnut"} and (
+            not category_x or distinct_x < 2 or distinct_x > 12
+        ):
+            return None
+        if chart_type == "scatter" and (not numeric_x or len(rows) < 2):
             return None
         return {"type": chart_type, "title": str(chart.get("title") or "گزارش نموداری")[:160],
                 "x_key": x_key, "y_key": y_key}
+
+    @staticmethod
+    def _is_date_value(value):
+        if isinstance(value, (date, datetime)):
+            return True
+        if not isinstance(value, str) or not value.strip():
+            return False
+        try:
+            datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+            return True
+        except ValueError:
+            try:
+                date.fromisoformat(value.strip()[:10])
+                return True
+            except ValueError:
+                return False
 
     @staticmethod
     def _parse(raw):
