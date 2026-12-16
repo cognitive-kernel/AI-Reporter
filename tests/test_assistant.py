@@ -170,3 +170,24 @@ def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
     assert "فاکتور" in answer
     assert "invoice" in answer
     assert "[dbo].[invoice_header]" in answer
+
+
+def test_discovery_answer_labels_document_lifecycle_as_unverified():
+    analysis = {
+        "tables": [],
+        "business_concept_evidence": {
+            "concepts": {},
+            "document_lifecycle": {"candidates": [{
+                "schema": "sales",
+                "table": "SalesDocument",
+                "status_columns": ["DocumentStatus"],
+                "date_columns": ["CreatedDate"],
+            }]},
+        },
+    }
+
+    answer = DatabaseAssistant._format_discovery_answer(analysis, {"table_identity_map": {}})
+
+    assert "چرخه عمر سند" in answer
+    assert "[sales].[SalesDocument]" in answer
+    assert "فرضیه تأییدنشده" in answer
