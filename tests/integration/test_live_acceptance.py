@@ -130,3 +130,22 @@ def test_live_ollama_and_sql_assistant_end_to_end(live_sql):
     assert result.get("sql")
     assert result["data"]["rows"]
     assert result["data"]["rows"][0].get("health_check") == 1
+
+
+
+def test_live_header_detail_hypotheses_are_backed_by_foreign_keys(live_sql):
+    connection, snapshot = live_sql
+    profile = DataProfiler(sample_rows=2, max_tables=100).profile(connection, snapshot)
+    hypotheses = discover_business_concepts(profile, snapshot)
+    candidates = hypotheses.get("header_detail_candidates", [])
+    if not candidates:
+        pytest.skip("No FK-backed header/detail candidates exist in the target database")
+    known_fks = {
+        item.get("foreign_key_name")
+        for item in snapshot.get("catalog", {}).get("foreign_keys", [])
+    }
+    for candidate in candidates:
+        assert candidate.get("foreign_key") in known_fks
+        assert candidate.get("header_table_id")
+        assert candidate.get("detail_table_id")
+        assert candidate.get("validated") is False
