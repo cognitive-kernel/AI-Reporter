@@ -45,6 +45,9 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     assert "ORDER BY" not in columns_query
     assert "CONVERT(nvarchar(100),current_value)" in CATALOG_QUERIES["sequences"]
     assert "CONVERT(nvarchar(max),value)" in CATALOG_QUERIES["extended_properties"]
+    assert "module_analysis" in result
+    assert result["module_analysis"]["summary"]["module_count"] == 1
+    assert result["module_analysis"]["summary"]["hidden_or_empty_definition_count"] == 1
     assert connection.fake_cursor.closed is True
 
 
