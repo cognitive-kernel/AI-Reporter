@@ -170,3 +170,40 @@ def test_unresolved_dictionary_preserves_semantic_formula_hypotheses_safely():
     assert entry["evidence_requirements"] == ["trace source records"]
     assert entry["tables"] == []
     assert entry["evidence_status"] == "insufficient_evidence"
+
+
+def test_discovery_dictionary_retains_open_vocabulary_formula_intent():
+    from app.analysis.question_dictionary import build_discovery_dictionary
+
+    entry = build_discovery_dictionary(
+        "Explain a derived measure in this database",
+        {
+            "role": "unknown",
+            "operation": "formula_analysis",
+            "measures": ["input flow", "recognized deductions"],
+            "dimensions": ["period"],
+            "formula_components": ["gross contribution", "adjustments"],
+            "evidence_requirements": ["trace source records", "validate join coverage"],
+            "ambiguities": ["reversal treatment not established"],
+            "tables": [
+                {"table_id": "T1", "validation": "live_row_count_checked"}
+            ],
+        },
+        {
+            "table_identity_map": {
+                "T1": {"schema": "dbo", "table": "X1"}
+            }
+        },
+        snapshot_id=83,
+    )
+
+    assert entry["operation"] == "formula_analysis"
+    assert entry["measures"] == ["input flow", "recognized deductions"]
+    assert entry["dimensions"] == ["period"]
+    assert entry["formula_components"] == ["gross contribution", "adjustments"]
+    assert entry["evidence_requirements"] == [
+        "trace source records", "validate join coverage"
+    ]
+    assert entry["ambiguities"] == ["reversal treatment not established"]
+    assert entry["tables"] == ["dbo.X1"]
+    assert entry["reusable_as_fact"] is False
