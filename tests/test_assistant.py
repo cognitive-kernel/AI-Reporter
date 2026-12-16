@@ -191,3 +191,61 @@ def test_discovery_answer_labels_document_lifecycle_as_unverified():
     assert "چرخه عمر سند" in answer
     assert "[sales].[SalesDocument]" in answer
     assert "فرضیه تأییدنشده" in answer
+
+
+
+def test_discovery_runs_read_only_business_concept_validation():
+    class AggregateCursor:
+        def __init__(self):
+            self.timeout = None
+            self.sql = None
+            self.closed = False
+
+        def execute(self, sql):
+            self.sql = sql
+
+        def fetchone(self):
+            return (5, 5, 4)
+
+        def close(self):
+            self.closed = True
+
+    class AggregateConnection:
+        def __init__(self):
+            self.value = AggregateCursor()
+
+        def cursor(self):
+            return self.value
+
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "SalesHeader"}},
+        "tables": [{
+            "table_id": "T1", "schema": "dbo", "table": "SalesHeader",
+            "semantic_tokens": ["sales"], "relationship_count": 0,
+            "columns": [
+                {"column": "DocumentDate", "semantic_roles": ["date"]},
+                {"column": "NetAmount", "semantic_roles": ["amount"]},
+            ],
+        }],
+    }
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "dbo", "table_name": "SalesHeader"}],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "DocumentDate"},
+            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "NetAmount"},
+        ],
+        "foreign_keys": [],
+    }}
+    connection = AggregateConnection()
+
+    analysis = DatabaseAssistant._attach_relationship_evidence(
+        {"tables": [{"table_id": "T1"}]}, profile, snapshot, connection, 13,
+    )
+
+    validation = analysis["business_concept_validation"]["results"][0]
+    assert validation["status"] == "live_sql_verified"
+    assert validation["row_count"] == 5
+    assert validation["validated"] is False
+    assert connection.value.timeout == 13
+    assert "COUNT_BIG(*)" in connection.value.sql
+    assert connection.value.closed is True
