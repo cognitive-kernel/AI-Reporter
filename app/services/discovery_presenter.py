@@ -116,6 +116,21 @@ def format_discovery_answer(analysis, profile):
                 + " ← ".join(names)
                 + f" ({path.get('hop_count')} مرحله؛ مدرک: FK)"
             )
+    sampled = analysis.get("sampled_value_relationship_evidence") or {}
+    for link in sampled.get("relationships", [])[:20]:
+        left = link.get("from_table") or {}
+        right = link.get("to_table") or {}
+        lines.append(
+            "- رابطه احتمالی مبتنی بر هم‌پوشانی داده نمونه‌برداری‌شده (بدون اتکا به نام ستون): "
+            f"[{left.get('schema')}].[{left.get('table')}].[{left.get('column')}] "
+            "↔ "
+            f"[{right.get('schema')}].[{right.get('table')}].[{right.get('column')}] "
+            f"(اشتراک {link.get('shared_distinct_value_count', 0)} مقدار متمایز؛ "
+            f"پوشش نمونه {link.get('larger_sample_coverage', 0):.0%}؛ "
+            "تأییدنشده و نیازمند join خواندنی)"
+        )
+    if sampled.get("truncated"):
+        lines.append("محدودیت: فهرست روابط مبتنی بر نمونه داده به سقف تحلیل رسیده است.")
     probable = analysis.get("unconstrained_relationship_evidence") or {}
     for link in probable.get("relationships", [])[:20]:
         left = link.get("from_table") or {}
