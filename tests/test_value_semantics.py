@@ -20,3 +20,13 @@ def test_does_not_return_unrecognized_or_personal_text():
 
     assert result["concepts"] == []
     assert result["matched_terms"] == {}
+
+
+
+def test_ambiguous_handover_term_can_support_inventory_and_document_roles():
+    result = extract_value_semantics(["حواله انبار"])
+
+    assert "inventory" in result["concepts"]
+    assert "document" in result["concepts"]
+    assert "حواله" in result["matched_terms"]["inventory"]
+    assert "حواله" in result["matched_terms"]["document"]
