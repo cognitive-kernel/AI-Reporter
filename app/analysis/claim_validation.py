@@ -26,7 +26,7 @@ def _decimal(value):
 
 
 def _numbers_in_text(value):
-    normalized = str(value).translate(_DIGIT_TRANSLATION)
+    normalized = str(value).translate(_DIGIT_TRANSLATION).replace("٬", ",")
     found = set()
     for match in _NUMBER.finditer(normalized):
         try:
