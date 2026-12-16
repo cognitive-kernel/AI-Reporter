@@ -30,9 +30,8 @@ def assess_relationship_hypothesis(link):
             and str(left["data_type"]).casefold()
             == str(right["data_type"]).casefold()):
         evidence.append({"kind": "compatible_data_types"})
-    if link.get("smaller_sample_coverage") is not None:
-        evidence.append({"kind": "sample_coverage"})
-    if link.get("larger_sample_coverage") is not None:
+    if (left.get("distinct_ratio") is not None
+            and right.get("distinct_ratio") is not None):
         evidence.append({"kind": "column_cardinality"})
     validation = link.get("validation") or {}
     status = link.get("validation_status")
@@ -51,6 +50,8 @@ def assess_relationship_hypothesis(link):
     sampled_rows = max(
         int(validation.get("left_sample_distinct_count") or 0),
         int(validation.get("right_sample_distinct_count") or 0),
+        int(left.get("distinct_count") or 0),
+        int(right.get("distinct_count") or 0),
         int(link.get("shared_distinct_value_count") or 0),
     )
     assessment = assess_evidence_confidence(
