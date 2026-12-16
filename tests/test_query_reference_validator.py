@@ -97,3 +97,22 @@ def test_query_reference_validator_fails_closed_when_view_columns_are_missing():
         validate_query_references(
             "SELECT v.order_id FROM reporting.vw_orders AS v", snapshot
         )
+
+
+def test_query_reference_validator_checks_cte_output_columns():
+    sql = """
+        WITH order_cte AS (SELECT id FROM dbo.Orders)
+        SELECT order_cte.secret FROM order_cte
+    """
+
+    with pytest.raises(UnknownDatabaseReference, match="derived query output"):
+        validate_query_references(sql, _snapshot())
+
+
+def test_query_reference_validator_accepts_derived_table_projected_columns():
+    sql = """
+        SELECT x.id
+        FROM (SELECT id FROM dbo.Orders) AS x
+    """
+
+    assert validate_query_references(sql, _snapshot()) == sql
