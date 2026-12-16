@@ -334,6 +334,10 @@ class DatabaseAssistant:
         )
         from app.analysis.business_concepts import discover_business_concepts
         analysis["business_concept_evidence"] = discover_business_concepts(profile, snapshot)
+        from app.analysis.business_glossary import build_business_glossary
+        analysis["business_glossary"] = build_business_glossary(
+            analysis["business_concept_evidence"]
+        )
         from app.analysis.structural_roles import discover_structural_roles
         analysis["structural_role_evidence"] = discover_structural_roles(
             profile, snapshot, candidate_ids
@@ -490,6 +494,22 @@ class DatabaseAssistant:
                         f"[{identity['schema']}].[{identity['table']}] "
                         f"(اطمینان {candidate.get('confidence', 'پایین')}؛ نیازمند اعتبارسنجی)"
                     )
+        glossary = analysis.get("business_glossary") or {}
+        for entry in glossary.get("entries", [])[:10]:
+            terms = entry.get("terms") or {}
+            fa_terms = "، ".join(terms.get("fa", [])[:5])
+            en_terms = ", ".join(terms.get("en", [])[:5])
+            object_names = [
+                f"[{item.get('schema')}].[{item.get('table')}]"
+                for item in entry.get("objects", [])[:5] if item.get("table")
+            ]
+            if fa_terms or en_terms:
+                lines.append(
+                    f"- واژه‌نامه موقت «{concept_labels.get(entry.get('concept'), entry.get('concept'))}»: "
+                    f"{fa_terms} / {en_terms}"
+                    + (f"؛ اشیای مرتبط: {', '.join(object_names)}" if object_names else "")
+                    + " (فرضیه، تأییدنشده)"
+                )
         for pair in concept_evidence.get("header_detail_candidates", [])[:10]:
             header = pair.get("header") or {}
             detail = pair.get("detail") or {}
