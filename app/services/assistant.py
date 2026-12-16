@@ -188,15 +188,42 @@ class DatabaseAssistant:
             profile = DataProfiler().profile(connection, snapshot)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION, profile)
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
+        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+        semantic_map = (
+            self.knowledge_store.get_cached_analysis(
+                self.snapshot_id, "semantic_map", semantic_map_version
+            )
+            if self.knowledge_store and self.snapshot_id is not None else None
+        )
+        if semantic_map is None:
+            semantic_map = build_semantic_map(profile, snapshot)
+            if self.knowledge_store and self.snapshot_id is not None:
+                self.knowledge_store.save_cached_analysis(
+                    self.snapshot_id, "semantic_map", semantic_map_version, semantic_map
+                )
+        semantic_map_summary = {
+            "version": semantic_map_version,
+            "profile_version": semantic_map.get("profile_version"),
+            "table_count": semantic_map.get("table_count", 0),
+            "business_concept_hypothesis_count": semantic_map.get(
+                "business_concept_hypothesis_count", 0
+            ),
+            "structural_hypothesis_count": semantic_map.get(
+                "structural_hypothesis_count", 0
+            ),
+            "data_relationship_count": semantic_map.get("data_relationship_count", 0),
+            "raw_values_disclosed": False,
+        }
         cached_analysis = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "semantic_discovery", cache_key)
                            if self.knowledge_store and self.snapshot_id is not None else None)
         if cached_analysis is not None:
             from app.analysis.table_validator import validate_discovery_candidates
-            cached_concepts = cached_analysis.get("business_concept_evidence") or {}
-            if not cached_concepts:
-                from app.analysis.business_concepts import discover_business_concepts
-                cached_concepts = discover_business_concepts(profile, snapshot)
-                cached_analysis["business_concept_evidence"] = cached_concepts
+            cached_concepts = cached_analysis.get("business_concept_evidence") or (
+                semantic_map.get("business_concept_evidence") or {}
+            )
+            cached_analysis["business_concept_evidence"] = cached_concepts
+            cached_analysis["semantic_map_summary"] = semantic_map_summary
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
@@ -273,12 +300,12 @@ class DatabaseAssistant:
         compact_candidates = []
         for candidate in selected_tables:
             compact_candidates.append({**candidate, "columns": candidate.get("columns", [])[:40]})
-        from app.analysis.business_concepts import discover_business_concepts
-        all_concept_evidence = discover_business_concepts(profile, snapshot)
+        all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
 
         prompt = {
             "question": question,
             "analysis_method": profile["method"],
+            "semantic_map_summary": semantic_map_summary,
             "search_scope": "all indexed tables and columns; no global top-N prefilter",
             "matched_table_count": len(ranked_tables),
             "profiled_table_count": profile["profiled_table_count"],
@@ -291,14 +318,16 @@ class DatabaseAssistant:
                 "app.analysis.unconstrained_relationships",
                 fromlist=["discover_unconstrained_relationships"],
             ).discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200),
-            "business_concept_hypotheses": __import__(
-                "app.analysis.business_concepts",
-                fromlist=["discover_business_concepts"],
-            ).discover_business_concepts(profile, snapshot, candidate_ids),
-            "structural_role_hypotheses": __import__(
-                "app.analysis.structural_roles",
-                fromlist=["discover_structural_roles"],
-            ).discover_structural_roles(profile, snapshot, candidate_ids)["hypotheses"],
+            "business_concept_hypotheses": [
+                item for item in all_concept_evidence.get("hypotheses", [])
+                if item.get("table_id") in candidate_ids
+            ],
+            "structural_role_hypotheses": [
+                item for item in (semantic_map.get("structural_role_evidence") or {}).get(
+                    "hypotheses", []
+                )
+                if item.get("table_id") in candidate_ids
+            ],
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
@@ -331,6 +360,7 @@ class DatabaseAssistant:
             ], response_format="json")
             analysis = self._parse_discovery(raw)
             analysis["business_concept_evidence"] = all_concept_evidence
+            analysis["semantic_map_summary"] = semantic_map_summary
             if analysis.get("role") == "unknown" or not analysis.get("tables"):
                 from app.analysis.discovery_fallback import build_discovery_fallback
                 fallback = build_discovery_fallback(question, all_concept_evidence)
@@ -400,6 +430,7 @@ class DatabaseAssistant:
             for key, minimum in (
                 ("business_concept_hypotheses", 0),
                 ("structural_role_hypotheses", 0),
+                ("sampled_value_relationships", 0),
                 ("unconstrained_relationships", 0),
                 ("indirect_relationship_paths", 0),
                 ("relationship_graph", 0),
