@@ -420,7 +420,9 @@ class DatabaseAssistant:
                     reduced_columns = [
                         {key: column.get(key) for key in
                          ("column", "column_name", "data_type", "is_nullable",
-                          "semantic_tokens", "semantic_roles", "sample_value_kinds")
+                          "semantic_tokens", "semantic_roles", "sample_value_kinds",
+                          "sample_value_semantics", "sample_distinct_count",
+                          "sample_distinct_ratio")
                          if key in column}
                         for column in columns[:12] if isinstance(column, dict)
                     ]
