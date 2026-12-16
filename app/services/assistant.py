@@ -152,12 +152,12 @@ class DatabaseAssistant:
 
     def _discover_table_role(self, connection, question, snapshot):
         cache_key = "semantic_discovery_v2:" + question.strip().casefold()
-        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", "database_wide_profile_v3")
+        profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
             profile = DataProfiler().profile(connection, snapshot)
             if self.knowledge_store and self.snapshot_id is not None:
-                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", "database_wide_profile_v3", profile)
+                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION, profile)
         cached_analysis = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "semantic_discovery", cache_key)
                            if self.knowledge_store and self.snapshot_id is not None else None)
         if cached_analysis is not None:
@@ -348,7 +348,7 @@ class DatabaseAssistant:
                     reduced_columns = [
                         {key: column.get(key) for key in
                          ("column", "column_name", "data_type", "is_nullable",
-                          "semantic_tokens", "sample_value_kinds")
+                          "semantic_tokens", "semantic_roles", "sample_value_kinds")
                          if key in column}
                         for column in columns[:12] if isinstance(column, dict)
                     ]
