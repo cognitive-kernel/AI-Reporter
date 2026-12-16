@@ -249,3 +249,33 @@ def test_discovery_runs_read_only_business_concept_validation():
     assert connection.value.timeout == 13
     assert "COUNT_BIG(*)" in connection.value.sql
     assert connection.value.closed is True
+
+
+
+def test_explicit_first_twenty_table_names_uses_catalog_without_semantic_discovery():
+    snapshot = {"catalog": {"table_details": [
+        {"schema_name": "z_schema", "table_name": "ZTable"},
+        {"schema_name": "dbo", "table_name": "TableB"},
+        {"schema_name": "dbo", "table_name": "TableA"},
+    ]}}
+
+    result = DatabaseAssistant._answer_table_list("20 جدول اول دیتابیس رو اسمشون رو بده", snapshot)
+
+    assert result["data"]["returned_count"] == 3
+    assert [item["qualified_name"] for item in result["data"]["tables"]] == [
+        "[dbo].[TableA]", "[dbo].[TableB]", "[z_schema].[ZTable]",
+    ]
+    assert result["sql"] is None
+    assert "semantic" not in result["data"]["source"]
+
+
+def test_explicit_table_list_parses_persian_digit_and_caps_requested_limit():
+    snapshot = {"catalog": {"table_details": [
+        {"schema_name": "dbo", "table_name": f"T{i:03d}"} for i in range(1, 31)
+    ]}}
+
+    result = DatabaseAssistant._answer_table_list("۲۰ جدول اول", snapshot)
+
+    assert result["data"]["returned_count"] == 20
+    assert result["data"]["tables"][0]["table"] == "T001"
+    assert result["data"]["tables"][-1]["table"] == "T020"
