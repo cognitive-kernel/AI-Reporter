@@ -96,3 +96,7 @@ def test_opaque_schema_benchmark_measures_false_positive_overlap_candidates():
     assert metrics["false_negative_count"] == 0
     assert metrics["precision"] == pytest.approx(1 / 3)
     assert metrics["recall"] == 1.0
+    assert all(item["max_shared_value_fanout"] == 3
+               for item in predicted["relationships"])
+    assert all(item["confidence"] == "low"
+               for item in predicted["relationships"])
