@@ -16,6 +16,21 @@ ROLE_TERMS = {
     "supplier": {"supplier", "vendor", "provider", "فروشنده", "تامین", "تأمین"},
     "product": {"product", "item", "material", "goods", "کالا", "محصول", "اقلام", "جنس"},
 }
+ROLE_VALUE_TERMS = {
+    "sales": {"sales"},
+    "purchase": {"purchase"},
+    "inventory": {"inventory"},
+    "finance": {"finance", "payment"},
+    "customer": {"customer"},
+    "supplier": {"supplier"},
+    "product": {"product"},
+}
+
+DATE_TYPES = {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time"}
+NUMERIC_TYPES = {"tinyint", "smallint", "int", "bigint", "decimal", "numeric",
+                 "money", "smallmoney", "float", "real"}
+TEXT_TYPES = {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}
+
 ROLE_COLUMNS = {
     "sales": {"document", "amount", "date", "customer", "product"},
     "purchase": {"document", "amount", "date", "supplier", "product"},
@@ -39,16 +54,37 @@ def _tokens(value):
     return set(re.findall(r"[\w]+", raw.casefold()))
 
 
-def _table_signals(table):
+def _table_signals(table, data_link_count=0):
     table_tokens = _tokens(" ".join(table.get("semantic_tokens", [])))
     table_tokens |= _tokens(table.get("table"))
     columns = table.get("columns", [])
     column_roles = set()
+    value_roles = set()
+    date_count = numeric_count = text_count = 0
+    high_cardinality = False
     for column in columns:
         column_roles.update(column.get("semantic_roles", []))
+        value_roles.update(
+            (column.get("sample_value_semantics") or {}).get("concepts", [])
+        )
+        data_type = str(column.get("data_type") or "").casefold()
+        date_count += int(data_type in DATE_TYPES)
+        numeric_count += int(data_type in NUMERIC_TYPES)
+        text_count += int(data_type in TEXT_TYPES)
+        high_cardinality = high_cardinality or (
+            (column.get("sample_distinct_ratio") or 0) >= 0.8
+            and (column.get("sample_distinct_count") or 0) >= 3
+        )
     fk_count = int(table.get("relationship_count") or 0)
-    return table_tokens, column_roles, fk_count
-
+    total_links = fk_count + int(data_link_count or 0)
+    shape_families = set()
+    if date_count and numeric_count and total_links:
+        shape_families.add("transactional_data_shape")
+    if high_cardinality and text_count and total_links:
+        shape_families.add("referenced_entity_shape")
+    if date_count and numeric_count and total_links >= 2:
+        shape_families.add("multi_relation_movement_shape")
+    return table_tokens, column_roles, fk_count, value_roles, total_links, shape_families
 
 def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
     """Return explainable business-role hypotheses and header/detail candidates."""
@@ -56,28 +92,69 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
     allowed_ids = {str(value) for value in candidate_ids} if candidate_ids is not None else None
     tables = [item for item in profile.get("tables", []) if isinstance(item, dict)]
     identities = profile.get("table_identity_map", {})
+    data_link_counts = defaultdict(int)
+    for link in (profile.get("data_relationships") or {}).get("relationships", []):
+        data_link_counts[str(link.get("from_table_id"))] += 1
+        data_link_counts[str(link.get("to_table_id"))] += 1
+
     hypotheses = []
     features_by_id = {}
 
     for table in tables:
         table_id = str(table.get("table_id") or "")
-        tokens, column_roles, fk_count = _table_signals(table)
+        tokens, column_roles, fk_count, value_roles, total_links, shape_families = (
+            _table_signals(table, data_link_counts.get(table_id, 0))
+        )
         role_scores = {}
         role_evidence = {}
         for role, terms in ROLE_TERMS.items():
             name_hits = sorted(tokens & terms)
             column_hits = sorted(column_roles & ROLE_COLUMNS.get(role, set()))
-            score = len(name_hits) * 2 + len(column_hits) * 3
+            value_hits = sorted(value_roles & ROLE_VALUE_TERMS.get(role, set()))
+            structural_hits = sorted(shape_families & (
+                {"transactional_data_shape", "multi_relation_movement_shape"}
+                if role in {"sales", "purchase", "inventory", "finance"}
+                else {"referenced_entity_shape"} if role in {"customer", "supplier", "product"}
+                else set()
+            ))
+            score = (
+                len(name_hits) * 2 + len(column_hits) * 3
+                + len(value_hits) * 4 + len(structural_hits) * 3
+                + min(total_links, 3)
+            )
             evidence = []
             if name_hits:
                 evidence.append({"kind": "object_name_tokens", "matches": name_hits})
             if column_hits:
                 evidence.append({"kind": "semantic_column_roles", "matches": column_hits})
+            if value_hits:
+                evidence.append({
+                    "kind": "sampled_value_semantics",
+                    "matches": value_hits,
+                    "matched_terms": {
+                        column.get("column"): (
+                            column.get("sample_value_semantics") or {}
+                        ).get("matched_terms", {}).get(role, [])
+                        for column in table.get("columns", [])
+                        if role in (column.get("sample_value_semantics") or {}).get("concepts", [])
+                    },
+                })
+            if structural_hits:
+                evidence.append({
+                    "kind": "data_shape_and_relationships",
+                    "matches": structural_hits,
+                    "relationship_count": total_links,
+                })
             if fk_count:
                 evidence.append({"kind": "foreign_key_degree", "count": fk_count})
-                score += min(fk_count, 3)
-            # FK degree is supporting structure, not proof of a business role.
-            independent_families = int(bool(name_hits)) + int(bool(column_hits))
+            if data_link_counts.get(table_id):
+                evidence.append({
+                    "kind": "sampled_value_relationship_degree",
+                    "count": data_link_counts[table_id],
+                })
+            independent_families = sum(bool(value) for value in (
+                name_hits, column_hits, value_hits, structural_hits
+            ))
             if score >= 3 and independent_families >= 2:
                 role_scores[role] = score
                 role_evidence[role] = evidence
@@ -151,7 +228,7 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
 
     lifecycle = discover_document_lifecycle(profile, snapshot)
     return {
-        "method": "catalog_names_semantic_column_roles_and_foreign_key_evidence_v1",
+        "method": "multi_family_catalog_sample_values_and_relationship_evidence_v2",
         "concepts": {key: value for key, value in sorted(concepts.items())},
         "header_detail_candidates": header_detail,
         "document_lifecycle": lifecycle,
