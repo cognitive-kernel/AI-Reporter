@@ -42,6 +42,17 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 <p class="muted">درباره اشیای دیتابیس، جدول‌ها، ستون‌ها، روابط، کلیدها، ایندکس‌ها، رویه‌ها، توابع، تریگرها، مجوزها یا داده‌های واقعی سؤال کنید. برای نمودار، نوع نمودار و محورهای موردنظر را در سؤال مشخص کنید.</p>
 <textarea id="question" rows="3" placeholder="مثلاً فروش هر ماه را به‌صورت نمودار ستونی گزارش کن؛ یا ساختار جدول‌های مربوط به سفارش را توضیح بده."></textarea>
 <button id="ask">تهیه گزارش</button><div id="answer"></div><div id="chart" class="chart-wrap"></div><div id="data"></div>
+<details><summary>حافظه معنایی و اصلاح تشخیص‌ها</summary>
+<p class="muted">اگر نقش یک جدول، ستون یا رابطه اشتباه تشخیص داده شد، اصلاح را برای همین دیتابیس ثبت کنید تا در پرسش‌های بعدی اعمال شود.</p>
+<div class="grid">
+<div><label>نوع شیء</label><select id="semantic_object_type"><option value="table">جدول</option><option value="column">ستون</option><option value="relationship">رابطه</option></select></div>
+<div><label>شناسه کامل شیء</label><input id="semantic_object_key" placeholder="[dbo].[T041] یا [dbo].[T041].[A1]"></div>
+<div><label>نقش تأییدشده</label><input id="semantic_confirmed_role" placeholder="مثلاً sales_header"></div>
+<div><label>توضیح (اختیاری)</label><input id="semantic_note" maxlength="2000"></div>
+</div>
+<div class="actions"><button id="saveSemanticCorrection">ثبت اصلاح معنایی</button><button id="loadSemanticCorrections" class="secondary">نمایش اصلاحات ذخیره‌شده</button></div>
+<div id="semanticMemoryResult" class="muted"></div>
+</details>
 </section>
 <script>
 const $=id=>document.getElementById(id);
@@ -110,6 +121,8 @@ const coverage=document.createElement('p');coverage.className='muted';coverage.t
 if(r.coverage?.limitations?.length){const list=document.createElement('ul');r.coverage.limitations.forEach(item=>{const li=document.createElement('li');li.textContent=item;list.append(li)});wrap.append(list)}root.append(wrap)}
 $('scan').onclick=async()=>{try{$('scanResult').textContent='در حال اسکن...';const r=await api('/api/database/scan',credentials());renderScanResult(r)}catch(e){$('scanResult').textContent=e.message}};
 $('ask').onclick=async()=>{try{$('answer').textContent='در حال تهیه گزارش...';$('chart').innerHTML='';$('data').innerHTML='';const r=await api('/api/assistant/ask',{...credentials(),model:$('model').value,question:$('question').value});$('answer').textContent=r.answer||'';if(r.sql){const pre=document.createElement('pre');pre.textContent=r.sql;$('answer').append(pre)}showTable(r.data);drawChart(r.chart,r.data?.rows)}catch(e){$('answer').textContent=e.message}};
+$('saveSemanticCorrection').onclick=async()=>{try{const c=credentials();const r=await api('/api/database/semantic-memory',{host:c.host,port:c.port,database:c.database,object_type:$('semantic_object_type').value,object_key:$('semantic_object_key').value,confirmed_role:$('semantic_confirmed_role').value,note:$('semantic_note').value});$('semanticMemoryResult').textContent='اصلاح ذخیره شد؛ تعداد اصلاحات فعال: '+r.corrections.length;$('loadSemanticCorrections').click()}catch(e){$('semanticMemoryResult').textContent=e.message}};
+$('loadSemanticCorrections').onclick=async()=>{try{const c=credentials(),q=new URLSearchParams({host:c.host,port:String(c.port),database:c.database});const r=await api('/api/database/semantic-memory?'+q.toString());const lines=r.corrections.map(x=>x.object_type+' | '+x.object_key+' → '+x.confirmed_role+(x.note?' ('+x.note+')':''));$('semanticMemoryResult').textContent=lines.length?lines.join('\\n'):'اصلاح ذخیره‌شده‌ای برای این دیتابیس وجود ندارد.'}catch(e){$('semanticMemoryResult').textContent=e.message}};
 async function initialize(){await loadSettings();await refreshHealth();await loadSavedScan()}
 $('model').addEventListener('change',async()=>{if(!$('model').value)return;try{await api('/api/settings',settingsPayload(),'PUT');$('settingsResult').textContent='مدل انتخاب‌شده ذخیره شد.'}catch(e){$('settingsResult').textContent=e.message}});
 initialize();
