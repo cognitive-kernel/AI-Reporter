@@ -21,7 +21,9 @@ def attach_relationship_evidence(analysis, profile, snapshot, connection=None, t
         discover_unconstrained_relationships,
     )
     analysis["unconstrained_relationship_evidence"] = (
-        discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200)
+        discover_unconstrained_relationships(
+            profile, candidate_ids, max_pairs=200, snapshot=snapshot
+        )
     )
     analysis["sampled_value_relationship_evidence"] = profile.get(
         "data_relationships",
