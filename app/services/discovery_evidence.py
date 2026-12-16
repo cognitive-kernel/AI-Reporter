@@ -22,8 +22,9 @@ def attach_relationship_evidence(analysis, profile, snapshot, connection=None, t
     analysis["unconstrained_relationship_evidence"] = (
         discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200)
     )
-    from app.analysis.business_concepts import discover_business_concepts
-    analysis["business_concept_evidence"] = discover_business_concepts(profile, snapshot)
+    if not analysis.get("business_concept_evidence"):
+        from app.analysis.business_concepts import discover_business_concepts
+        analysis["business_concept_evidence"] = discover_business_concepts(profile, snapshot)
     if connection is not None:
         from app.analysis.business_concept_validator import (
             validate_business_concept_candidates,
