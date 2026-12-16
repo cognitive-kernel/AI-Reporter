@@ -2,8 +2,8 @@ from app.analysis.relationship_validator import validate_sample_value_relationsh
 
 
 class FakeCursor:
-    def __init__(self, count=3, fail=False):
-        self.count = count
+    def __init__(self, counts=None, fail=False):
+        self.counts = list(counts or [3, 3])
         self.fail = fail
         self.calls = []
         self.timeout = None
@@ -15,7 +15,7 @@ class FakeCursor:
         self.calls.append((sql, tuple(params)))
 
     def fetchone(self):
-        return (self.count,)
+        return (self.counts.pop(0),)
 
     def close(self):
         self.closed = True
@@ -59,7 +59,7 @@ def _evidence():
     return sampled, evidence, snapshot
 
 
-def test_validates_opaque_column_relationship_with_parameterized_read_only_queries():
+def test_validates_opaque_column_relationship_against_all_sampled_values():
     sampled, evidence, snapshot = _evidence()
     cursor = FakeCursor()
 
@@ -71,6 +71,8 @@ def test_validates_opaque_column_relationship_with_parameterized_read_only_queri
     assert link["verified"] is True
     assert link["confidence"] == "high"
     assert link["validation_status"] == "validated_read_only_join"
+    assert link["validation"]["left_to_right_sample_coverage"] == 1.0
+    assert link["validation"]["right_to_left_sample_coverage"] == 1.0
     assert result["validated_relationship_count"] == 1
     assert len(cursor.calls) == 2
     assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
@@ -79,6 +81,24 @@ def test_validates_opaque_column_relationship_with_parameterized_read_only_queri
     assert "101" not in repr(result)
     assert cursor.timeout == 5
     assert cursor.closed is True
+
+
+def test_detects_orphaned_values_in_one_direction():
+    sampled, evidence, snapshot = _evidence()
+    sampled[0]["values"].add("104")
+    sampled[0]["raw_values"]["104"] = 104
+    cursor = FakeCursor(counts=[3, 3])
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is False
+    assert link["validation_status"] == "probable_only_live_join_not_confirmed"
+    assert link["validation"]["left_to_right_sample_coverage"] == 0.75
+    assert link["validation"]["left_to_right_orphan_count"] == 1
+    assert cursor.calls[0][1] == (101, 102, 103, 104)
 
 
 def test_rejects_columns_not_present_in_catalog_without_running_sql():
