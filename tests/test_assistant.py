@@ -119,3 +119,23 @@ def test_assistant_replaces_summary_with_unsupported_numeric_claims():
     assert result["claim_validation"]["valid"] is False
     assert result["claim_validation"]["unsupported"] == ["999"]
     assert result["answer"] == "پرس‌وجوی SQL اجرا شد و 1 ردیف برگرداند."
+
+
+@pytest.mark.parametrize("sql", [
+    "SELECT secret FROM dbo.Orders",
+    "SELECT id FROM dbo.FakeOrders",
+])
+def test_assistant_rejects_sql_references_outside_scanned_catalog(sql):
+    ollama = FakeOllama([
+        __import__("json").dumps({"sql": sql, "explanation": ""}),
+    ])
+    connection = FakeConnection()
+
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        connection, "show me order data", _snapshot()
+    )
+
+    assert result["sql"] is None
+    assert result["data"]["validation"] == "catalog_reference_rejected"
+    assert "کاتالوگ" in result["answer"]
+    assert connection.cursor_called is False
