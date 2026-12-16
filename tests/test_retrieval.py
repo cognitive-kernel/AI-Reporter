@@ -98,7 +98,7 @@ def test_prompt_budget_also_compacts_attached_data_profile():
 
 
 
-def test_persian_profit_loss_retrieves_opaque_named_financial_measure_columns():
+def test_schema_retriever_does_not_depend_on_static_profit_loss_synonyms():
     snapshot = {"catalog": {
         "objects": [{
             "schema_name": "dbo", "name": "X123", "type_desc": "USER_TABLE",
@@ -115,7 +115,6 @@ def test_persian_profit_loss_retrieves_opaque_named_financial_measure_columns():
 
     result = SchemaRetriever().retrieve(snapshot, "سود و زیان را چطور محاسبه کنم؟")
 
-    assert [row["name"] for row in result["relevant_objects"]] == ["X123"]
-    assert {row["column_name"] for row in result["relevant_columns"]} == {
-        "NetRevenue", "CostOfGoodsSold", "OperatingExpense",
-    }
+    assert result["relevant_objects"] == []
+    assert result["relevant_columns"] == []
+    assert result["object_index"][0]["name"] == "X123"
