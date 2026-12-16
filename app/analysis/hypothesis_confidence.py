@@ -43,8 +43,6 @@ def assess_relationship_hypothesis(link):
     for key in ("left_to_right_orphan_count", "right_to_left_orphan_count"):
         if int(validation.get(key) or 0) > 0:
             contradictions.append(key)
-    if status in {"query_failed", "probable_only_live_join_not_confirmed"}:
-        contradictions.append(status)
     if validated:
         evidence.append({"kind": "read_only_validation"})
     sampled_rows = max(
