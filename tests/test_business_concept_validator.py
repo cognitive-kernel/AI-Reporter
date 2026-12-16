@@ -128,3 +128,27 @@ def test_validator_rejects_unknown_concept_and_invalid_limits():
         pass
     else:
         raise AssertionError("invalid timeout must be rejected")
+
+
+
+class FailingCursor(FakeCursor):
+    def execute(self, sql):
+        self.executed.append(sql)
+        raise RuntimeError("HYT00 query timeout expired")
+
+
+def test_validator_exposes_bounded_sql_diagnostics_without_marking_hypothesis_valid():
+    cursor = FailingCursor()
+    concepts, profile, snapshot = _inputs()
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    item = result["results"][0]
+    assert item["status"] == "query_failed"
+    assert item["error_type"] == "RuntimeError"
+    assert item["sqlstate"] == "HYT00"
+    assert item["error_message"] == "HYT00 query timeout expired"
+    assert item["validated"] is False
+    assert cursor.closed is True
