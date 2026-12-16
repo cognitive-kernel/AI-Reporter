@@ -282,7 +282,7 @@ class DatabaseAssistant:
                                     for table in all_tables),
                 key=lambda item: (item[0], item[1].get("relationship_count", 0),
                                   item[1].get("approximate_row_count") or 0), reverse=True)
-        selected_tables = [item[1] for item in ranked_tables[:40]]
+        selected_tables = [item[1] for item in ranked_tables[:8]]
         id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key
                           for key, value in profile["table_identity_map"].items()}
         candidate_ids = {item["table_id"] for item in selected_tables}
