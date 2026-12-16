@@ -55,6 +55,7 @@ def test_assistant_generates_executes_and_summarizes_select():
     assert result["data"]["rows"] == [{"id": 7}]
     assert result["provenance"]["sql"] == result["sql"]
     assert result["provenance"]["execution"]["row_count"] == 1
+    assert result["claim_validation"]["valid"] is True
     assert result["provenance"]["tables"] == [
         {"database": None, "schema": "dbo", "table": "Orders"}
     ]
@@ -104,3 +105,17 @@ def test_discovery_resolves_anonymous_model_table_id_after_analysis():
     )
     assert "[hidden].[x_17]" in answer
     assert "date and monetary measures" in answer
+
+
+def test_assistant_replaces_summary_with_unsupported_numeric_claims():
+    ollama = FakeOllama([
+        '{"sql":"SELECT id FROM dbo.Orders","explanation":""}',
+        "مجموع فروش 999 است",
+    ])
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        FakeConnection(), "Orders id", _snapshot()
+    )
+
+    assert result["claim_validation"]["valid"] is False
+    assert result["claim_validation"]["unsupported"] == ["999"]
+    assert result["answer"] == "پرس‌وجوی SQL اجرا شد و 1 ردیف برگرداند."
