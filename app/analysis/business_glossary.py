@@ -30,33 +30,6 @@ CONCEPT_TERMS = {
     },
 }
 
-# Query intent only: these terms broaden retrieval across possible P&L sources.
-# They are deliberately not semantic labels or accounting rules.
-# They do not label any database object as revenue, cost, or expense.
-PROFIT_LOSS_QUERY_TERMS = {
-    "fa": [
-        "سود", "زیان", "سود و زیان", "درآمد", "هزینه",
-        "بهای تمام شده", "بهای تمام‌شده", "سود ناخالص", "سود خالص",
-        "فروش", "خرید", "مصرف", "هزینه عملیاتی",
-    ],
-    "en": [
-        "profit", "loss", "profit and loss", "income", "revenue",
-        "expense", "expenses", "cost", "cost of goods sold", "cogs",
-        "gross profit", "net profit", "sales", "purchases",
-        "operating expense",
-    ],
-}
-PROFIT_LOSS_RETRIEVAL_TERMS = {
-    "sales", "sale", "invoice", "billing", "revenue", "income",
-    "purchase", "procurement", "inventory", "stock", "finance",
-    "accounting", "ledger", "payment", "receipt", "expense",
-    "expenses", "cost", "costs", "cogs", "profit", "loss",
-    "فروش", "فاکتور", "درآمد", "خرید", "انبار", "موجودی",
-    "مالی", "حسابداری", "دفتر", "پرداخت", "دریافت", "هزینه",
-    "زیان", "سود", "تمام", "شده", "ناخالص", "خالص",
-}
-
-
 def build_business_glossary(concept_evidence):
     """Return bilingual terms linked to table hypotheses and their evidence."""
     concepts = (concept_evidence or {}).get("concepts", {})
@@ -97,29 +70,12 @@ def build_business_glossary(concept_evidence):
 
 
 def expand_business_terms(question):
-    """Expand business intents for lexical retrieval without asserting object roles."""
+    """Return only literal question tokens; semantic expansion belongs to the LLM."""
     import re
 
-    normalized = str(question).translate(str.maketrans(
+    normalized = str(question or "").translate(str.maketrans(
         "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
     )).replace("ي", "ی").replace("ك", "ک")
     normalized = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", normalized)
     normalized = normalized.replace("_", " ").casefold()
-    tokens = set(re.findall(r"[\w]+", normalized))
-    expanded = set(tokens)
-
-    profit_loss_phrases = PROFIT_LOSS_QUERY_TERMS["fa"] + PROFIT_LOSS_QUERY_TERMS["en"]
-    if any(phrase.casefold() in normalized for phrase in profit_loss_phrases):
-        expanded.update(PROFIT_LOSS_RETRIEVAL_TERMS)
-
-    for terms in CONCEPT_TERMS.values():
-        phrases = terms["fa"] + terms["en"]
-        phrase_tokens = [
-            set(re.findall(r"[\w]+", phrase.casefold().replace("_", " ")))
-            for phrase in phrases
-        ]
-        if any((phrase in normalized) or (part and part <= tokens)
-               for phrase, part in zip(phrases, phrase_tokens, strict=True)):
-            for part in phrase_tokens:
-                expanded.update(part)
-    return expanded
+    return set(re.findall(r"[\\w]+", normalized))
