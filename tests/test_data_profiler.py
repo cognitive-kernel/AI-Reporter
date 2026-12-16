@@ -295,3 +295,55 @@ def test_profiler_does_not_treat_pin_substring_inside_shipping_as_sensitive():
     assert [item["column"] for item in result["tables"][0]["columns"]] == [
         "shipping_method"
     ]
+
+
+def test_profiler_discovers_value_links_between_opaque_columns():
+    class MultiTableCursor:
+        def __init__(self):
+            self.sql = []
+            self.closed = False
+
+        def execute(self, query):
+            self.sql.append(query)
+
+        def fetchmany(self, size):
+            if "[opaque_parent]" in self.sql[-1]:
+                return [(101,), (102,), (103,), (104,)]
+            return [(101,), (102,), (103,), (999,)]
+
+        def close(self):
+            self.closed = True
+
+    class MultiTableConnection:
+        def __init__(self):
+            self.value = MultiTableCursor()
+
+        def cursor(self):
+            return self.value
+
+    connection = MultiTableConnection()
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "opaque_parent"},
+            {"schema_name": "s", "table_name": "unrelated_name"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": "opaque_parent",
+             "column_name": "A1", "data_type": "bigint"},
+            {"schema_name": "s", "object_name": "unrelated_name",
+             "column_name": "B7", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(sample_rows=4).profile(connection, snapshot)
+
+    links = result["data_relationships"]["relationships"]
+    assert len(links) == 1
+    assert links[0]["evidence_type"] == "sampled_value_overlap"
+    assert links[0]["from_table"]["column"] == "A1"
+    assert links[0]["to_table"]["column"] == "B7"
+    assert links[0]["verified"] is False
+    assert result["raw_values_disclosed"] is False
+    assert "101" not in repr(result)
+    assert connection.value.closed is True
