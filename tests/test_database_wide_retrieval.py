@@ -314,3 +314,39 @@ def test_profile_retrieval_does_not_choose_arbitrary_tables_without_evidence():
     assert DatabaseAssistant._rank_profile_tables(
         profile, "موضوعی که هیچ شاهدی ندارد", limit=8
     ) == []
+
+def test_opaque_financial_measure_candidate_is_ranked_from_numeric_shape_and_links():
+    profile = {
+        "tables": [
+            {
+                "table_id": "T00001", "schema": "s", "table": "X123",
+                "relationship_count": 2,
+                "columns": [
+                    {"column": "A1", "data_type": "decimal",
+                     "sample_value_kinds": {"numeric": 8}},
+                    {"column": "B7", "data_type": "money",
+                     "sample_value_kinds": {"numeric": 8}},
+                    {"column": "C4", "data_type": "numeric",
+                     "sample_value_kinds": {"numeric": 8}},
+                ],
+            },
+            {
+                "table_id": "T00002", "schema": "s", "table": "Q9",
+                "relationship_count": 0,
+                "columns": [
+                    {"column": "D3", "data_type": "nvarchar",
+                     "sample_value_kinds": {"text": 8}},
+                ],
+            },
+        ],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = DatabaseAssistant._rank_profile_tables(
+        profile, "a completely different wording", limit=8
+    )
+
+    assert result
+    assert result[0]["table"] == "X123"
+    assert result[0]["retrieval_evidence"]["numeric_columns"] == 3
+    assert all(item["table"] != "Q9" for item in result)
