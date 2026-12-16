@@ -69,10 +69,7 @@ class SchemaRetriever:
             )
             ranked.append((score, key, obj))
         ranked.sort(key=lambda item: (item[0], str(item[1])), reverse=True)
-        if ranked and any(item[0] for item in ranked):
-            chosen = [item for item in ranked if item[0]][:self.max_objects]
-        else:
-            chosen = ranked[:min(self.max_objects, 25)]
+        chosen = [item for item in ranked if item[0]][:self.max_objects]
         selected = {item[1] for item in chosen}
         result = {
             "object_index": [
