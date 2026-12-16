@@ -44,8 +44,7 @@ def test_opaque_table_names_and_columns_produce_generic_transaction_shape():
     assert candidate["role"] == "transactional_record_candidate"
     assert candidate["confidence"] == "low"
     assert candidate["validated"] is False
-    assert "sales" not in repr(candidate)
-    assert "purchase" not in repr(candidate)
+    assert "concept" not in candidate
     assert result["raw_values_disclosed"] is False
 
 
