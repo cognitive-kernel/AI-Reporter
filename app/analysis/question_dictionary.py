@@ -64,12 +64,25 @@ def build_question_dictionary(question, sql, semantic_dictionary=None, snapshot_
     fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
     intent = str(intent_data.get("intent") or "").strip()[:500]
     concepts = _bounded_strings(intent_data.get("concepts"), 12)
+    semantic_shape = {
+        "operation": str(intent_data.get("operation") or "").strip()[:80],
+        "measures": _bounded_strings(intent_data.get("measures"), 12),
+        "dimensions": _bounded_strings(intent_data.get("dimensions"), 12),
+        "formula_components": _bounded_strings(
+            intent_data.get("formula_components"), 16
+        ),
+        "evidence_requirements": _bounded_strings(
+            intent_data.get("evidence_requirements"), 12
+        ),
+        "ambiguities": _bounded_strings(intent_data.get("ambiguities"), 8),
+    }
     return {
         "version": DICTIONARY_VERSION,
         "snapshot_id": snapshot_id,
         "question_fingerprint": fingerprint,
         "intent": intent,
         "concepts": concepts,
+        **semantic_shape,
         "tables": tables[:40],
         "columns": columns[:100],
         "operations": {
@@ -152,6 +165,16 @@ def build_unresolved_dictionary(question, semantic_dictionary=None, snapshot_id=
         "question_fingerprint": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
         "intent": str(intent_data.get("intent") or "unresolved")[:500],
         "concepts": _bounded_strings(intent_data.get("concepts"), 12),
+        "operation": str(intent_data.get("operation") or "").strip()[:80],
+        "measures": _bounded_strings(intent_data.get("measures"), 12),
+        "dimensions": _bounded_strings(intent_data.get("dimensions"), 12),
+        "formula_components": _bounded_strings(
+            intent_data.get("formula_components"), 16
+        ),
+        "evidence_requirements": _bounded_strings(
+            intent_data.get("evidence_requirements"), 12
+        ),
+        "ambiguities": _bounded_strings(intent_data.get("ambiguities"), 8),
         "tables": [],
         "columns": [],
         "operations": {},
