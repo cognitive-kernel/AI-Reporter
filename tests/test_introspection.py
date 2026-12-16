@@ -88,12 +88,12 @@ def test_catalog_summary_counts_views_and_procedures_from_type_breakdown():
 
     summary = _catalog_summary(
         objects=[
-            {"type": "V", "type_desc": "VIEW"},
-            {"type": "V", "type_desc": "VIEW"},
-            {"type": "P", "type_desc": "SQL_STORED_PROCEDURE"},
-            {"type": "P", "type_desc": "SQL_STORED_PROCEDURE"},
-            {"type": "P", "type_desc": "SQL_STORED_PROCEDURE"},
-            {"type": "U", "type_desc": "USER_TABLE"},
+            {"type": "V ", "type_desc": "VIEW"},
+            {"type": "V ", "type_desc": "VIEW"},
+            {"type": "P ", "type_desc": "SQL_STORED_PROCEDURE"},
+            {"type": "P ", "type_desc": "SQL_STORED_PROCEDURE"},
+            {"type": "P ", "type_desc": "SQL_STORED_PROCEDURE"},
+            {"type": "U ", "type_desc": "USER_TABLE"},
         ],
         table_details=[{"table_name": "T1"}],
     )
