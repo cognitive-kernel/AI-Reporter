@@ -256,7 +256,8 @@ class DatabaseAssistant:
                 "Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. "
                 "Confidence low/medium/high. If evidence is insufficient return role unknown. "
                 "Non-FK column-name/type matches are only probable hints, never proven joins; "
-                "do not present them as verified relationships."
+                "do not present them as verified relationships. Structural-role hypotheses "
+                "are unvalidated and must not be presented as confirmed business meaning."
             ),
         }
         try:
