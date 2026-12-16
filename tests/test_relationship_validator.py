@@ -83,7 +83,7 @@ def test_validates_opaque_column_relationship_with_parameterized_read_only_queri
 
 def test_rejects_columns_not_present_in_catalog_without_running_sql():
     sampled, evidence, snapshot = _evidence()
-    evidence["relationships"][0]["to_table"]["column"] = "UNKNOWN"
+    snapshot["catalog"]["columns"] = snapshot["catalog"]["columns"][:1]
     cursor = FakeCursor()
 
     result = validate_sample_value_relationships(
