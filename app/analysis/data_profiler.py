@@ -163,8 +163,10 @@ class DataProfiler:
                             non_null = [value for value in values if value is not None]
                             kinds = Counter(_value_kind(value) for value in non_null)
                             data_type = str(col.get("data_type") or "").casefold()
+                            from app.analysis.semantic_columns import classify_column
                             value_profiles.append({
                                 "column": str(col["column_name"]),
+                                "semantic_roles": classify_column(col),
                                 "data_type": data_type,
                                 "is_nullable": bool(col.get("is_nullable", True)),
                                 "is_identity": bool(col.get("is_identity", False)),
