@@ -181,7 +181,7 @@ class DatabaseAssistant:
         return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
 
     def _discover_table_role(self, connection, question, snapshot):
-        cache_key = "semantic_discovery_v3:" + question.strip().casefold()
+        cache_key = "semantic_discovery_v4:" + question.strip().casefold()
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
@@ -233,21 +233,33 @@ class DatabaseAssistant:
         for group in synonym_groups:
             if tokens & group:
                 expanded.update(group)
+        data_links = (profile.get("data_relationships") or {}).get("relationships", [])
+        data_link_counts = {}
+        for link in data_links:
+            for table_id in (link.get("from_table_id"), link.get("to_table_id")):
+                if table_id:
+                    data_link_counts[table_id] = data_link_counts.get(table_id, 0) + 1
         ranked_tables = []
         for table in all_tables:
             table_tokens = set(table.get("semantic_tokens", []))
             column_tokens = set()
             for column in table.get("columns", []):
                 column_tokens.update(column.get("semantic_tokens", []))
-            score = len(expanded & table_tokens) * 12 + len(expanded & column_tokens) * 4
+            data_link_count = data_link_counts.get(table.get("table_id"), 0)
+            score = (
+                len(expanded & table_tokens) * 12
+                + len(expanded & column_tokens) * 4
+                + min(data_link_count, 5) * 8
+            )
             if score:
                 ranked_tables.append((score, table))
         ranked_tables.sort(key=lambda item: (item[0], item[1].get("relationship_count", 0),
                                                item[1].get("approximate_row_count") or 0),
                            reverse=True)
         if not ranked_tables:
-            ranked_tables = sorted(((0, table) for table in all_tables),
-                key=lambda item: (item[1].get("relationship_count", 0),
+            ranked_tables = sorted(((data_link_counts.get(table.get("table_id"), 0) * 8, table)
+                                    for table in all_tables),
+                key=lambda item: (item[0], item[1].get("relationship_count", 0),
                                   item[1].get("approximate_row_count") or 0), reverse=True)
         selected_tables = [item[1] for item in ranked_tables[:40]]
         id_by_identity = {(value["schema"].casefold(), value["table"].casefold()): key
@@ -274,6 +286,7 @@ class DatabaseAssistant:
             "candidates": compact_candidates,
             "relationship_graph": relationship_graph,
             "indirect_relationship_paths": relationship_evidence["indirect_paths"],
+            "sampled_value_relationships": data_links,
             "unconstrained_relationships": __import__(
                 "app.analysis.unconstrained_relationships",
                 fromlist=["discover_unconstrained_relationships"],
@@ -294,7 +307,9 @@ class DatabaseAssistant:
                 "Identify the requested business-data table(s). Table, schema and column "
                 "names are meaningful semantic evidence and must be considered together "
                 "with data types, sampled value kinds, row counts, cardinality and FK links. "
-                "Do not rely on names alone: confirm with structural and data-shape evidence. "
+                "Do not rely on names alone. Sampled-value overlaps between columns with "
+                "different names are independent probabilistic join evidence; consider them "
+                "alongside row shapes, cardinality, dates, measures and graph structure. "
                 "Return JSON: role, tables [{table_id,reason,confidence}], evidence, uncertainty. "
                 "Confidence low/medium/high. If evidence is insufficient return role unknown. "
                 "Non-FK column-name/type matches are only probable hints, never proven joins; "
@@ -307,8 +322,10 @@ class DatabaseAssistant:
             raw = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "You are a database forensic analyst. Analyze semantic object names, "
-                    "column names, SQL types, value-shape evidence and relationships. "
-                    "Names are evidence, not proof. Return JSON only."
+                    "column names, SQL types, actual sampled value-overlap evidence, "
+                    "value-shape evidence and relationships. Names are evidence, not proof. "
+                    "A sampled overlap is probabilistic, not a verified foreign key. "
+                    "Return JSON only."
                 )},
                 {"role": "user", "content": prompt_json},
             ], response_format="json")
@@ -437,6 +454,7 @@ class DatabaseAssistant:
                 if isinstance(path, dict)
             ]
             compact.pop("unconstrained_relationships", None)
+            compact.pop("sampled_value_relationships", None)
             compact.pop("business_concept_hypotheses", None)
             compact.pop("structural_role_hypotheses", None)
             compact.pop("search_scope", None)
