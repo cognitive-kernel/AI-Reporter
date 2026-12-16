@@ -303,3 +303,18 @@ def test_detail_report_is_not_forced_to_use_aggregate_sql():
         "فهرست فاکتورهای امروز",
         "SELECT InvoiceNo, DocumentDate FROM dbo.T1",
     )
+
+
+def test_resolve_persian_calendar_dates_to_gregorian_iso():
+    from app.services.assistant import resolve_persian_dates
+
+    assert resolve_persian_dates("گزارش از ۱۴۰۵/۰۷/۲۹ تا 1405-07-30") == [
+        {"jalali": "1405/07/29", "gregorian": "2026-10-21"},
+        {"jalali": "1405/07/30", "gregorian": "2026-10-22"},
+    ]
+
+
+def test_resolve_persian_dates_ignores_invalid_calendar_dates():
+    from app.services.assistant import resolve_persian_dates
+
+    assert resolve_persian_dates("تاریخ 1405/13/01 و 1405/12/30") == []
