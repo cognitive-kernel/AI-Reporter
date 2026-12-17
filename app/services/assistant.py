@@ -107,6 +107,17 @@ class DatabaseAssistant:
             index = self.knowledge_store.get_cached_analysis(
                 self.snapshot_id, "question_dictionary", "recent"
             ) or []
+            previous = next((
+                item for item in index
+                if isinstance(item, dict)
+                and item.get("question_fingerprint") == entry.get("question_fingerprint")
+            ), None)
+            if (
+                previous
+                and previous.get("evidence_status") == "query_references_validated_against_snapshot"
+                and entry.get("evidence_status") == "insufficient_evidence"
+            ):
+                return previous
             index = [
                 item for item in index
                 if not isinstance(item, dict)
@@ -377,16 +388,17 @@ class DatabaseAssistant:
                     "provenance": provenance, "claim_validation": claim_validation,
                     "semantic_dictionary": dictionary_entry, "chart": chart}
         except (OllamaError, ValueError) as exc:
-            self._save_unresolved_dictionary(
-                question,
-                payload.get("semantic_dictionary")
-                if isinstance(locals().get("payload"), dict)
-                else {
-                    "intent": "unresolved database question",
-                    "operation": "semantic_analysis",
-                    "ambiguities": ["The language-model analysis did not complete."],
-                },
-            )
+            if not isinstance(locals().get("dictionary_entry"), dict):
+                self._save_unresolved_dictionary(
+                    question,
+                    payload.get("semantic_dictionary")
+                    if isinstance(locals().get("payload"), dict)
+                    else {
+                        "intent": "unresolved database question",
+                        "operation": "semantic_analysis",
+                        "ambiguities": ["The language-model analysis did not complete."],
+                    },
+                )
             raise AssistantError(str(exc)) from exc
 
     @staticmethod
