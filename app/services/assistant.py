@@ -195,6 +195,64 @@ class DatabaseAssistant:
             try:
                 context_payload = json.loads(schema_context)
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
+                from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
+                semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+                semantic_map = (
+                    self.knowledge_store.get_cached_analysis(
+                        self.snapshot_id, "semantic_map", semantic_map_version
+                    )
+                    if self.knowledge_store and self.snapshot_id is not None else None
+                )
+                if semantic_map is None:
+                    semantic_map = build_semantic_map(profile, schema_snapshot)
+                    if self.knowledge_store and self.snapshot_id is not None:
+                        self.knowledge_store.save_cached_analysis(
+                            self.snapshot_id, "semantic_map", semantic_map_version, semantic_map
+                        )
+                semantic_sources = (
+                    (semantic_map.get("business_concept_evidence") or {}).get("hypotheses", [])
+                    + (semantic_map.get("structural_role_evidence") or {}).get("hypotheses", [])
+                    + (semantic_map.get("data_shape_evidence") or {}).get("hypotheses", [])
+                )
+                semantic_sources = sorted(
+                    (item for item in semantic_sources if isinstance(item, dict)),
+                    key=lambda item: (
+                        float(item.get("confidence_score") or 0),
+                        float(item.get("score") or 0),
+                    ),
+                    reverse=True,
+                )
+                candidate_ids = {
+                    str(item.get("table_id")) for item in profile_candidates
+                    if item.get("table_id")
+                }
+                profile_by_id = {
+                    str(item.get("table_id")): item
+                    for item in profile.get("tables", [])
+                    if item.get("table_id")
+                }
+                # Add a small number of independently derived semantic-map
+                # candidates so the fixed structural top-N is not a hard boundary.
+                for hypothesis in semantic_sources:
+                    table_id = str(hypothesis.get("table_id") or "")
+                    if not table_id or table_id in candidate_ids or table_id not in profile_by_id:
+                        continue
+                    restored = profile_by_id[table_id]
+                    profile_candidates.append({
+                        **restored,
+                        "retrieval_method": "versioned_semantic_map_evidence",
+                        "retrieval_evidence": {
+                            "source": "semantic_map",
+                            "role": hypothesis.get("role") or hypothesis.get("concept"),
+                            "confidence": hypothesis.get("confidence"),
+                            "confidence_score": hypothesis.get("confidence_score"),
+                            "evidence": hypothesis.get("evidence", []),
+                        },
+                        "columns": restored.get("columns", [])[:25],
+                    })
+                    candidate_ids.add(table_id)
+                    if len(candidate_ids) >= 20:
+                        break
                 if self.knowledge_store and self.snapshot_id is not None:
                     from app.analysis.question_dictionary import relevant_dictionary_entries
                     dictionary_index = self.knowledge_store.get_cached_analysis(
@@ -237,6 +295,35 @@ class DatabaseAssistant:
                     context_payload["prior_semantic_question_dictionary"] = dictionary_entries
                 context_payload["database_wide_data_profile"] = profile_candidates
                 candidate_ids = {item.get("table_id") for item in profile_candidates}
+                business_evidence = semantic_map.get("business_concept_evidence") or {}
+                structural_evidence = semantic_map.get("structural_role_evidence") or {}
+                shape_evidence = semantic_map.get("data_shape_evidence") or {}
+                context_payload["semantic_map_summary"] = {
+                    "version": semantic_map_version,
+                    "table_count": semantic_map.get("table_count", 0),
+                    "business_concept_hypothesis_count": business_evidence.get("hypothesis_count", 0),
+                    "structural_hypothesis_count": structural_evidence.get("hypothesis_count", 0),
+                    "data_shape_hypothesis_count": shape_evidence.get("hypothesis_count", 0),
+                    "relationship_count": semantic_map.get("data_relationship_count", 0),
+                    "raw_values_disclosed": False,
+                }
+                context_payload["business_concept_hypotheses"] = [
+                    item for item in business_evidence.get("hypotheses", [])
+                    if item.get("table_id") in candidate_ids
+                ][:30]
+                context_payload["structural_role_hypotheses"] = [
+                    item for item in structural_evidence.get("hypotheses", [])
+                    if item.get("table_id") in candidate_ids
+                ][:30]
+                context_payload["data_shape_hypotheses"] = [
+                    item for item in shape_evidence.get("hypotheses", [])
+                    if item.get("table_id") in candidate_ids
+                ][:30]
+                context_payload["header_detail_hypotheses"] = [
+                    item for item in business_evidence.get("header_detail_candidates", [])
+                    if item.get("header_table_id") in candidate_ids
+                    or item.get("detail_table_id") in candidate_ids
+                ][:20]
                 context_payload["sampled_value_relationships"] = [
                     link for link in (profile.get("data_relationships") or {}).get(
                         "relationships", []
@@ -270,8 +357,11 @@ class DatabaseAssistant:
                 "Interpret the user request semantically; do not require its vocabulary to match schema or column names. " 
                 "Infer the requested operation from the question and compare all supplied structural, type, distribution, " 
                 "sample-shape, lifecycle and relationship evidence. Treat names as optional clues, never as prerequisites. " 
-                "Do not assign business meaning from a numeric/date shape alone; if independent evidence is insufficient, " 
-                "return an explicit uncertainty instead of inventing a mapping. " 
+                "Do not assign business meaning from a numeric/date shape alone; if independent evidence is insufficient, "
+                "return an explicit uncertainty instead of inventing a mapping. "
+                "The semantic-map role hypotheses are candidate evidence only, not verified business facts. "
+                "Compare their evidence with the actual candidate profiles and relationship paths; do not copy a "
+                "role label as the answer without independent support. " 
                 "Use it to identify likely business tables and measure columns. Treat sampled-value links as "
                 "probabilistic evidence, not declared foreign keys. When names do not match, use "
                 "structural profile evidence and sampled links; never choose arbitrary first tables. "
