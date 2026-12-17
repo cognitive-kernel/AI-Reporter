@@ -303,6 +303,9 @@ class DatabaseAssistant:
             try:
                 sql = validate_read_only_query(sql)
             except ReadOnlySqlError as exc:
+                self._save_unresolved_dictionary(
+                    question, payload.get("semantic_dictionary")
+                )
                 raise AssistantError(str(exc)) from exc
             from app.analysis.query_reference_validator import (
                 UnknownDatabaseReference, validate_query_references,
@@ -579,7 +582,14 @@ class DatabaseAssistant:
                         "cache": "hit", "live_validation": True}, "chart": None}
         all_tables = profile.get("tables", [])
         if not all_tables:
-            return {"answer": "هیچ جدولی در نمایه دانش ثبت نشده است.", "sql": None, "data": {"profile": profile}, "chart": None}
+            dictionary_entry = self._save_unresolved_dictionary(
+                question, {"intent": "discover database entities", "operation": "schema_discovery"}
+            )
+            return {
+                "answer": "هیچ جدولی در نمایه دانش ثبت نشده است.",
+                "sql": None, "semantic_dictionary": dictionary_entry,
+                "data": {"profile": profile}, "chart": None,
+            }
 
         # Reuse the same evidence-ranked retrieval as ordinary SQL questions.
         ranked_candidates = self._rank_profile_tables(profile, question, limit=8)
@@ -621,12 +631,16 @@ class DatabaseAssistant:
                 if len(candidate_names) >= 12:
                     break
         if not ranked_candidates:
+            dictionary_entry = self._save_unresolved_dictionary(
+                question, {"intent": "discover database entities", "operation": "schema_discovery"}
+            )
             return {
                 "answer": (
                     "در پروفایل موجود شواهد کافی برای انتخاب جدول مرتبط پیدا نشد؛ "
                     "هیچ جدولی به‌صورت تصادفی انتخاب نشد."
                 ),
                 "sql": None,
+                "semantic_dictionary": dictionary_entry,
                 "data": {"profiled_table_count": profile.get("profiled_table_count", 0),
                          "candidate_count": 0, "live_validation": False},
                 "chart": None,
