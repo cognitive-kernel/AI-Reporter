@@ -432,3 +432,54 @@ def test_profile_table_ranking_includes_connected_tables_for_semantic_join_reaso
     assert {item["table_id"] for item in ranked} == {"HEADER", "DETAIL"}
     assert all(item["retrieval_method"] == "structural_profile_and_relationship_graph"
                for item in ranked)
+
+
+def test_metadata_question_is_also_recorded_in_snapshot_dictionary(tmp_path):
+    from app.knowledge.store import KnowledgeStore
+
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot(_snapshot())
+    assistant = DatabaseAssistant(
+        FakeOllama([]), "local-model",
+        knowledge_store=store, snapshot_id=snapshot_id,
+    )
+
+    result = assistant.answer(
+        FakeConnection(), "تعداد جدول‌های دیتابیس چندتاست؟", _snapshot()
+    )
+
+    entries = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")
+    assert result["semantic_dictionary"] == entries[0]
+    assert entries[0]["operation"] == "metadata_count"
+    assert entries[0]["evidence_status"] == "insufficient_evidence"
+    assert entries[0]["tables"] == []
+
+
+def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path):
+    from app.knowledge.store import KnowledgeStore
+
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot(_snapshot())
+    assistant = DatabaseAssistant(
+        FakeOllama([json.dumps({
+            "sql": "SELECT secret FROM dbo.Missing",
+            "explanation": "unsupported",
+            "semantic_dictionary": {
+                "intent": "inspect an opaque measure",
+                "concepts": ["derived measure"],
+                "operation": "formula_analysis",
+            },
+        })]),
+        "local-model", knowledge_store=store, snapshot_id=snapshot_id,
+    )
+
+    result = assistant.answer(
+        FakeConnection(), "Explain this measure", _snapshot()
+    )
+
+    entry = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")[0]
+    assert result["sql"] is None
+    assert entry["intent"] == "inspect an opaque measure"
+    assert entry["operation"] == "formula_analysis"
+    assert entry["tables"] == []
+    assert entry["evidence_status"] == "insufficient_evidence"
