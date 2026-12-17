@@ -173,7 +173,18 @@ class DatabaseAssistant:
             )
             return table_list_answer
         if self._asks_table_discovery(question):
-            return self._discover_table_role(connection, question, schema_snapshot)
+            try:
+                return self._discover_table_role(connection, question, schema_snapshot)
+            except Exception:
+                self._save_unresolved_dictionary(
+                    question,
+                    {
+                        "intent": "discover database entities and relationships",
+                        "operation": "semantic_discovery",
+                        "ambiguities": ["The discovery pipeline did not complete."],
+                    },
+                )
+                raise
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
         profile = (self.knowledge_store.get_cached_analysis(
@@ -301,7 +312,18 @@ class DatabaseAssistant:
         ]
         try:
             raw = self.ollama.chat(self.model, messages, response_format="json")
-            payload = self._parse(raw)
+            try:
+                payload = self._parse(raw)
+            except AssistantError:
+                self._save_unresolved_dictionary(
+                    question,
+                    {
+                        "intent": "unresolved database question",
+                        "operation": "semantic_analysis",
+                        "ambiguities": ["The model response was not valid structured JSON."],
+                    },
+                )
+                raise
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
                 dictionary_entry = self._save_unresolved_dictionary(
