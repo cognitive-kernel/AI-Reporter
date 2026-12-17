@@ -483,3 +483,26 @@ def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path):
     assert entry["operation"] == "formula_analysis"
     assert entry["tables"] == []
     assert entry["evidence_status"] == "insufficient_evidence"
+
+
+def test_failed_ollama_intent_analysis_still_creates_unresolved_dictionary(tmp_path):
+    from app.knowledge.store import KnowledgeStore
+
+    class BrokenOllama:
+        def chat(self, model, messages, response_format=None):
+            raise ValueError("model unavailable")
+
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot(_snapshot())
+    assistant = DatabaseAssistant(
+        BrokenOllama(), "local-model",
+        knowledge_store=store, snapshot_id=snapshot_id,
+    )
+
+    with pytest.raises(AssistantError):
+        assistant.answer(FakeConnection(), "Explain an unknown metric", _snapshot())
+
+    entry = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")[0]
+    assert entry["operation"] == "semantic_analysis"
+    assert entry["evidence_status"] == "insufficient_evidence"
+    assert entry["tables"] == []
