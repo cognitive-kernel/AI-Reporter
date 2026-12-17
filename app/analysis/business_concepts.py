@@ -265,6 +265,7 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
     lifecycle = discover_document_lifecycle(profile, snapshot)
     return {
         "method": "multi_family_catalog_sample_values_and_relationship_evidence_v2",
+        "hypotheses": hypotheses,
         "concepts": {key: value for key, value in sorted(concepts.items())},
         "header_detail_candidates": header_detail,
         "document_lifecycle": lifecycle,
