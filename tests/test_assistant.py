@@ -506,3 +506,31 @@ def test_failed_ollama_intent_analysis_still_creates_unresolved_dictionary(tmp_p
     assert entry["operation"] == "semantic_analysis"
     assert entry["evidence_status"] == "insufficient_evidence"
     assert entry["tables"] == []
+
+
+def test_unresolved_retry_does_not_downgrade_previously_validated_dictionary(tmp_path):
+    from app.knowledge.store import KnowledgeStore
+    from app.analysis.question_dictionary import build_question_dictionary
+
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot(_snapshot())
+    assistant = DatabaseAssistant(
+        FakeOllama([]), "local-model",
+        knowledge_store=store, snapshot_id=snapshot_id,
+    )
+    validated = build_question_dictionary(
+        "Explain order identifiers",
+        "SELECT id FROM dbo.Orders",
+        {"intent": "inspect order identifiers"},
+        snapshot_id=snapshot_id,
+    )
+
+    assistant._persist_question_dictionary_entry(validated)
+    retained = assistant._save_unresolved_dictionary(
+        "Explain order identifiers",
+        {"intent": "unresolved retry"},
+    )
+
+    assert retained["evidence_status"] == "query_references_validated_against_snapshot"
+    saved = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")
+    assert saved[0]["tables"] == ["dbo.Orders"]
