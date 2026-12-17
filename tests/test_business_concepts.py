@@ -158,3 +158,26 @@ def test_date_numeric_and_relationship_shape_does_not_guess_sales_purchase_or_fi
     result = discover_business_concepts(profile)
 
     assert result["concepts"] == {}
+
+
+def test_business_concept_evidence_exposes_flat_hypotheses_for_semantic_consumers():
+    profile = {
+        "tables": [{
+            "table_id": "T1", "schema": "dbo", "table": "SalesRecord",
+            "semantic_tokens": ["sales"], "relationship_count": 1,
+            "columns": [
+                {"column": "Date", "data_type": "datetime2", "semantic_roles": ["date"]},
+                {"column": "Amount", "data_type": "decimal", "semantic_roles": ["amount"]},
+                {"column": "Customer", "data_type": "int", "semantic_roles": ["customer"]},
+                {"column": "Product", "data_type": "int", "semantic_roles": ["product"]},
+            ],
+        }],
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "SalesRecord"}},
+    }
+
+    result = discover_business_concepts(profile)
+
+    assert result["hypotheses"]
+    assert result["hypotheses"][0]["table_id"] == "T1"
+    assert result["hypotheses"][0]["concept"] == "sales"
+    assert result["hypotheses"][0] in result["concepts"]["sales"]
