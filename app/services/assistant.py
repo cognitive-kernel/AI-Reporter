@@ -99,6 +99,28 @@ class DatabaseAssistant:
             "status": "user_confirmed",
         } for item in corrections]
 
+    def _persist_question_dictionary_entry(self, entry):
+        """Persist one bounded, snapshot-scoped semantic entry."""
+        if not self.knowledge_store or self.snapshot_id is None or not isinstance(entry, dict):
+            return None
+        try:
+            index = self.knowledge_store.get_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent"
+            ) or []
+            index = [
+                item for item in index
+                if not isinstance(item, dict)
+                or item.get("question_fingerprint") != entry.get("question_fingerprint")
+            ]
+            index.insert(0, entry)
+            self.knowledge_store.save_cached_analysis(
+                self.snapshot_id, "question_dictionary", "recent", index[:100]
+            )
+            return entry
+        except Exception:
+            # Dictionary maintenance is auxiliary and must not break a valid answer.
+            return None
+
     def _save_discovery_dictionary(self, question, analysis, profile):
         if not self.knowledge_store or self.snapshot_id is None:
             return None
@@ -107,23 +129,11 @@ class DatabaseAssistant:
             entry = build_discovery_dictionary(
                 question, analysis, profile, snapshot_id=self.snapshot_id
             )
-            index = self.knowledge_store.get_cached_analysis(
-                self.snapshot_id, "question_dictionary", "recent"
-            ) or []
-            index = [
-                item for item in index
-                if item.get("question_fingerprint") != entry["question_fingerprint"]
-            ]
-            index.insert(0, entry)
-            self.knowledge_store.save_cached_analysis(
-                self.snapshot_id, "question_dictionary", "recent", index[:100]
-            )
-            return entry
+            return self._persist_question_dictionary_entry(entry)
         except Exception:
-            # The semantic dictionary is auxiliary and must not break discovery.
             return None
 
-    def _save_unresolved_dictionary(self, question, semantic_dictionary):
+    def _save_unresolved_dictionary(self, question, semantic_dictionary=None):
         if not self.knowledge_store or self.snapshot_id is None:
             return None
         try:
@@ -131,29 +141,25 @@ class DatabaseAssistant:
             entry = build_unresolved_dictionary(
                 question, semantic_dictionary, snapshot_id=self.snapshot_id
             )
-            index = self.knowledge_store.get_cached_analysis(
-                self.snapshot_id, "question_dictionary", "recent"
-            ) or []
-            index = [
-                item for item in index
-                if item.get("question_fingerprint") != entry["question_fingerprint"]
-            ]
-            index.insert(0, entry)
-            self.knowledge_store.save_cached_analysis(
-                self.snapshot_id, "question_dictionary", "recent", index[:100]
-            )
-            return entry
+            return self._persist_question_dictionary_entry(entry)
         except Exception:
             return None
+
 
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
         metadata_answer = self._answer_metadata_count(question, schema_snapshot)
         if metadata_answer is not None:
+            metadata_answer["semantic_dictionary"] = self._save_unresolved_dictionary(
+                question, {"intent": "count database tables", "operation": "metadata_count"}
+            )
             return metadata_answer
         table_list_answer = self._answer_table_list(question, schema_snapshot)
         if table_list_answer is not None:
+            table_list_answer["semantic_dictionary"] = self._save_unresolved_dictionary(
+                question, {"intent": "list database tables", "operation": "catalog_listing"}
+            )
             return table_list_answer
         if self._asks_table_discovery(question):
             return self._discover_table_role(connection, question, schema_snapshot)
@@ -304,6 +310,9 @@ class DatabaseAssistant:
             try:
                 sql = validate_query_references(sql, schema_snapshot)
             except UnknownDatabaseReference as exc:
+                dictionary_entry = self._save_unresolved_dictionary(
+                    question, payload.get("semantic_dictionary")
+                )
                 return {
                     "answer": (
                         "نام جدول یا ستون تولیدشده با کاتالوگ اسکن‌شده تطبیق ندارد؛ "
@@ -312,15 +321,22 @@ class DatabaseAssistant:
                     "sql": None,
                     "data": {"validation": "catalog_reference_rejected",
                              "reason": str(exc)},
+                    "semantic_dictionary": dictionary_entry,
                     "chart": None,
                 }
-            parameters = self._validate_query_parameters(
-                sql, payload.get("parameters", [])
-            )
-            self._validate_report_intent(question, sql)
-            result = execute_select(
-                connection, sql, self.max_rows, self.timeout, parameters=parameters
-            )
+            try:
+                parameters = self._validate_query_parameters(
+                    sql, payload.get("parameters", [])
+                )
+                self._validate_report_intent(question, sql)
+                result = execute_select(
+                    connection, sql, self.max_rows, self.timeout, parameters=parameters
+                )
+            except Exception:
+                self._save_unresolved_dictionary(
+                    question, payload.get("semantic_dictionary")
+                )
+                raise
             summary = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "Write a clear database report answering the user's question using only "
@@ -350,19 +366,8 @@ class DatabaseAssistant:
                         question, result["sql"], payload.get("semantic_dictionary"),
                         snapshot_id=self.snapshot_id,
                     )
-                    dictionary_index = self.knowledge_store.get_cached_analysis(
-                        self.snapshot_id, "question_dictionary", "recent"
-                    ) or []
-                    dictionary_index = [
-                        item for item in dictionary_index
-                        if item.get("question_fingerprint") != dictionary_entry["question_fingerprint"]
-                    ]
-                    dictionary_index.insert(0, dictionary_entry)
-                    self.knowledge_store.save_cached_analysis(
-                        self.snapshot_id, "question_dictionary", "recent", dictionary_index[:100]
-                    )
+                    dictionary_entry = self._persist_question_dictionary_entry(dictionary_entry)
                 except Exception:
-                    # Dictionary maintenance is auxiliary; it must never fail a validated report.
                     dictionary_entry = None
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
