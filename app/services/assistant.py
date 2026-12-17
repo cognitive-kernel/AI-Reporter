@@ -248,7 +248,7 @@ class DatabaseAssistant:
                             "confidence_score": hypothesis.get("confidence_score"),
                             "evidence": hypothesis.get("evidence", []),
                         },
-                        "columns": restored.get("columns", [])[:25],
+                        "columns": restored.get("columns", [])[:12],
                     })
                     candidate_ids.add(table_id)
                     if len(candidate_ids) >= 20:
@@ -288,9 +288,9 @@ class DatabaseAssistant:
                                 "columns": restored.get("columns", [])[:25],
                             })
                             candidate_tables.add(identity)
-                            if len(candidate_tables) >= 16:
+                            if len(candidate_tables) >= 24:
                                 break
-                        if len(candidate_tables) >= 16:
+                        if len(candidate_tables) >= 24:
                             break
                     context_payload["prior_semantic_question_dictionary"] = dictionary_entries
                 context_payload["database_wide_data_profile"] = profile_candidates
