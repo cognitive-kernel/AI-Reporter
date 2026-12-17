@@ -340,6 +340,17 @@ class DatabaseAssistant:
                     question, payload.get("semantic_dictionary")
                 )
                 raise
+            dictionary_entry = None
+            if self.knowledge_store and self.snapshot_id is not None:
+                try:
+                    from app.analysis.question_dictionary import build_question_dictionary
+                    dictionary_entry = build_question_dictionary(
+                        question, result["sql"], payload.get("semantic_dictionary"),
+                        snapshot_id=self.snapshot_id,
+                    )
+                    dictionary_entry = self._persist_question_dictionary_entry(dictionary_entry)
+                except Exception:
+                    dictionary_entry = None
             summary = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "Write a clear database report answering the user's question using only "
@@ -361,17 +372,6 @@ class DatabaseAssistant:
             provenance = build_answer_provenance(
                 result["sql"], schema_snapshot, self.snapshot_id, result
             )
-            dictionary_entry = None
-            if self.knowledge_store and self.snapshot_id is not None:
-                try:
-                    from app.analysis.question_dictionary import build_question_dictionary
-                    dictionary_entry = build_question_dictionary(
-                        question, result["sql"], payload.get("semantic_dictionary"),
-                        snapshot_id=self.snapshot_id,
-                    )
-                    dictionary_entry = self._persist_question_dictionary_entry(dictionary_entry)
-                except Exception:
-                    dictionary_entry = None
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
                     "provenance": provenance, "claim_validation": claim_validation,
@@ -773,6 +773,14 @@ class DatabaseAssistant:
                     self.snapshot_id, "semantic_discovery", cache_key, analysis)
             dictionary_entry = self._save_discovery_dictionary(question, analysis, profile)
         except (OllamaError, ValueError) as exc:
+            self._save_unresolved_dictionary(
+                question,
+                {
+                    "intent": "discover database meaning",
+                    "operation": "semantic_discovery",
+                    "ambiguities": ["Discovery could not complete because an analysis dependency failed."],
+                },
+            )
             raise AssistantError(str(exc)) from exc
         return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "semantic_dictionary": dictionary_entry, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
 
