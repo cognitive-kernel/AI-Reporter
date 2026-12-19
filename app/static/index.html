@@ -366,7 +366,7 @@ function appendMultiSourceAggregationForm(root,report,requestData){
      disjoint_sources_confirmed:disjoint.checked,disjointness_note:disjointNote.value.trim()
     }
    });
-   appendMultiSourceResult(root,aggregateReport,requestData,false);
+   appendMultiSourceResult(root,aggregateReport,requestData,aggregateReport.aggregation?.status!=='aggregated');
   }catch(error){
    const message=document.createElement('p');message.textContent=error.message;message.className='muted';section.append(message);
   }finally{
