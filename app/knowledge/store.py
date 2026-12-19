@@ -47,6 +47,20 @@ class KnowledgeStore:
                 "CREATE INDEX IF NOT EXISTS idx_business_formulas_lookup "
                 "ON business_formulas(database_key, schema_name, table_name, formula_name, id)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS business_rule_candidates ("
+                "id INTEGER PRIMARY KEY, database_key TEXT NOT NULL, "
+                "schema_fingerprint TEXT NOT NULL, schema_name TEXT NOT NULL, "
+                "table_name TEXT NOT NULL, candidate_name TEXT NOT NULL, "
+                "definition TEXT NOT NULL, evidence TEXT NOT NULL, "
+                "version INTEGER NOT NULL, status TEXT NOT NULL, "
+                "proposed_by TEXT NOT NULL, approved_by TEXT NOT NULL DEFAULT '', "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_business_rule_candidates_lookup "
+                "ON business_rule_candidates(database_key, schema_fingerprint, status, id)"
+            )
 
 
     def _connect(self):
@@ -279,3 +293,95 @@ class KnowledgeStore:
             "confirmed_by": row[7], "note": row[8], "created_at": row[9],
             "status": "user_confirmed",
         } for row in rows]
+
+
+    def save_business_rule_candidate(
+        self, source, schema_fingerprint, definition, evidence=None,
+        candidate_name="business_rule", proposed_by="automated_analysis",
+    ):
+        """Persist a non-executable rule hypothesis pending explicit user approval."""
+        database_key = self._database_key(source)
+        if not isinstance(schema_fingerprint, str) or len(schema_fingerprint) != 64:
+            raise ValueError("Invalid schema_fingerprint")
+        if not isinstance(definition, dict):
+            raise ValueError("Business rule definition must be an object")
+        candidate_name = str(candidate_name or "").strip()
+        if not candidate_name or len(candidate_name) > 128:
+            raise ValueError("Invalid candidate_name")
+        evidence = evidence if isinstance(evidence, (dict, list)) else {}
+        definition_json = self._json(definition)
+        evidence_json = self._json(evidence)
+        if len(definition_json) > 50000 or len(evidence_json) > 50000:
+            raise ValueError("Business rule candidate payload is too large")
+        scope = definition.get("scope") or {}
+        schema_name = str(scope.get("schema") or "").strip()
+        table_name = str(scope.get("table") or "").strip()
+        if not schema_name or len(schema_name) > 128 or not table_name or len(table_name) > 128:
+            raise ValueError("Business rule candidate scope is invalid")
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COALESCE(MAX(version),0) FROM business_rule_candidates "
+                "WHERE database_key=? AND schema_name=? AND table_name=? AND candidate_name=?",
+                (database_key, schema_name, table_name, candidate_name),
+            ).fetchone()
+            version = int(row[0] or 0) + 1
+            cursor = db.execute(
+                "INSERT INTO business_rule_candidates(database_key,schema_fingerprint,"
+                "schema_name,table_name,candidate_name,definition,evidence,version,status,"
+                "proposed_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (database_key, schema_fingerprint, schema_name, table_name, candidate_name,
+                 definition_json, evidence_json, version, "candidate",
+                 str(proposed_by or "automated_analysis")[:128], created_at, created_at),
+            )
+            return int(cursor.lastrowid)
+
+    def get_business_rule_candidates(
+        self, source, schema_fingerprint=None, statuses=("candidate", "approved"), limit=100,
+    ):
+        """Return database-scoped rule hypotheses, optionally bound to current schema."""
+        database_key = self._database_key(source)
+        allowed_statuses = tuple(
+            status for status in statuses if status in {"candidate", "approved", "stale", "rejected"}
+        )
+        if not allowed_statuses:
+            return []
+        placeholders = ",".join("?" for _ in allowed_statuses)
+        query = (
+            "SELECT id,schema_fingerprint,schema_name,table_name,candidate_name,definition,"
+            "evidence,version,status,proposed_by,approved_by,created_at,updated_at "
+            f"FROM business_rule_candidates WHERE database_key=? AND status IN ({placeholders})"
+        )
+        params = [database_key, *allowed_statuses]
+        if schema_fingerprint is not None:
+            query += " AND schema_fingerprint=?"
+            params.append(schema_fingerprint)
+        query += " ORDER BY id DESC LIMIT ?"
+        params.append(max(1, min(int(limit), 500)))
+        with self._connect() as db:
+            rows = db.execute(query, params).fetchall()
+        return [{
+            "id": int(row[0]), "schema_fingerprint": row[1],
+            "schema_name": row[2], "table_name": row[3], "candidate_name": row[4],
+            "definition": json.loads(row[5]), "evidence": json.loads(row[6]),
+            "version": int(row[7]), "status": row[8], "proposed_by": row[9],
+            "approved_by": row[10], "created_at": row[11], "updated_at": row[12],
+        } for row in rows]
+
+    def set_business_rule_candidate_status(
+        self, source, candidate_id, schema_fingerprint, status, actor="user",
+    ):
+        """Change candidate state only when its database and catalog fingerprint still match."""
+        if status not in {"approved", "rejected", "stale"}:
+            raise ValueError("Unsupported business rule candidate status")
+        database_key = self._database_key(source)
+        updated_at = datetime.now(timezone.utc).isoformat()
+        approved_by = str(actor or "user")[:128] if status == "approved" else ""
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE business_rule_candidates SET status=?,approved_by=?,updated_at=? "
+                "WHERE id=? AND database_key=? AND schema_fingerprint=? AND status='candidate'",
+                (status, approved_by, updated_at, int(candidate_id), database_key,
+                 schema_fingerprint),
+            )
+            return cursor.rowcount == 1
