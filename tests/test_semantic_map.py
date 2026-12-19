@@ -28,7 +28,7 @@ def test_builds_persistable_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v4"
+    assert result["method"] == "semantic_map_v5"
     assert result["profile_version"] == "database_wide_profile_v8"
     assert result["tables"][0]["table"] == "x_1"
     assert result["data_relationship_count"] == 1
@@ -108,7 +108,7 @@ def test_semantic_map_attaches_role_confidence_without_promoting_unvalidated_col
 
     assert assessment["confidence"] == "medium"
     assert assessment["confidence_assessment"]["validated"] is False
-    assert result["method"] == "semantic_map_v4"
+    assert result["method"] == "semantic_map_v5"
 
 
 def test_semantic_map_integrates_unverified_document_lifecycle_evidence():
