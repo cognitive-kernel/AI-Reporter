@@ -214,3 +214,56 @@ def test_scan_does_not_publish_snapshot_when_profiling_fails(client, monkeypatch
     assert response.status_code == 400
     assert main.store.latest_snapshot() is None
     assert connection.closed is True
+
+
+def test_business_formula_api_requires_current_catalog_and_persists_confirmed_definition(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+            ],
+        },
+    })
+    payload = {
+        **source, "schema_name": "dbo", "table_name": "OrderLine",
+        "formula_name": "line_total",
+        "expression": "[UnitPrice] * [Quantity]",
+        "note": "تأییدشده توسط مالک داده",
+    }
+
+    saved = client.post("/api/database/business-formulas", json=payload)
+
+    assert saved.status_code == 201
+    assert saved.json()["saved"] is True
+    assert saved.json()["formula"]["status"] == "user_confirmed"
+    assert saved.json()["formula"]["referenced_columns"] == ["Quantity", "UnitPrice"]
+
+    loaded = client.get("/api/database/business-formulas", params=source)
+
+    assert loaded.status_code == 200
+    assert len(loaded.json()["formulas"]) == 1
+    assert loaded.json()["formulas"][0]["formula_name"] == "line_total"
+
+
+def test_business_formula_api_rejects_columns_outside_current_catalog(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [{"schema_name": "dbo", "object_name": "OrderLine",
+                         "column_name": "Amount", "data_type": "decimal"}],
+        },
+    })
+    response = client.post("/api/database/business-formulas", json={
+        **source, "schema_name": "dbo", "table_name": "OrderLine",
+        "formula_name": "invalid", "expression": "Amount * Missing",
+    })
+
+    assert response.status_code == 422
