@@ -1,3 +1,6 @@
+from datetime import datetime
+
+from app.analysis import document_lifecycle
 from app.analysis.document_lifecycle import discover_document_lifecycle
 
 
@@ -223,3 +226,163 @@ def test_lifecycle_candidate_count_is_bounded_and_reports_truncation():
     assert result["candidate_count"] == 100
     assert result["truncated"] is True
     assert result["validated_transition_count"] == 0
+
+
+
+class _StatusConnection:
+    timeout = 0
+
+
+def _live_status_snapshot():
+    profile = {
+        "tables": [{
+            "table_id": "T1",
+            "schema": "dbo",
+            "table": "Opaque",
+            "columns": [
+                {"column": "StateValue", "data_type": "nvarchar"},
+                {"column": "EventDate", "data_type": "datetime2"},
+            ],
+        }]
+    }
+    snapshot = {
+        "catalog": {
+            "table_details": [{"schema_name": "dbo", "table_name": "Opaque"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "Opaque",
+                 "column_name": "StateValue", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "Opaque",
+                 "column_name": "EventDate", "data_type": "datetime2"},
+            ],
+        }
+    }
+    lifecycle_evidence = {
+        "candidate_count": 1,
+        "truncated": False,
+        "candidates": [{
+            "table_id": "T1",
+            "schema": "dbo",
+            "table": "Opaque",
+            "candidate_role": "opaque_process_lifecycle_candidate",
+            "date_columns": ["EventDate"],
+            "state_column_candidates": [{
+                "column": "StateValue",
+                "evidence": "low_cardinality_categorical_shape",
+            }],
+        }],
+    }
+    return profile, snapshot, lifecycle_evidence
+
+
+def test_live_lifecycle_scan_returns_only_grouped_status_frequencies(monkeypatch):
+    captured = {}
+
+    def fake_execute_select(connection, sql, max_rows, timeout):
+        captured.update(sql=sql, max_rows=max_rows, timeout=timeout)
+        return {
+            "columns": ["status_value", "row_count", "first_seen", "last_seen"],
+            "rows": [{
+                "status_value": "Approved",
+                "row_count": 12,
+                "first_seen": datetime(2026, 1, 1),
+                "last_seen": datetime(2026, 3, 1),
+            }],
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(document_lifecycle, "execute_select", fake_execute_select)
+    profile, snapshot, lifecycle_evidence = _live_status_snapshot()
+
+    result = document_lifecycle.collect_live_status_frequencies(
+        _StatusConnection(), profile, snapshot, lifecycle_evidence
+    )
+
+    assert result["complete"] is True
+    assert result["scanned_status_column_count"] == 1
+    assert result["status_tables"][0]["status_values"] == [{
+        "status_value": "Approved",
+        "row_count": 12,
+        "first_seen": "2026-01-01T00:00:00",
+        "last_seen": "2026-03-01T00:00:00",
+    }]
+    assert "GROUP BY" in captured["sql"]
+    assert "COUNT_BIG(*)" in captured["sql"]
+    assert "SELECT TOP (14)" in captured["sql"]
+    assert captured["max_rows"] == 14
+    assert result["validated_transition_count"] == 0
+    assert result["transition_order_validated"] is False
+    assert result["persisted"] is False
+    assert result["raw_rows_disclosed"] is False
+
+
+def test_live_lifecycle_scan_redacts_obvious_personal_identifiers(monkeypatch):
+    def fake_execute_select(connection, sql, max_rows, timeout):
+        return {
+            "columns": ["status_value", "row_count", "first_seen", "last_seen"],
+            "rows": [
+                {"status_value": "test@example.com", "row_count": 2,
+                 "first_seen": None, "last_seen": None},
+                {"status_value": "Pending", "row_count": 8,
+                 "first_seen": None, "last_seen": None},
+            ],
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(document_lifecycle, "execute_select", fake_execute_select)
+    profile, snapshot, lifecycle_evidence = _live_status_snapshot()
+
+    result = document_lifecycle.collect_live_status_frequencies(
+        _StatusConnection(), profile, snapshot, lifecycle_evidence
+    )
+    status_table = result["status_tables"][0]
+
+    assert status_table["status_values"] == [{
+        "status_value": "Pending",
+        "row_count": 8,
+        "first_seen": None,
+        "last_seen": None,
+    }]
+    assert status_table["redacted_distinct_value_count"] == 1
+    assert "test@example.com" not in repr(result)
+    assert result["persisted"] is False
+
+
+def test_live_lifecycle_scan_reports_partial_coverage_on_query_failure(monkeypatch):
+    def fail(*args, **kwargs):
+        raise TimeoutError("query timed out")
+
+    monkeypatch.setattr(document_lifecycle, "execute_select", fail)
+    profile, snapshot, lifecycle_evidence = _live_status_snapshot()
+
+    result = document_lifecycle.collect_live_status_frequencies(
+        _StatusConnection(), profile, snapshot, lifecycle_evidence
+    )
+
+    assert result["complete"] is False
+    assert result["failed_status_column_count"] == 1
+    assert result["status_tables"] == []
+    assert result["transition_order_validated"] is False
+
+
+def test_live_lifecycle_scan_detects_distinct_value_truncation(monkeypatch):
+    def fake_execute_select(connection, sql, max_rows, timeout):
+        return {
+            "columns": ["status_value", "row_count", "first_seen", "last_seen"],
+            "rows": [
+                {"status_value": f"State{i}", "row_count": 1,
+                 "first_seen": None, "last_seen": None}
+                for i in range(14)
+            ],
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(document_lifecycle, "execute_select", fake_execute_select)
+    profile, snapshot, lifecycle_evidence = _live_status_snapshot()
+
+    result = document_lifecycle.collect_live_status_frequencies(
+        _StatusConnection(), profile, snapshot, lifecycle_evidence
+    )
+
+    assert result["complete"] is False
+    assert result["status_tables"][0]["distinct_values_truncated"] is True
+    assert len(result["status_tables"][0]["status_values"]) == 13
