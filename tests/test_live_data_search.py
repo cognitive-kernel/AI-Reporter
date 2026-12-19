@@ -33,7 +33,7 @@ def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(m
 
     result = live_data_search.search_profiled_data_for_terms(
         FakeCursorConnection(), profile, ["لوله", "pipe"], max_elapsed_seconds=10,
-        snapshot={"catalog": {"columns": [
+        snapshot={"catalog": {"table_details": [{"schema_name": "dbo", "table_name": "OpaqueData"}], "columns": [
             {"schema_name": "dbo", "object_name": "OpaqueData", "column_name": "C1", "data_type": "nvarchar"},
             {"schema_name": "dbo", "object_name": "OpaqueData", "column_name": "C2", "data_type": "varchar"},
             {"schema_name": "dbo", "object_name": "OpaqueData", "column_name": "PasswordValue", "data_type": "nvarchar"},
@@ -77,7 +77,7 @@ def test_live_search_uses_full_catalog_columns_instead_of_truncated_profile():
                 "column_profile_truncated": True,
             }],
         }
-        snapshot = {"catalog": {"columns": [
+        snapshot = {"catalog": {"table_details": [{"schema_name": "dbo", "table_name": "T"}], "columns": [
             {"schema_name": "dbo", "object_name": "T", "column_name": "C200", "data_type": "nvarchar"},
         ]}}
         result = live_data_search.search_profiled_data_for_terms(
