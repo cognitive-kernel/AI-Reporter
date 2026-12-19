@@ -339,8 +339,8 @@ def test_live_lifecycle_scan_redacts_obvious_personal_identifiers(monkeypatch):
     assert status_table["status_values"] == [{
         "status_value": "Pending",
         "row_count": 8,
-        "first_seen": None,
-        "last_seen": None,
+        "min_observed_date": None,
+        "max_observed_date": None,
     }]
     assert status_table["redacted_distinct_value_count"] == 1
     assert "test@example.com" not in repr(result)
