@@ -374,7 +374,10 @@ class DatabaseAssistant:
                             break
                     context_payload["prior_semantic_question_dictionary"] = dictionary_entries
                 context_payload["database_wide_data_profile"] = profile_candidates
-                context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(\n                    profile_candidates, schema_snapshot\n                )\n                candidate_ids = {item.get("table_id") for item in profile_candidates}
+                context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(
+                    profile_candidates, schema_snapshot
+                )
+                candidate_ids = {item.get("table_id") for item in profile_candidates}
                 business_evidence = semantic_map.get("business_concept_evidence") or {}
                 structural_evidence = semantic_map.get("structural_role_evidence") or {}
                 shape_evidence = semantic_map.get("data_shape_evidence") or {}
