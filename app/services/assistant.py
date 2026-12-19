@@ -1041,7 +1041,7 @@ class DatabaseAssistant:
             ),
         }
         try:
-            prompt_json = self._fit_discovery_prompt(prompt, max_chars=28000)
+            prompt_json = self._fit_discovery_prompt(prompt, max_chars=16000)
             raw = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
                     "You are a database forensic analyst. Analyze semantic object names, "
@@ -1057,7 +1057,7 @@ class DatabaseAssistant:
                     "Return JSON only."
                 )},
                 {"role": "user", "content": prompt_json},
-            ], response_format="json")
+            ], response_format="json", max_output_tokens=768)
             analysis = self._parse_discovery(raw)
             analysis["business_concept_evidence"] = all_concept_evidence
             analysis["semantic_map_summary"] = semantic_map_summary
