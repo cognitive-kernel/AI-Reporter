@@ -99,6 +99,71 @@ class DatabaseAssistant:
             "status": "user_confirmed",
         } for item in corrections]
 
+    @staticmethod
+    def _relevant_static_module_evidence(profile_candidates, snapshot, limit=12):
+        """Expose bounded SQL module AST evidence to ordinary question planning."""
+        candidates = set()
+        schemas_by_name = {}
+        for table in profile_candidates or []:
+            if not isinstance(table, dict):
+                continue
+            schema = str(table.get("schema") or table.get("schema_name") or "").casefold()
+            name = str(table.get("table") or table.get("table_name") or "").casefold()
+            if schema and name:
+                candidates.add((schema, name))
+                schemas_by_name.setdefault(name, set()).add(schema)
+
+        modules = ((snapshot or {}).get("module_analysis") or {}).get("modules", [])
+        relevant = []
+        for module in modules:
+            if not isinstance(module, dict) or module.get("parse_status") != "parsed":
+                continue
+            references = set()
+            for item in module.get("tables", []):
+                if not isinstance(item, dict):
+                    continue
+                name = str(item.get("name") or "").casefold()
+                schema = str(item.get("schema") or "").casefold()
+                if not schema:
+                    matching = schemas_by_name.get(name, set())
+                    if len(matching) != 1:
+                        continue
+                    schema = next(iter(matching))
+                references.add((schema, name))
+
+            dependencies = module.get("catalog_dependencies") or []
+            dependency_refs = {
+                (str(item.get("schema") or "").casefold(),
+                 str(item.get("object") or "").casefold())
+                for item in dependencies
+                if isinstance(item, dict)
+                and not item.get("database") and not item.get("server")
+                and item.get("schema") and item.get("object")
+            }
+            if not ((references | dependency_refs) & candidates):
+                continue
+
+            relevant.append({
+                key: module.get(key) for key in (
+                    "schema", "name", "type_desc", "definition_status",
+                    "parse_status", "tables", "columns", "functions",
+                ) if module.get(key) is not None
+            } | {
+                "projections": (module.get("projections") or [])[:20],
+                "catalog_dependencies": dependencies[:20],
+                "evidence_status": "static_definition_analysis_not_runtime_validation",
+            })
+            if len(relevant) >= max(1, min(int(limit), 20)):
+                break
+        return {
+            "module_count": len(relevant),
+            "modules": relevant,
+            "limitations": [
+                "Static SQL definitions are evidence of implemented logic, not proof of runtime results or business meaning.",
+                "Dynamic SQL, hidden definitions, unresolved references and external dependencies may be absent.",
+            ],
+        }
+
     def _approved_business_formula_context(self, snapshot):
         """Load only explicitly confirmed formulas matching the current catalog."""
         source = (snapshot or {}).get("source")
@@ -309,7 +374,7 @@ class DatabaseAssistant:
                             break
                     context_payload["prior_semantic_question_dictionary"] = dictionary_entries
                 context_payload["database_wide_data_profile"] = profile_candidates
-                candidate_ids = {item.get("table_id") for item in profile_candidates}
+                context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(\n                    profile_candidates, schema_snapshot\n                )\n                candidate_ids = {item.get("table_id") for item in profile_candidates}
                 business_evidence = semantic_map.get("business_concept_evidence") or {}
                 structural_evidence = semantic_map.get("structural_role_evidence") or {}
                 shape_evidence = semantic_map.get("data_shape_evidence") or {}
@@ -381,6 +446,7 @@ class DatabaseAssistant:
                 "Do not assign business meaning from a numeric/date shape alone; if independent evidence is insufficient, "
                 "return an explicit uncertainty instead of inventing a mapping. "
                 "The semantic-map role hypotheses are candidate evidence only, not verified business facts. "
+                "Use static_sql_module_evidence to inspect visible View/Procedure projections, aliases, calculations, CASE logic, and joins that may already encode the requested metric. Prefer a relevant database-defined view expression over inventing a new formula, but treat static definitions as evidence only; verify referenced objects against the catalog and never claim runtime or business meaning from AST structure alone. Hidden definitions and dynamic SQL are explicit coverage limitations. " 
                 "Compare their evidence with the actual candidate profiles and relationship paths; do not copy a "
                 "role label as the answer without independent support. " 
                 "Use it to identify likely business tables and measure columns. Treat sampled-value links as "
