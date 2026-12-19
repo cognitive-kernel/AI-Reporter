@@ -100,14 +100,18 @@ def validate_business_concept_candidates(
             table_key = (schema.casefold(), table_name.casefold())
             table_meta = catalog_tables.get(table_key)
             profile_table = tables_by_id.get(table_id)
-            if not table_meta or not profile_table or concept not in CONCEPT_ROLES:
+            if not table_meta or not profile_table:
                 results.append({
                     "concept": concept, "table_id": table_id,
                     "status": "rejected", "validated": False,
-                    "reason": "candidate_identity_or_concept_not_in_catalog",
+                    "reason": "candidate_identity_not_in_catalog",
                 })
                 continue
 
+            # Known semantic roles can focus the aggregate. Newly inferred
+            # concepts must remain eligible: for them, measure only the
+            # catalog-backed profiled-column coverage without inventing a role.
+            expected_roles = CONCEPT_ROLES.get(concept)
             role_columns = defaultdict(list)
             for column in profile_table.get("columns", []):
                 if not isinstance(column, dict):
@@ -116,7 +120,12 @@ def validate_business_concept_candidates(
                 if (not column_name or
                         column_name.casefold() not in catalog_columns[table_key]):
                     continue
-                for role in set(column.get("semantic_roles", [])) & CONCEPT_ROLES[concept]:
+                observed_roles = set(column.get("semantic_roles", []))
+                selected_roles = (
+                    observed_roles & expected_roles if expected_roles
+                    else {"candidate_feature"}
+                )
+                for role in selected_roles:
                     role_columns[role].append(column_name)
 
             selected = []
@@ -170,7 +179,12 @@ def validate_business_concept_candidates(
                     "column_evidence": column_evidence,
                     "sql": sql,
                     "validated": False,
-                    "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+                    "validation_scope": (
+                        "aggregate_row_presence_and_column_coverage_only"
+                        if expected_roles else
+                        "candidate_table_row_presence_and_profiled_column_coverage_only"
+                    ),
+                    "concept_role_mapping_available": bool(expected_roles),
                     "required_follow_up": [
                         "business_rule_validation",
                         "known_example_reconciliation",
