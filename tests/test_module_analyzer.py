@@ -104,3 +104,16 @@ def test_analyzer_redacts_string_literals_from_projection_evidence():
     assert "* 100" in expression
     assert module["parse_status"] == "parsed"
 
+def test_analyzer_parse_failure_does_not_expose_source_fragments():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "broken_view",
+        "type_desc": "VIEW",
+        "definition": "CREATE VIEW dbo.broken_view AS SELECT 'PRIVATE-TOKEN' FROM",
+    }])
+
+    module = result["modules"][0]
+    assert module["parse_status"] == "failed"
+    assert module["parse_error"] == "ParseError"
+    assert "PRIVATE-TOKEN" not in str(module)
+
