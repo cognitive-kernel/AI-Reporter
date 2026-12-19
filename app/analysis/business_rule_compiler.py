@@ -268,9 +268,18 @@ def _canonical_ast(node: exp.Expression) -> str:
     return normalized.sql(dialect="tsql", normalize=True, pretty=False)
 
 
+def _ordered_placeholders(node: exp.Expression) -> list[exp.Placeholder]:
+    placeholders = list(node.find_all(exp.Placeholder))
+    indexed = list(enumerate(placeholders))
+    indexed.sort(key=lambda pair: (
+        pair[1].meta.get("start", pair[0]), pair[0]
+    ))
+    return [placeholder for _, placeholder in indexed]
+
+
 def _bind_ast_parameters(node: exp.Expression, parameters: list) -> exp.Expression:
     result = node.copy()
-    placeholders = list(result.find_all(exp.Placeholder))
+    placeholders = _ordered_placeholders(result)
     if len(placeholders) != len(parameters):
         raise BusinessRuleCompileError("business_rule_query_parameter_count_mismatch")
     for placeholder, value in zip(placeholders, parameters, strict=True):
