@@ -17,7 +17,7 @@ class FakeCursor:
                 ("schema_name",), ("name",), ("type_desc",), ("definition",),
                 ("uses_ansi_nulls",), ("uses_quoted_identifier",), ("is_schema_bound",),
             ]
-        if "JOIN sys.columns c ON c.object_id=o.object_id" in query:
+        elif "JOIN sys.columns c ON c.object_id=o.object_id" in query:
             self.description = [
                 ("schema_name",), ("object_name",), ("column_id",),
                 ("column_name",), ("type_schema",), ("data_type",),
