@@ -21,6 +21,9 @@ from app.sqlserver.query import execute_select
 MAX_LIFECYCLE_CANDIDATES = 100
 MAX_STATE_COLUMNS_PER_TABLE = 12
 MAX_RECOGNIZED_STATUS_TERMS = 24
+MAX_LIVE_STATUS_COLUMNS = 12
+MAX_DISTINCT_STATUS_LABELS = 8
+MAX_STATUS_LABEL_LENGTH = 48
 
 
 def _is_categorical_state_shape(column):
@@ -307,7 +310,7 @@ def _safe_status_label(value):
     if value is None or isinstance(value, bool):
         return None
     text = unicodedata.normalize("NFKC", str(value)).strip()
-    if not text or len(text) > 64:
+    if not text or len(text) > MAX_STATUS_LABEL_LENGTH:
         return None
     if any(ord(char) < 32 for char in text):
         return None
@@ -420,7 +423,12 @@ def collect_live_status_frequencies(
             )
         ]
         for state_column in candidate_state_columns:
-            if len(planned) >= max(1, int(max_queries)):
+            if (
+                len(planned) >= min(
+                    MAX_LIVE_STATUS_COLUMNS,
+                    max(1, int(max_queries)),
+                )
+            ):
                 planning_truncated = True
                 break
             if not isinstance(state_column, dict):
@@ -490,7 +498,8 @@ def collect_live_status_frequencies(
                 "MAX(" + date_expression + ") AS [max_observed_date]",
             ])
         sql = (
-            "SELECT TOP (14) " + ", ".join(projections)
+            "SELECT TOP (" + str(MAX_DISTINCT_STATUS_LABELS + 1) + ") "
+            + ", ".join(projections)
             + " FROM " + _quote_identifier(item["schema"])
             + "." + _quote_identifier(item["table"]) + " AS status_data"
             + " WHERE status_data." + _quote_identifier(item["column"]) + " IS NOT NULL"
@@ -501,12 +510,18 @@ def collect_live_status_frequencies(
             result = execute_select(
                 connection,
                 sql,
-                max_rows=14,
+                max_rows=MAX_DISTINCT_STATUS_LABELS + 1,
                 timeout=connection.timeout,
             )
             rows = result.get("rows") or []
-            distinct_values_truncated = bool(result.get("truncated")) or len(rows) >= 14
-            visible_rows = rows[:13] if distinct_values_truncated else rows
+            distinct_values_truncated = (
+                bool(result.get("truncated"))
+                or len(rows) >= MAX_DISTINCT_STATUS_LABELS + 1
+            )
+            visible_rows = (
+                rows[:MAX_DISTINCT_STATUS_LABELS]
+                if distinct_values_truncated else rows
+            )
             safe_rows = []
             redacted_count = 0
             for row in visible_rows:
@@ -582,8 +597,9 @@ def collect_live_status_frequencies(
         "persisted": False,
         "policy": {
             "grouped_only": True,
-            "max_distinct_status_values_per_column": 13,
-            "max_status_value_length": 64,
+            "max_distinct_status_values_per_column": MAX_DISTINCT_STATUS_LABELS,
+            "max_status_value_length": MAX_STATUS_LABEL_LENGTH,
+            "max_live_status_columns": MAX_LIVE_STATUS_COLUMNS,
             "sensitive_name_columns_excluded": True,
             "obvious_personal_identifiers_redacted": True,
             "no_transition_order_inference": True,
