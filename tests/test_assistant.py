@@ -1183,7 +1183,14 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
         assert "[dbo].[OpaqueData]" in sql
         assert "[C17]" in sql
         assert parameters == ["لوله", "pipe"]
-        return {"rows": [{"m000_00": 1, "m000_01": 0}]}
+        assert "WITH [search_terms]([term])" in sql
+        assert "CHARINDEX(search_terms.[term], " in sql
+        return {"rows": [{
+            "scan_unit_id": "0:0",
+            "matched_schema": "dbo",
+            "matched_table": "OpaqueData",
+            "m000": "لوله",
+        }]}
 
     monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
 
