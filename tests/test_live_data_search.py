@@ -11,7 +11,7 @@ def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(m
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
         captured.update(sql=sql, parameters=parameters, max_rows=max_rows, timeout=timeout)
         return {
-            "rows": [{"m000": "لوله", "m001": "pipe"}],
+            "rows": [{"scan_unit_id": "0:0", "m000": "لوله", "m001": "pipe"}],
             "columns": ["m000", "m001"],
         }
 
@@ -42,7 +42,9 @@ def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(m
     )
 
     assert "CHARINDEX(search_terms.[term], " in captured["sql"]
-    assert "CROSS JOIN (VALUES (?), (?))" in captured["sql"]
+    assert "WITH [search_terms]([term])" in captured["sql"]
+    assert "VALUES (?), (?)" in captured["sql"]
+    assert "CROSS JOIN [search_terms]" in captured["sql"]
     assert "[dbo].[OpaqueData]" in captured["sql"]
     assert "PasswordValue" not in captured["sql"]
     assert "Amount" not in captured["sql"]
@@ -65,7 +67,7 @@ def test_live_search_uses_full_catalog_columns_instead_of_truncated_profile():
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
         calls.append(sql)
-        return {"rows": [{"m000": "term"}], "columns": ["m000"]}
+        return {"rows": [{"scan_unit_id": "0:0", "m000": "term"}], "columns": ["m000"]}
 
     original = live_data_search.execute_select
     live_data_search.execute_select = fake_execute_select
@@ -128,7 +130,7 @@ def test_live_search_does_not_run_without_terms(monkeypatch):
 
 def test_table_name_match_without_matching_stored_value_is_not_a_result(monkeypatch):
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
-        return {"rows": [{"m000": None}], "columns": ["m000"]}
+        return {"rows": [{"scan_unit_id": "0:0", "m000": None}], "columns": ["m000"]}
 
     monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
     profile = {
@@ -159,7 +161,10 @@ def test_wide_table_search_is_split_before_sql_guard_limit(monkeypatch):
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
         queries.append((sql, parameters))
-        return {"rows": [{}], "columns": []}
+        return {
+            "rows": [{"scan_unit_id": "0:0"}],
+            "columns": ["scan_unit_id"],
+        }
 
     monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
     columns = [
@@ -200,3 +205,98 @@ def test_wide_table_search_is_split_before_sql_guard_limit(monkeypatch):
     assert len(queries) > 1
     assert all(len(sql) <= live_data_search.MAX_SEARCH_QUERY_LENGTH for sql, _ in queries)
     assert all(parameters == ["term"] for _, parameters in queries)
+
+
+
+def test_multiple_tables_are_scanned_in_one_bounded_sql_round_trip(monkeypatch):
+    captured = {}
+
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        captured.update(sql=sql, max_rows=max_rows, parameters=parameters)
+        rows = []
+        for index in range(max_rows - 1):
+            rows.append({
+                "scan_unit_id": f"{index}:0",
+                "m000": "target" if index == 7 else None,
+            })
+        return {"rows": rows, "columns": ["scan_unit_id", "m000"]}
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+    count = 20
+    tables = [
+        {
+            "table_id": f"T{index}",
+            "schema": "dbo",
+            "table": f"Opaque_{index}",
+            "columns": [{"column": "C1", "data_type": "nvarchar"}],
+        }
+        for index in range(count)
+    ]
+    profile = {
+        "table_identity_map": {
+            item["table_id"]: {"schema": item["schema"], "table": item["table"]}
+            for item in tables
+        },
+        "tables": tables,
+    }
+    snapshot = {
+        "catalog": {
+            "table_details": [
+                {"schema_name": item["schema"], "table_name": item["table"]}
+                for item in tables
+            ],
+            "columns": [
+                {
+                    "schema_name": item["schema"],
+                    "object_name": item["table"],
+                    "column_name": "C1",
+                    "data_type": "nvarchar",
+                }
+                for item in tables
+            ],
+        }
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["target"],
+        snapshot=snapshot, max_elapsed_seconds=10,
+    )
+
+    assert result["complete"] is True
+    assert result["scanned_table_count"] == count
+    assert result["scanned_query_count"] == 1
+    assert captured["max_rows"] == count + 1
+    assert captured["parameters"] == ["target"]
+    assert all(f"[dbo].[Opaque_{index}]" in captured["sql"] for index in range(count))
+    assert result["matches"] == [
+        {
+            "table_id": "T7",
+            "schema": "dbo",
+            "table": "Opaque_7",
+            "matched_columns": [{"column": "C1", "matched_terms": ["target"]}],
+            "matched_terms": ["target"],
+            "evidence": "live_sql_text_value_match",
+            "table_scan_complete": True,
+            "raw_values_disclosed": False,
+        }
+    ]
+
+
+def test_batched_search_sql_passes_read_only_ast_validation():
+    from app.security import validate_read_only_query
+
+    unit = {
+        "unit_id": "0:0",
+        "table": {
+            "table_id": "T1",
+            "schema": "odd]schema",
+            "table": "odd'table",
+        },
+        "columns": [{"column": "value]name", "data_type": "nvarchar"}],
+    }
+    sql = live_data_search._build_search_batch_query([unit], ["term"])
+    safe_sql = validate_read_only_query(sql)
+
+    assert "UNION" not in safe_sql
+    assert "odd'table" not in safe_sql
+    assert "odd''table" in safe_sql
