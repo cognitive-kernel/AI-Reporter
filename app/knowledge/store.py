@@ -404,7 +404,7 @@ class KnowledgeStore:
         with self._connect() as db:
             cursor = db.execute(
                 "UPDATE business_rule_candidates SET status='stale',updated_at=? "
-                "WHERE database_key=? AND schema_fingerprint<>? AND status='candidate'",
+                "WHERE database_key=? AND schema_fingerprint<>? AND status IN ('candidate','approved')",
                 (updated_at, database_key, current_schema_fingerprint),
             )
             return cursor.rowcount
