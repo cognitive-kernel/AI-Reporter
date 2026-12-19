@@ -103,7 +103,7 @@ def test_compiler_rejects_unspecified_unit_or_currency():
         )
 
 
-def test_compiler_rejects_non_unique_or_non_table_catalog_scope():
+def test_compiler_rejects_non_table_catalog_scope():
     with pytest.raises(
         BusinessRuleCompileError,
         match="business_rule_scope_not_a_unique_catalog_table",
@@ -111,8 +111,7 @@ def test_compiler_rejects_non_unique_or_non_table_catalog_scope():
         compile_business_rule(
             _definition(), COLUMNS,
             catalog_objects=[
-                *OBJECTS,
-                {"schema_name": "dbo", "name": "OrderLine", "type": "U"},
+                {"schema_name": "dbo", "name": "OrderLine", "type": "V"},
             ],
         )
 
