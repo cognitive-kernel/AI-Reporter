@@ -974,6 +974,36 @@ class DatabaseAssistant:
         ranked_candidates = self._rank_profile_tables(
             profile, question, limit=candidate_limit
         )
+        # Open-vocabulary expansion searches the full profile, not only the
+        # structurally ranked top-N. The model supplies terms, never object IDs.
+        try:
+            from app.analysis.open_vocabulary_retrieval import (
+                expand_question_terms, rank_profile_tables_by_terms,
+            )
+            expanded_terms = expand_question_terms(self.ollama, self.model, question)
+        except (OllamaError, ValueError, TypeError, json.JSONDecodeError):
+            expanded_terms = []
+        if expanded_terms:
+            expanded_candidates = rank_profile_tables_by_terms(
+                profile, expanded_terms, limit=min(max(candidate_limit, 30), 80)
+            )
+            existing_ids = {
+                str(item.get("table_id")) for item in ranked_candidates
+                if item.get("table_id")
+            }
+            for candidate in expanded_candidates:
+                table_id = str(candidate.get("table_id") or "")
+                if table_id and table_id not in existing_ids:
+                    ranked_candidates.append(candidate)
+                    existing_ids.add(table_id)
+            ranked_candidates.sort(
+                key=lambda item: (
+                    float((item.get("retrieval_evidence") or {}).get("score") or 0),
+                    str(item.get("table_id") or ""),
+                ),
+                reverse=True,
+            )
+            ranked_candidates = ranked_candidates[:max(candidate_limit, 80)]
         dictionary_entries = []
         if self.knowledge_store and self.snapshot_id is not None:
             from app.analysis.question_dictionary import relevant_dictionary_entries
