@@ -78,6 +78,17 @@ class SemanticCorrectionRequest(BaseModel):
     note: str = Field(default="", max_length=2000)
 
 
+class BusinessFormulaRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=1433, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    schema_name: str = Field(min_length=1, max_length=128)
+    table_name: str = Field(min_length=1, max_length=128)
+    formula_name: str = Field(min_length=1, max_length=128)
+    expression: str = Field(min_length=1, max_length=1000)
+    note: str = Field(default="", max_length=2000)
+
+
 class PreferencesRequest(BaseModel):
     host: str = Field(default="", max_length=255)
     port: int = Field(default=1433, ge=1, le=65535)
@@ -595,6 +606,70 @@ def database_profile():
             ),
         },
     }
+
+
+@app.get("/api/database/business-formulas")
+def get_business_formulas(host: str, database: str, port: int = 1433):
+    source = {"host": host, "port": port, "database": database}
+    record = store.latest_snapshot_record_for_source(source)
+    if record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    from app.analysis.formula_registry import formula_fingerprint
+    fingerprint = formula_fingerprint(record["snapshot"])
+    return {
+        "formulas": store.get_business_formulas(source, fingerprint),
+        "schema_fingerprint": fingerprint,
+        "snapshot_id": record["id"],
+    }
+
+
+@app.post("/api/database/business-formulas", status_code=201)
+def save_business_formula(request: BusinessFormulaRequest):
+    source = _database_identity(request)
+    record = store.latest_snapshot_record_for_source(source)
+    if record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    snapshot = record["snapshot"]
+    catalog = snapshot.get("catalog", {})
+    schema_key, table_key = request.schema_name.casefold(), request.table_name.casefold()
+    table_exists = any(
+        str(item.get("schema_name") or "").casefold() == schema_key
+        and str(item.get("name") or item.get("table_name") or "").casefold() == table_key
+        for item in catalog.get("objects", []) + catalog.get("table_details", [])
+    )
+    if not table_exists:
+        raise HTTPException(status_code=422, detail="جدول در snapshot فعلی دیتابیس پیدا نشد.")
+    available_columns = [
+        item.get("column_name") for item in catalog.get("columns", [])
+        if str(item.get("schema_name") or "").casefold() == schema_key
+        and str(item.get("object_name") or "").casefold() == table_key
+        and item.get("column_name")
+    ]
+    from app.analysis.formula_registry import (
+        FormulaDefinitionError, formula_fingerprint, parse_formula,
+    )
+    try:
+        parsed = parse_formula(request.expression, available_columns)
+        fingerprint = formula_fingerprint(snapshot)
+        formula_id = store.save_business_formula(
+            source, fingerprint, request.schema_name, request.table_name,
+            request.formula_name, parsed["expression"],
+            parsed["referenced_columns"], request.note,
+        )
+        return {
+            "saved": True,
+            "formula_id": formula_id,
+            "formula": {
+                "schema_name": request.schema_name,
+                "table_name": request.table_name,
+                "formula_name": request.formula_name,
+                **parsed,
+                "status": "user_confirmed",
+                "versioned": True,
+            },
+        }
+    except (FormulaDefinitionError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @app.get("/api/database/semantic-memory")
