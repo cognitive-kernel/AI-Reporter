@@ -6,9 +6,6 @@ binds identifiers to the current catalog, and fails closed on unsupported semant
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
-import math
-
-import sqlglot
 from sqlglot import exp
 
 from app.analysis.business_rule_dsl import (
