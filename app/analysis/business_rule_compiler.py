@@ -321,11 +321,20 @@ def validate_query_uses_business_rule(
         compiled_rule["measure_sql"], read="tsql"
     )
     measure_key = _canonical_ast(expected_measure)
-    if not any(
-        _canonical_ast(node) == measure_key
-        for node in select.walk()
-        if isinstance(node, exp.Expression)
-    ):
+    aggregate_nodes = list(select.find_all(exp.AggFunc))
+    if aggregate_nodes:
+        measure_matches = any(
+            aggregate.args.get("this") is not None
+            and _canonical_ast(aggregate.args["this"]) == measure_key
+            for aggregate in aggregate_nodes
+        )
+    else:
+        measure_matches = any(
+            _canonical_ast(node) == measure_key
+            for node in select.walk()
+            if isinstance(node, exp.Expression)
+        )
+    if not measure_matches:
         raise BusinessRuleCompileError("business_rule_query_measure_mismatch")
 
     expected_where_sql = compiled_rule.get("where_sql")
