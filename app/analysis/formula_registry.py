@@ -58,7 +58,7 @@ def formula_fingerprint(snapshot):
     objects = sorted(
         (str(row.get("schema_name") or "").casefold(),
          str(row.get("name") or row.get("table_name") or "").casefold())
-        for row in catalog.get("objects", []) + catalog.get("table_details", [])
+        for row in (catalog.get("objects") or []) + (catalog.get("table_details") or [])
         if isinstance(row, dict)
     )
     columns = sorted(
@@ -66,7 +66,7 @@ def formula_fingerprint(snapshot):
          str(row.get("object_name") or "").casefold(),
          str(row.get("column_name") or "").casefold(),
          str(row.get("data_type") or "").casefold())
-        for row in catalog.get("columns", []) if isinstance(row, dict)
+        for row in (catalog.get("columns") or []) if isinstance(row, dict)
     )
     payload = json.dumps({"objects": sorted(set(objects)), "columns": columns},
                          ensure_ascii=False, separators=(",", ":"))
