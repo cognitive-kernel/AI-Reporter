@@ -30,6 +30,13 @@ def test_analyzer_extracts_tables_columns_joins_functions_and_catalog_dependenci
     module = result["modules"][0]
 
     assert module["parse_status"] == "parsed"
+    total_sales = next(
+        item for item in module["projections"] if item["alias"] == "TotalSales"
+    )
+    assert total_sales["expression_facts"]["referenced_columns"] == ["TotalAmount"]
+    assert total_sales["expression_facts"]["aggregate_functions"] == ["SUM"]
+    assert total_sales["expression_facts"]["formula_candidate"] is True
+    assert total_sales["expression_facts"]["business_meaning_validated"] is False
     assert {item["name"] for item in module["tables"]} == {"Invoice", "Customer"}
     assert {item["name"] for item in module["columns"]} >= {
         "CustomerName", "TotalAmount", "CustomerID"
@@ -117,3 +124,27 @@ def test_analyzer_parse_failure_does_not_expose_source_fragments():
     assert module["parse_error"] == "ParseError"
     assert "PRIVATE-TOKEN" not in str(module)
 
+
+
+
+def test_analyzer_extracts_arithmetic_and_case_structure_without_claiming_semantics():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_calculation",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_calculation AS
+            SELECT
+                CASE WHEN quantity > 0
+                     THEN quantity * unit_price - discount
+                     ELSE 0 END AS net_value
+            FROM dbo.detail
+        """,
+    }])
+
+    facts = result["modules"][0]["projections"][0]["expression_facts"]
+    assert facts["referenced_columns"] == ["discount", "quantity", "unit_price"]
+    assert facts["arithmetic_operators"] == ["subtract", "multiply"]
+    assert facts["contains_case_expression"] is True
+    assert facts["formula_candidate"] is True
+    assert facts["business_meaning_validated"] is False
