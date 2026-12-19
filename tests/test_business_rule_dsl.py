@@ -127,3 +127,13 @@ def test_rejects_non_finite_scale_and_empty_unit_currency_codes():
         definition[field] = value
         with pytest.raises(BusinessRuleDslError):
             validate_business_rule_dsl(definition, _columns())
+
+
+def test_normalized_business_rule_definition_can_be_revalidated():
+    first = validate_business_rule_dsl(_definition(), _columns())
+    second = validate_business_rule_dsl(first, _columns())
+
+    assert second["scope"] == first["scope"]
+    assert second["conditions"] == first["conditions"]
+    assert second["measure"] == first["measure"]
+    assert second["execution_ready"] is False
