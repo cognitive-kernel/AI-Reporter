@@ -1,17 +1,61 @@
 # AI-Reporter
 
-A standalone, local-first SQL Server discovery and reporting assistant powered by Ollama. It has no runtime, import, package, process, or network dependency on Personal-AI-assistant.
+**دستیار هوشمند کشف دانش، تحلیل و گزارش‌گیری از دیتابیس‌های Microsoft SQL Server**
 
-**Project progress and validation tracker:** [docs/PROJECT-STATUS.fa.md](docs/PROJECT-STATUS.fa.md) — implemented work, current validation, remaining tasks, known limitations, and continuation rules.
+AI-Reporter با هدف شناخت دیتابیس‌های ناشناخته SQL Server ساخته می‌شود. نرم‌افزار باید بتواند به چندین سرور و تعداد زیادی دیتابیس متصل شود، ساختار و داده‌های واقعی آن‌ها را با دسترسی فقط‌خواندنی بررسی کند، موجودیت‌ها و روابط را از شواهد استنتاج کند و سپس به پرسش‌های زبان طبیعی پاسخ دهد یا گزارش و نمودار تولید کند.
 
-## Requirements
-- Python 3.11+
-- Microsoft SQL Server ODBC driver
-- SQL Server login with catalog visibility and SELECT permissions only
-- Ollama reachable at the configured URL with at least one installed chat model
-- Windows Credential Manager for secure password persistence on Windows
+> **محدوده قطعی:** فقط Microsoft SQL Server. پشتیبانی از MySQL، PostgreSQL و سایر موتورهای دیتابیس جزو محدوده این پروژه نیست.
 
-## Run (PowerShell)
+## سند مرجع معماری
+
+الزامات محصول، مراحل اکتشاف و اسکن، استنتاج معنایی، حافظه دانش، درک سؤال، برنامه‌ریزی تحلیل، اعتبارسنجی SQL و تولید گزارش در سند زیر تعریف شده‌اند:
+
+- [معماری و الزامات هوشمندی دیتابیس‌های SQL Server](docs/SQLSERVER-DATABASE-INTELLIGENCE-ARCHITECTURE.fa.md)
+
+این سند مرجع تصمیم‌های معماری و معیار پذیرش قابلیت‌های پروژه است. هر تغییر در کد باید با آن سازگار باشد یا ابتدا خود سند با دلیل روشن اصلاح شود.
+
+## هدف محصول
+
+کاربر ممکن است صدها سرور SQL Server در اختیار داشته باشد و از قبل نداند هر دیتابیس چه کاربردی دارد یا جدول‌ها و ستون‌های آن چه معنایی دارند. AI-Reporter باید بتواند:
+
+1. سرورها و دیتابیس‌های SQL Server قابل دسترس را شناسایی و مدیریت کند.
+2. metadata و ساختار اشیای هر دیتابیس را استخراج کند.
+3. داده‌های واقعی را با نمونه‌برداری و تحلیل آماری کنترل‌شده بررسی کند.
+4. موجودیت‌ها، نقش جدول‌ها و ستون‌ها و روابط آشکار یا پنهان را از شواهد کشف کند.
+5. دانش هر دیتابیس را به‌صورت مستقل، نسخه‌دار و قابل به‌روزرسانی نگهداری کند.
+6. سؤال فارسی یا زبان طبیعی را از نظر مفهوم و هدف بفهمد؛ نه اینکه صرفاً واژه‌ها را با یک دیکشنری ثابت تطبیق دهد.
+7. برای پاسخ، مسیر اکتشاف و تحلیل را برنامه‌ریزی کند و در صورت نیاز شواهد تکمیلی بگیرد.
+8. SQL فقط‌خواندنی و محدود تولید و پس از اعتبارسنجی اجرا کند.
+9. گزارش متنی، آماری، جدولی و نمودارهای مناسب تولید کند؛ از جمله گزارش ترکیبی از چند دیتابیس یا سرور.
+10. میزان اطمینان، شواهد، محدودیت‌ها و اطلاعات کشف‌نشده را شفاف اعلام کند.
+
+## اصول غیرقابل‌مذاکره
+
+- هیچ نام جدول، ستون، مفهوم تجاری یا رابطه‌ای نباید برای یک محصول خاص hardcode شود.
+- نام‌ها فقط یکی از شواهد هستند؛ کشف باید حتی برای نام‌های opaque و شناسه‌ای ممکن باشد.
+- مدل زبانی به‌تنهایی مرجع حقیقت نیست؛ نتیجه باید بر داده و شواهد SQL Server متکی باشد.
+- همه عملیات اتصال، اسکن، کشف، اعتبارسنجی و گزارش‌گیری فقط‌خواندنی هستند.
+- دسترسی دیتابیس باید حداقل مجوز لازم را داشته باشد؛ ReadOnly در connection string به‌تنهایی مرز امنیتی محسوب نمی‌شود.
+- داده خام حساس نباید بی‌دلیل ذخیره یا به مدل ارسال شود.
+- فرضیه، رابطه احتمالی و نتیجه اعتبارسنجی‌شده باید از هم متمایز باشند.
+- نتیجه نامطمئن نباید به‌صورت پاسخ قطعی ارائه شود.
+- ماژول‌ها باید مسئولیت مستقل، قرارداد روشن و آزمون مستقل داشته باشند.
+- قابلیت‌های پیاده‌سازی‌نشده نباید در README یا رابط کاربری به‌عنوان قابلیت تکمیل‌شده معرفی شوند.
+
+## وضعیت
+
+این مخزن در حال توسعه است. سند معماری، هدف و معیارهای پذیرش را مشخص می‌کند و به‌تنهایی به معنی پیاده‌سازی یا تکمیل همه قابلیت‌ها نیست. وضعیت واقعی هر قابلیت باید با کد، تست و پذیرش عملی روی SQL Server سنجیده شود.
+
+## راه‌اندازی محلی در Windows
+
+پیش‌نیازها:
+- Python 3.11 یا جدیدتر
+- Microsoft ODBC Driver for SQL Server
+- Ollama محلی با حداقل یک مدل chat نصب‌شده
+- حساب SQL Server اختصاصی با مجوزهای حداقلی metadata و SELECT
+
+اجرای محیط توسعه از PowerShell:
+
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
@@ -19,32 +63,27 @@ python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
 uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
-Open http://127.0.0.1:8765. API documentation is at /docs.
 
-## Capabilities
-1. Inspect database metadata: schemas, tables, views, columns, data types, keys, constraints, indexes, foreign keys, modules, procedures, functions, triggers, synonyms, dependencies, sequences, types, permissions, extended properties, and other supported catalog areas.
-2. Ask questions in Persian or other languages about database structure and actual data.
-3. Generate guarded read-only SELECT queries, execute bounded reports, and produce natural-language summaries and result tables.
-4. Return validated bar, line, and pie chart specifications when the question and result columns support a visualization.
-5. Save editable connection preferences, selected Ollama model, Ollama URL, timeouts, row limits, and encryption options across restarts.
+سپس رابط کاربری را در `http://127.0.0.1:8765` باز کنید. مستندات API در مسیر `/docs` در دسترس است.
 
-## Credential and data storage
-- Non-secret preferences are stored locally in `data/settings.sqlite3`.
-- SQL Server passwords are stored through the operating-system credential vault (Windows Credential Manager on Windows); they are never written to the preferences database, metadata snapshots, source code, or API responses.
-- If a secure keyring backend is unavailable, the application refuses to save the password rather than falling back to plaintext.
-- Metadata snapshots are stored locally in SQLite. Query result rows are not persisted.
-- The password can be replaced by entering a new one or removed with the delete-settings action.
+## APIهای فعلی
 
-## API
-- `GET /api/health`: Ollama models, selected/recommended model, hardware and driver detection.
-- `GET /api/settings`, `PUT /api/settings`, `DELETE /api/settings`: read, save, and delete preferences (password is write-only).
-- `POST /api/database/scan`: scan catalog metadata.
-- `GET /api/database/knowledge`: latest metadata snapshot.
-- `POST /api/assistant/ask`: guarded database question and report with optional chart specification.
+- `GET /api/health`: وضعیت Ollama، مدل‌ها، سخت‌افزار و درایورهای ODBC.
+- `GET /api/settings`, `PUT /api/settings`, `DELETE /api/settings`: تنظیمات محلی؛ رمز عبور write-only است.
+- `GET /api/sources`, `POST /api/sources`: فهرست و ثبت منابع SQL Server.
+- `POST /api/sources/{source_id}/activate`, `DELETE /api/sources/{source_id}`: فعال‌سازی و حذف منبع.
+- `POST /api/sources/{source_id}/scan`, `GET /api/sources/{source_id}/knowledge`: اسکن و بازیابی snapshot همان منبع.
+- `POST /api/sources/{source_id}/ask`: پرسش از منبع ثبت‌شده.
+- `POST /api/database/scan`, `GET /api/database/knowledge`, `GET /api/database/profile`: مسیر اتصال مستقیم و snapshot عمومی آن.
+- `GET /api/database/semantic-memory`, `POST /api/database/semantic-memory`: مشاهده و ثبت اصلاح معنایی با محدوده دیتابیس.
+- `POST /api/assistant/ask`: پرسش از اتصال مستقیم و گزارش کنترل‌شده.
 
-## Safety and limitations
-`ApplicationIntent=ReadOnly` is a connection hint, not a security boundary. Use a dedicated SQL login with only required metadata visibility and SELECT grants; never use an administrator login. The SQL AST guard is defense in depth and does not replace database permissions. Query results are sent to the configured Ollama endpoint for summarization; use a local Ollama endpoint if data must not leave the machine. Do not expose the unauthenticated local API to untrusted networks.
+## امنیت و محدودیت‌های اجرایی
 
-Catalog visibility depends on permissions, SQL Server version, and edition. Encrypted module definitions, server-level objects, SQL Agent jobs, linked-server configuration, and external systems are not fully discoverable from a database-scoped connection. Model recommendations are heuristic, not a guarantee of inference fit or speed. Each scan now builds a local profile for every discovered user table and its non-sensitive columns, recording SQL types and aggregate shapes from a bounded sample (up to 8 rows per table); raw sampled cell values are discarded and are not sent to Ollama. Open-vocabulary Ollama reasoning is grounded in cached schema profiles, data-shape hypotheses, and relationship evidence; object names are optional clues rather than prerequisites. Structural retrieval does not depend on a fixed business synonym list. This is not a full copy or exhaustive value dictionary of the database: live business totals and counts must still be calculated by guarded SELECT queries.
+`ApplicationIntent=ReadOnly` به‌تنهایی مرز امنیتی نیست. حساب SQL Server باید در خود سرور فقط مجوزهای لازم برای مشاهده metadata و اجرای SELECT را داشته باشد؛ از حساب مدیر، `sysadmin` یا `db_owner` استفاده نکنید. کنترل AST در برنامه لایه دفاعی تکمیلی است و جایگزین مجوزهای دیتابیس نیست.
 
-This is an actively developed baseline. Run automated tests and validate against the target Windows, SQL Server, and Ollama installation before production use or merging.
+رمزها فقط در مخزن امن سیستم‌عامل ذخیره می‌شوند؛ در صورت نبود backend امن، برنامه ذخیره‌سازی را رد می‌کند و به متن ساده fallback نمی‌کند. از API بدون احراز هویت در شبکه غیرقابل‌اعتماد استفاده نکنید. داده‌ای که برای خلاصه‌سازی به Ollama ارسال می‌شود باید با سیاست محرمانگی محیط سازگار باشد؛ برای داده حساس از Ollama محلی استفاده کنید.
+
+## پیگیری وضعیت و پذیرش
+
+وضعیت واقعی پیاده‌سازی، تست‌ها، محدودیت‌ها و کارهای باقی‌مانده در [سند وضعیت فنی پروژه](docs/PROJECT-STATUS.fa.md) ثبت می‌شود. اجرای موفق تست‌های خودکار به معنی پذیرش زنده روی SQL Server و Ollama مقصد نیست؛ راهنمای [آزمون پذیرش زنده](docs/LIVE-ACCEPTANCE.fa.md) را اجرا کنید.
