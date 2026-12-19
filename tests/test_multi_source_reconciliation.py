@@ -427,3 +427,38 @@ def test_blocks_non_finite_measure_values():
     assert result["aggregation_allowed"] is False
     assert result["failed_source_id"] == "source-a"
     assert "non-finite" in result["reason"]
+
+
+
+def test_text_dimensions_differing_only_by_case_are_not_merged():
+    results = _aggregate_results()
+    results[0]["result"]["data"]["rows"][0]["Month"] = "JAN"
+    results[1]["result"]["data"]["rows"][0]["Period"] = "jan"
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is True
+    assert result["row_count"] == 4
+    assert sorted(row["month"] for row in result["rows"]) == [
+        "2026-01", "2026-01", "2026-02", "2026-03"
+    ]
+    assert sum(row["source_count"] for row in result["rows"]) == 4
+
+
+def test_blocks_sql_with_duplicate_output_aliases():
+    results = _aggregate_results()
+    results[0]["result"]["sql"] = (
+        "SELECT [Month] AS [Month], SUM([Amount]) AS [Total], "
+        "SUM([Amount]) AS [total] FROM [dbo].[Rows] GROUP BY [Month]"
+    )
+    results[0]["result"]["provenance"]["sql"] = results[0]["result"]["sql"]
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-a"
+    assert "duplicate output aliases" in result["reason"]
