@@ -259,6 +259,7 @@ def test_blocks_aggregation_when_mapped_measure_is_not_a_direct_sql_sum():
         "SELECT [Month] AS [Month], AVG([Amount]) AS [Total] "
         "FROM [dbo].[Rows] GROUP BY [Month]"
     )
+    results[0]["result"]["provenance"]["sql"] = results[0]["result"]["sql"]
 
     result = aggregate_confirmed_source_results(
         results, ["source-a", "source-b"], _aggregation_contract()
@@ -287,6 +288,7 @@ def test_blocks_duplicate_group_rows_within_one_source():
         {"Month": "2026-01", "Total": Decimal("5")}
     )
     results[0]["result"]["data"]["row_count"] = 3
+    results[0]["result"]["provenance"]["execution"]["row_count"] = 3
 
     result = aggregate_confirmed_source_results(
         results, ["source-a", "source-b"], _aggregation_contract()
