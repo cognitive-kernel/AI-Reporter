@@ -413,6 +413,38 @@ def test_profile_table_ranking_is_independent_of_question_words_and_uses_structu
     assert first[0]["retrieval_method"] == "structural_profile_and_relationship_graph"
 
 
+def test_profile_table_ranking_uses_exact_name_overlap_only_as_optional_evidence():
+    profile = {
+        "tables": [
+            {"table_id": "T_INVOICE", "table": "X17",
+             "semantic_tokens": ["invoice"], "relationship_count": 0,
+             "sampled_rows": 8, "columns": [
+                 {"column": "A1", "data_type": "datetime2", "sample_non_null_count": 8},
+                 {"column": "B7", "data_type": "decimal", "sample_non_null_count": 8},
+             ]},
+            {"table_id": "T_OTHER", "table": "Y29",
+             "semantic_tokens": ["archive"], "relationship_count": 0,
+             "sampled_rows": 8, "columns": [
+                 {"column": "C3", "data_type": "datetime2", "sample_non_null_count": 8},
+                 {"column": "D4", "data_type": "decimal", "sample_non_null_count": 8},
+             ]},
+        ],
+        "data_relationships": {"relationships": []},
+    }
+
+    matched = DatabaseAssistant._rank_profile_tables(profile, "invoice", limit=2)
+    unmatched = DatabaseAssistant._rank_profile_tables(profile, "unrelated wording", limit=2)
+
+    assert matched[0]["table_id"] == "T_INVOICE"
+    assert matched[0]["retrieval_evidence"]["optional_exact_name_matches"] == ["invoice"]
+    assert matched[0]["retrieval_evidence"]["optional_exact_name_score"] == 1
+    assert {item["table_id"] for item in unmatched} == {"T_INVOICE", "T_OTHER"}
+    assert all(
+        item["retrieval_evidence"]["optional_exact_name_score"] == 0
+        for item in unmatched
+    )
+
+
 def test_profile_table_ranking_includes_connected_tables_for_semantic_join_reasoning():
     profile = {
         "tables": [
