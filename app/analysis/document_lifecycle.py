@@ -5,7 +5,16 @@ only when it appears in a document/process-shaped table with date and relationsh
 evidence. Every candidate remains unverified until live values and transition rules
 are independently examined.
 """
-from app.analysis.data_profiler import NUMERIC_TYPES, SENSITIVE_NAME, TEXT_TYPES
+import re
+import time
+import unicodedata
+
+from app.analysis.data_profiler import (
+    DATE_TYPES,
+    NUMERIC_TYPES,
+    SENSITIVE_NAME,
+    TEXT_TYPES,
+)
 
 
 MAX_LIFECYCLE_CANDIDATES = 100
@@ -282,4 +291,292 @@ def discover_document_lifecycle(profile, snapshot=None):
         "max_candidate_count": MAX_LIFECYCLE_CANDIDATES,
         "validated_transition_count": 0,
         "raw_values_disclosed": False,
+    }
+
+
+def _quote_identifier(value):
+    text = str(value or "")
+    if not text or any(char in text for char in "\\x00\\r\\n"):
+        raise ValueError("Invalid SQL identifier")
+    return "[" + text.replace("]", "]]") + "]"
+
+
+def _safe_status_label(value):
+    """Keep short categorical labels while filtering common personal identifiers."""
+    if value is None or isinstance(value, bool):
+        return None
+    text = unicodedata.normalize("NFKC", str(value)).strip()
+    if not text or len(text) > 64:
+        return None
+    if any(ord(char) < 32 for char in text):
+        return None
+    if re.search(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", text):
+        return None
+    if re.fullmatch(r"\\+?[\\d ()-]{7,}", text):
+        return None
+    if re.search(r"\\d{9,}", text):
+        return None
+    if re.fullmatch(
+        r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
+        text,
+    ):
+        return None
+    if not all(
+        char.isalnum() or char.isspace() or char in "_-./:()"
+        for char in text
+    ):
+        return None
+    return text
+
+
+def collect_live_status_frequencies(
+    connection,
+    profile,
+    snapshot,
+    lifecycle_evidence,
+    timeout=5,
+    max_elapsed_seconds=30,
+    max_queries=20,
+):
+    """Read grouped status frequencies on demand without retaining raw rows.
+
+    This reports observed category distribution and optional date bounds, not
+    document transitions. Raw status labels are filtered and results are returned
+    only to the current request; callers must not persist this payload.
+    """
+    from app.sqlserver.query import execute_select
+
+    profile = profile if isinstance(profile, dict) else {}
+    snapshot = snapshot if isinstance(snapshot, dict) else {}
+    catalog = snapshot.get("catalog") or {}
+    table_details = catalog.get("table_details") or []
+    catalog_columns = catalog.get("columns") or []
+    if not table_details or not catalog_columns:
+        return {
+            "method": "live_grouped_document_status_scan_v1",
+            "status": "catalog_unavailable",
+            "complete": False,
+            "candidate_count": len((lifecycle_evidence or {}).get("candidates") or []),
+            "eligible_status_column_count": 0,
+            "scanned_status_column_count": 0,
+            "failed_status_column_count": 0,
+            "status_tables": [],
+            "validated_transition_count": 0,
+            "raw_rows_disclosed": False,
+            "persisted": False,
+        }
+
+    catalog_tables = {
+        (
+            str(item.get("schema_name") or "").casefold(),
+            str(item.get("table_name") or "").casefold(),
+        )
+        for item in table_details
+        if isinstance(item, dict)
+    }
+    catalog_column_map = {}
+    for item in catalog_columns:
+        if not isinstance(item, dict):
+            continue
+        key = (
+            str(item.get("schema_name") or "").casefold(),
+            str(item.get("object_name") or "").casefold(),
+        )
+        catalog_column_map.setdefault(key, {})[
+            str(item.get("column_name") or "").casefold()
+        ] = {
+            "column": item.get("column_name"),
+            "data_type": str(item.get("data_type") or "").casefold(),
+        }
+
+    profile_tables = {
+        str(item.get("table_id")): item
+        for item in profile.get("tables", [])
+        if isinstance(item, dict) and item.get("table_id")
+    }
+    planned = []
+    skipped_sensitive = 0
+    for candidate in (lifecycle_evidence or {}).get("candidates", []):
+        if not isinstance(candidate, dict):
+            continue
+        table_id = str(candidate.get("table_id") or "")
+        table_profile = profile_tables.get(table_id) or {}
+        schema = str(candidate.get("schema") or table_profile.get("schema") or "")
+        table_name = str(candidate.get("table") or table_profile.get("table") or "")
+        identity = (schema.casefold(), table_name.casefold())
+        if not schema or not table_name or identity not in catalog_tables:
+            continue
+        metadata = catalog_column_map.get(identity, {})
+        profiled_columns = {
+            str(item.get("column") or "").casefold(): item
+            for item in table_profile.get("columns", [])
+            if isinstance(item, dict)
+        }
+        candidate_state_columns = candidate.get("state_column_candidates") or [
+            {"column": name}
+            for name in (
+                list(candidate.get("status_columns") or [])
+                + list(candidate.get("categorical_state_candidate_columns") or [])
+            )
+        ]
+        for state_column in candidate_state_columns:
+            if len(planned) >= max(1, int(max_queries)):
+                break
+            if not isinstance(state_column, dict):
+                continue
+            column_name = str(state_column.get("column") or "")
+            column_key = column_name.casefold()
+            catalog_item = metadata.get(column_key)
+            profiled_item = profiled_columns.get(column_key) or {}
+            data_type = str(
+                (catalog_item or {}).get("data_type")
+                or profiled_item.get("data_type")
+                or ""
+            ).casefold()
+            if (
+                not column_name
+                or catalog_item is None
+                or SENSITIVE_NAME.search(column_name)
+                or data_type not in (TEXT_TYPES | NUMERIC_TYPES)
+            ):
+                skipped_sensitive += 1
+                continue
+            date_column = None
+            for date_name in candidate.get("date_columns") or []:
+                date_key = str(date_name or "").casefold()
+                date_metadata = metadata.get(date_key)
+                if (
+                    date_metadata
+                    and date_metadata.get("data_type") in DATE_TYPES
+                    and not SENSITIVE_NAME.search(str(date_metadata.get("column") or ""))
+                ):
+                    date_column = str(date_metadata["column"])
+                    break
+            planned.append({
+                "table_id": table_id,
+                "schema": schema,
+                "table": table_name,
+                "column": str(catalog_item["column"]),
+                "date_column": date_column,
+                "candidate_role": candidate.get("candidate_role"),
+                "column_evidence": state_column.get("evidence"),
+            })
+
+    started = time.monotonic()
+    try:
+        connection.timeout = max(1, min(int(timeout), 5))
+    except (AttributeError, TypeError, ValueError):
+        pass
+    results = []
+    failures = []
+    budget_exhausted = False
+    for item in planned:
+        if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
+            budget_exhausted = True
+            break
+        value_expression = (
+            "TRY_CONVERT(nvarchar(128), "
+            + "status_data." + _quote_identifier(item["column"]) + ")"
+        )
+        projections = [
+            value_expression + " AS [status_value]",
+            "COUNT_BIG(*) AS [row_count]",
+        ]
+        if item["date_column"]:
+            date_expression = "status_data." + _quote_identifier(item["date_column"])
+            projections.extend([
+                "MIN(" + date_expression + ") AS [first_seen]",
+                "MAX(" + date_expression + ") AS [last_seen]",
+            ])
+        sql = (
+            "SELECT TOP (14) " + ", ".join(projections)
+            + " FROM " + _quote_identifier(item["schema"])
+            + "." + _quote_identifier(item["table"]) + " AS status_data"
+            + " WHERE status_data." + _quote_identifier(item["column"]) + " IS NOT NULL"
+            + " GROUP BY " + value_expression
+            + " ORDER BY COUNT_BIG(*) DESC, " + value_expression
+        )
+        try:
+            result = execute_select(
+                connection,
+                sql,
+                max_rows=14,
+                timeout=connection.timeout,
+            )
+            rows = result.get("rows") or []
+            distinct_values_truncated = bool(result.get("truncated")) or len(rows) >= 14
+            visible_rows = rows[:13] if distinct_values_truncated else rows
+            safe_rows = []
+            redacted_count = 0
+            for row in visible_rows:
+                label = _safe_status_label(row.get("status_value"))
+                if label is None:
+                    redacted_count += 1
+                    continue
+                safe_rows.append({
+                    "status_value": label,
+                    "row_count": int(row.get("row_count") or 0),
+                    "first_seen": (
+                        row.get("first_seen").isoformat()
+                        if hasattr(row.get("first_seen"), "isoformat")
+                        else row.get("first_seen")
+                    ),
+                    "last_seen": (
+                        row.get("last_seen").isoformat()
+                        if hasattr(row.get("last_seen"), "isoformat")
+                        else row.get("last_seen")
+                    ),
+                })
+            results.append({
+                **item,
+                "status_values": safe_rows,
+                "redacted_distinct_value_count": redacted_count,
+                "distinct_values_truncated": distinct_values_truncated,
+                "query_complete": not distinct_values_truncated,
+                "evidence": "live_grouped_status_values_and_counts",
+                "transition_order_validated": False,
+            })
+        except Exception as exc:
+            failures.append({
+                "table_id": item["table_id"],
+                "column": item["column"],
+                "error_type": type(exc).__name__,
+            })
+
+    elapsed = time.monotonic() - started
+    if elapsed >= max(1, int(max_elapsed_seconds)):
+        budget_exhausted = True
+    scanned = len(results)
+    complete = (
+        not budget_exhausted
+        and not failures
+        and scanned == len(planned)
+        and not (lifecycle_evidence or {}).get("truncated", False)
+    )
+    return {
+        "method": "live_grouped_document_status_scan_v1",
+        "status": "complete" if complete else "partial",
+        "candidate_count": len((lifecycle_evidence or {}).get("candidates") or []),
+        "eligible_status_column_count": len(planned),
+        "scanned_status_column_count": scanned,
+        "failed_status_column_count": len(failures),
+        "skipped_sensitive_or_unavailable_column_count": skipped_sensitive,
+        "failures": failures[:50],
+        "budget_exhausted": budget_exhausted,
+        "elapsed_seconds": round(elapsed, 3),
+        "complete": complete,
+        "status_tables": results,
+        "validated_transition_count": 0,
+        "transition_order_validated": False,
+        "raw_rows_disclosed": False,
+        "grouped_status_labels_disclosed": True,
+        "persisted": False,
+        "policy": {
+            "grouped_only": True,
+            "max_distinct_status_values_per_column": 13,
+            "max_status_value_length": 64,
+            "sensitive_name_columns_excluded": True,
+            "obvious_personal_identifiers_redacted": True,
+            "no_transition_order_inference": True,
+        },
     }
