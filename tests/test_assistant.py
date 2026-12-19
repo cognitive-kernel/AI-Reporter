@@ -1129,3 +1129,106 @@ def test_assistant_executes_exact_user_confirmed_formula_for_current_database(tm
 
     assert result["sql"] == "SELECT SUM(Amount * Quantity) AS Total FROM dbo.Orders"
     assert connection.cursor_called is True
+
+
+def test_value_location_question_scans_live_data_instead_of_table_names(monkeypatch):
+    from app.services import assistant as assistant_module
+    from app.analysis import live_data_search
+
+    profile = {
+        "method": "test_profile",
+        "profiled_table_count": 1,
+        "total_table_count": 1,
+        "failed_table_count": 0,
+        "truncated": False,
+        "table_identity_map": {
+            "T00001": {"schema": "dbo", "table": "OpaqueData"},
+        },
+        "tables": [{
+            "table_id": "T00001",
+            "schema": "dbo",
+            "table": "OpaqueData",
+            "columns": [{"column": "C17", "data_type": "nvarchar"}],
+            "sampled_rows": 8,
+        }],
+        "data_relationships": {"relationships": []},
+    }
+    semantic_map = {
+        "profile_version": "test",
+        "table_count": 1,
+        "business_concept_hypothesis_count": 0,
+        "structural_hypothesis_count": 0,
+        "data_shape_hypothesis_count": 0,
+        "data_relationship_count": 0,
+        "business_concept_evidence": {"hypotheses": []},
+        "structural_role_evidence": {"hypotheses": []},
+        "data_shape_evidence": {"hypotheses": []},
+    }
+
+    class FakeStore:
+        def _cache_key(self, value):
+            return "corrections"
+
+        def get_cached_analysis(self, snapshot_id, category, version):
+            if category == "table_profile":
+                return profile
+            if category == "semantic_map":
+                return semantic_map
+            return None
+
+    ollama = FakeOllama([json.dumps({"terms": ["لوله", "pipe"]})])
+    monkeypatch.setattr(assistant_module, "OllamaClient", FakeOllama)
+
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        assert "[dbo].[OpaqueData]" in sql
+        assert "[C17]" in sql
+        assert parameters == ["لوله", "pipe"]
+        return {"rows": [{"m000_00": 1, "m000_01": 0}]}
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+
+    class Connection:
+        timeout = 0
+
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
+    ).answer(
+        Connection(),
+        "لوله در کدام تیبل ها ثبت شده است؟",
+        {"catalog": {"columns": [{
+            "schema_name": "dbo",
+            "object_name": "OpaqueData",
+            "column_name": "C17",
+            "data_type": "nvarchar",
+        }]}},
+    )
+
+    assert result["data"]["source"] == "live_sql_server_data_value_search"
+    assert result["data"]["live_data_search"]["complete"] is True
+    assert result["data"]["live_data_search"]["matches"][0]["table"] == "OpaqueData"
+    assert "تطبیق واقعی" in result["answer"]
+    assert "OpaqueData" in result["answer"]
+    assert len(ollama.messages) == 1
+
+
+def test_value_location_intent_does_not_treat_object_names_as_data_matches():
+    assert DatabaseAssistant._asks_data_value_location(
+        "لوله در کدام تیبل ها ثبت شده است؟"
+    ) is True
+    assert DatabaseAssistant._asks_data_value_location(
+        "کدام جدول‌ها به هم مرتبط هستند؟"
+    ) is False
+
+
+def test_live_data_search_result_never_claims_no_match_when_scan_is_partial():
+    result = DatabaseAssistant._format_live_data_search_result({
+        "complete": False,
+        "terms_used": ["term"],
+        "scanned_table_count": 4,
+        "eligible_table_count": 10,
+        "failed_table_count": 1,
+        "matches": [],
+    })
+
+    assert "اسکن داده‌ها کامل نشده" in result["answer"]
+    assert "نتیجه ناقص است" in result["answer"]
