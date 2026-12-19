@@ -20,10 +20,13 @@ def normalize_terms(values):
         value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
         normalized = value.replace("ي", "ی").replace("ك", "ک").casefold().strip()
         normalized = re.sub(r"[^\w]+", " ", normalized, flags=re.UNICODE).strip()
-        if not normalized or len(normalized) < 2 or normalized in seen:
-            continue
-        seen.add(normalized)
-        terms.append(normalized)
+        for token in normalized.split():
+            if len(token) < 2 or token in seen:
+                continue
+            seen.add(token)
+            terms.append(token)
+            if len(terms) >= MAX_QUERY_TERMS:
+                break
         if len(terms) >= MAX_QUERY_TERMS:
             break
     return terms
