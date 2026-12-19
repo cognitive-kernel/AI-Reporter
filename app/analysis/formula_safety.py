@@ -11,7 +11,16 @@ _ARITHMETIC = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod)
 
 
 def _canonical(expression):
-    return expression.sql(dialect="tsql", normalize=True, pretty=False)
+    normalized = expression.copy()
+    for column in normalized.find_all(exp.Column):
+        identifier = column.this
+        if isinstance(identifier, exp.Identifier):
+            identifier.set("this", str(identifier.this).casefold())
+            identifier.set("quoted", False)
+        column.set("table", None)
+        column.set("db", None)
+        column.set("catalog", None)
+    return normalized.sql(dialect="tsql", normalize=True, pretty=False)
 
 
 def _inside_aggregate(node):
