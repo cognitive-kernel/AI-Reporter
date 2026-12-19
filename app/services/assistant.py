@@ -1015,8 +1015,10 @@ class DatabaseAssistant:
                 result["sql"], schema_snapshot, self.snapshot_id, result,
                 parameter_count=len(parameters),
             )
+            report_data = {k: v for k, v in result.items() if k != "sql"}
+            report_data["business_rule_validation"] = business_rule_validation
             return {"answer": summary, "sql": result["sql"],
-                    "data": {k: v for k, v in result.items() if k != "sql"},
+                    "data": report_data,
                     "provenance": provenance, "claim_validation": claim_validation,
                     "semantic_dictionary": dictionary_entry, "chart": chart}
         except (OllamaError, ValueError) as exc:
