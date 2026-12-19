@@ -15,6 +15,7 @@ from app.analysis.data_profiler import (
     SENSITIVE_NAME,
     TEXT_TYPES,
 )
+from app.sqlserver.query import execute_select
 
 
 MAX_LIFECYCLE_CANDIDATES = 100
@@ -344,8 +345,6 @@ def collect_live_status_frequencies(
     document transitions. Raw status labels are filtered and results are returned
     only to the current request; callers must not persist this payload.
     """
-    from app.sqlserver.query import execute_select
-
     profile = profile if isinstance(profile, dict) else {}
     snapshot = snapshot if isinstance(snapshot, dict) else {}
     catalog = snapshot.get("catalog") or {}
