@@ -12,6 +12,11 @@ class FakeCursor:
         assert query.lstrip().upper().startswith("SELECT")
         if "sys.sequences" in query:
             raise RuntimeError("catalog not available: unsupported catalog column")
+        if "FROM sys.sql_modules m" in query:
+            self.description = [
+                ("schema_name",), ("name",), ("type_desc",), ("definition",),
+                ("uses_ansi_nulls",), ("uses_quoted_identifier",), ("is_schema_bound",),
+            ]
         if "JOIN sys.columns c ON c.object_id=o.object_id" in query:
             self.description = [
                 ("schema_name",), ("object_name",), ("column_id",),
@@ -30,6 +35,12 @@ class FakeCursor:
             self.description = [("value",)]
 
     def fetchall(self):
+        if "FROM sys.sql_modules m" in self.current_query:
+            return [(
+                "reporting", "vw_secret", "VIEW",
+                "CREATE VIEW reporting.vw_secret AS SELECT CASE WHEN flag = 'PRIVATE' THEN amount * 100 ELSE 0 END AS metric FROM dbo.T",
+                True, True, False,
+            )]
         if "JOIN sys.columns c ON c.object_id=o.object_id" in self.current_query:
             return [("visible", "object", 1, "id", "sys", "int",
                      4, 10, 0, False, False, False)]
@@ -79,7 +90,13 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
         item["code"] for item in result["coverage"]["limitations"]
     }
     assert result["module_analysis"]["summary"]["module_count"] == 1
-    assert result["module_analysis"]["summary"]["hidden_or_empty_definition_count"] == 1
+    assert result["module_analysis"]["summary"]["parsed_module_count"] == 1
+    assert result["catalog"]["modules"][0]["definition"] is None
+    assert result["catalog"]["modules"][0]["definition_status"] == "analyzed_and_redacted"
+    projection = result["module_analysis"]["modules"][0]["projections"][0]["expression"]
+    assert "PRIVATE" not in projection
+    assert "[REDACTED_STRING_LITERAL]" in projection
+    assert "* 100" in projection
     assert connection.fake_cursor.closed is True
 
 
