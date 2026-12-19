@@ -1,23 +1,73 @@
-import sqlglot
-from sqlglot import exp
-
-
 def _redact_sql_expression(value):
-    """Preserve parseable SQL expression structure while masking string literals."""
+    """Mask T-SQL string literals without changing identifiers or numeric constants."""
     if not isinstance(value, str) or not value.strip():
         return value
-    try:
-        parsed = sqlglot.parse_one("SELECT " + value, read="tsql")
-        if not isinstance(parsed, exp.Select) or not parsed.expressions:
-            raise ValueError("SQL expression did not produce a SELECT projection")
-        expression = parsed.expressions[0].copy()
-        for literal in expression.find_all(exp.Literal):
-            if literal.is_string:
-                literal.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
-        return expression.sql(dialect="tsql")[:2000]
-    except (sqlglot.errors.ParseError, ValueError):
-        # Never persist an unparseable expression that may contain private literals.
-        return "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+
+    output = []
+    index = 0
+    length = len(value)
+    while index < length:
+        if value.startswith("--", index):
+            newline = value.find("\\n", index)
+            if newline < 0:
+                output.append(value[index:])
+                break
+            output.append(value[index:newline + 1])
+            index = newline + 1
+            continue
+        if value.startswith("/*", index):
+            close = value.find("*/", index + 2)
+            if close < 0:
+                return "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+            output.append(value[index:close + 2])
+            index = close + 2
+            continue
+        if value[index] == "[":
+            close = index + 1
+            while close < length:
+                if value[close] == "]":
+                    if close + 1 < length and value[close + 1] == "]":
+                        close += 2
+                        continue
+                    break
+                close += 1
+            if close >= length:
+                return "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+            output.append(value[index:close + 1])
+            index = close + 1
+            continue
+        if value[index] == '"':
+            close = index + 1
+            while close < length:
+                if value[close] == '"':
+                    if close + 1 < length and value[close + 1] == '"':
+                        close += 2
+                        continue
+                    break
+                close += 1
+            if close >= length:
+                return "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+            output.append(value[index:close + 1])
+            index = close + 1
+            continue
+        if value[index] == "'":
+            close = index + 1
+            while close < length:
+                if value[close] == "'":
+                    if close + 1 < length and value[close + 1] == "'":
+                        close += 2
+                        continue
+                    break
+                close += 1
+            if close >= length:
+                return "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+            output.append("'[REDACTED_STRING_LITERAL]'")
+            index = close + 1
+            continue
+        output.append(value[index])
+        index += 1
+
+    return "".join(output)[:2000]
 
 
 CATALOG_QUERIES = {
