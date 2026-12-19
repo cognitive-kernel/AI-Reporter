@@ -43,7 +43,7 @@ def expand_question_terms(ollama, model, question):
                     "Extract the user's subject terms and useful cross-language synonyms "
                     "for searching a SQL Server catalog and profiled data. Include Persian "
                     "and English variants where appropriate. Do not invent database object "
-                    "names. Return JSON only: {\\"terms\\":[string,...]}."
+                    "names. Return JSON only with a terms key containing a list of strings."
                 ),
             },
             {"role": "user", "content": str(question or "")[:4000]},
