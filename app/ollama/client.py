@@ -26,6 +26,8 @@ class OllamaClient:
                 detail = ""
             detail = detail[:1200] if detail else "No response body"
             return f"{operation} failed: HTTP {response.status_code}: {detail}"
+        if isinstance(exc, httpx.ReadTimeout):
+            return f"{operation} failed: model response exceeded the configured read timeout"
         return f"{operation} failed: {type(exc).__name__}"
 
     def health(self):
@@ -51,20 +53,34 @@ class OllamaClient:
             raise OllamaError("Invalid Ollama model metadata")
         return result
 
-    def chat(self, model, messages, response_format=None):
+    def chat(self, model, messages, response_format=None, max_output_tokens=1024):
         if not model.strip() or not messages:
             raise ValueError("A model and at least one message are required")
+        if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int):
+            raise ValueError("max_output_tokens must be an integer")
+        max_output_tokens = max(64, min(max_output_tokens, 2048))
+        is_qwen3 = model.casefold().startswith("qwen3")
         try:
             payload = {
                 "model": model,
                 "messages": messages,
                 "stream": False,
-                "options": {"temperature": 0, "num_ctx": 32768},
+                "options": {
+                    "temperature": 0,
+                    "num_ctx": 8192,
+                    "num_predict": max_output_tokens,
+                },
             }
+            if is_qwen3:
+                payload["think"] = False
             if response_format:
                 payload["format"] = response_format
             response = httpx.post(
-                self.base_url + "/api/chat", json=payload, timeout=self.timeout
+                self.base_url + "/api/chat",
+                json=payload,
+                timeout=httpx.Timeout(
+                    connect=10.0, read=self.timeout, write=30.0, pool=10.0
+                ),
             )
             response.raise_for_status()
             result = response.json()
