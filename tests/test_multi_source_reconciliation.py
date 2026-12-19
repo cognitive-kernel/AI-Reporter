@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from app.analysis.multi_source_reconciliation import (
     aggregate_confirmed_source_results,
+    describe_aggregate_output_candidates,
     reconcile_source_semantics,
 )
 
@@ -462,3 +463,29 @@ def test_blocks_sql_with_duplicate_output_aliases():
     assert result["aggregation_allowed"] is False
     assert result["failed_source_id"] == "source-a"
     assert "duplicate output aliases" in result["reason"]
+
+
+
+def test_describes_sum_and_grouped_dimension_aliases_from_sql_ast():
+    candidates = describe_aggregate_output_candidates({
+        "sql": (
+            "SELECT [Month] AS [Month], SUM([Amount]) AS [NetTotal], "
+            "COUNT(*) AS [RowCount] FROM [dbo].[Rows] GROUP BY [Month]"
+        )
+    })
+
+    assert candidates["status"] == "available"
+    assert candidates["sum_aliases"] == ["NetTotal"]
+    assert candidates["dimension_aliases"] == ["Month"]
+    assert candidates["unsupported_aggregate_aliases"] == ["RowCount"]
+    assert candidates["grouped"] is True
+    assert candidates["model_claims_are_evidence"] is False
+
+
+@pytest.mark.parametrize("sql", [None, "", "UPDATE dbo.Rows SET Amount=0"])
+def test_unavailable_or_non_select_sql_does_not_produce_aggregation_candidates(sql):
+    candidates = describe_aggregate_output_candidates({"sql": sql})
+
+    assert candidates["status"] == "unavailable"
+    assert candidates["sum_aliases"] == []
+    assert candidates["dimension_aliases"] == []
