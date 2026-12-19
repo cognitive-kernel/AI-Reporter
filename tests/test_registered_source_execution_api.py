@@ -164,10 +164,64 @@ def test_registered_source_ask_requires_a_scan_for_that_source(monkeypatch, tmp_
     assert "اسکن" in response.json()["detail"]
 
 
+def test_registered_source_knowledge_returns_its_own_snapshot_and_profile(
+    monkeypatch, tmp_path
+):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+    identity = {
+        "host": source["host"].casefold(),
+        "port": source["port"],
+        "database": source["database"],
+    }
+    expected_snapshot = {
+        "source": identity,
+        "catalog": {"objects": [{"name": "requested-source-object"}]},
+        "catalog_summary": {"object_count": 1},
+        "coverage": {"unavailable_count": 0, "limitations": []},
+    }
+    expected_id = store.save_snapshot(expected_snapshot)
+    store.save_cached_analysis(
+        expected_id,
+        "table_profile",
+        main.DataProfiler.VERSION,
+        {
+            "indexed_table_count": 3,
+            "profiled_table_count": 2,
+            "failed_table_count": 1,
+            "truncated": False,
+            "method": "test-profile",
+        },
+    )
+    store.save_snapshot({
+        "source": {"host": "sql02", "port": 1433, "database": "Other"},
+        "catalog": {"objects": [{"name": "other-source-object"}]},
+    })
+
+    response = client.get(f"/api/sources/{source['source_id']}/knowledge")
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["snapshot_id"] == expected_id
+    assert payload["source"] == identity
+    assert payload["catalog"]["objects"][0]["name"] == "requested-source-object"
+    assert payload["profile_summary"]["indexed_table_count"] == 3
+    assert payload["profile_summary"]["profiled_table_count"] == 2
+
+
+def test_registered_source_knowledge_requires_a_scan(monkeypatch, tmp_path):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+
+    response = client.get(f"/api/sources/{source['source_id']}/knowledge")
+
+    assert response.status_code == 404
+    assert "اسکن" in response.json()["detail"]
+
+
 def test_registered_source_endpoints_reject_unknown_source(monkeypatch, tmp_path):
     client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
 
     assert client.post("/api/sources/missing/scan").status_code == 404
+    assert client.get("/api/sources/missing/knowledge").status_code == 404
     assert client.post(
         "/api/sources/missing/ask",
         json={"model": "test-model", "question": "test question"},
