@@ -284,8 +284,8 @@ def test_live_lifecycle_scan_returns_only_grouped_status_frequencies(monkeypatch
             "rows": [{
                 "status_value": "Approved",
                 "row_count": 12,
-                "first_seen": datetime(2026, 1, 1),
-                "last_seen": datetime(2026, 3, 1),
+                "min_observed_date": datetime(2026, 1, 1),
+                "max_observed_date": datetime(2026, 3, 1),
             }],
             "truncated": False,
         }
@@ -302,8 +302,8 @@ def test_live_lifecycle_scan_returns_only_grouped_status_frequencies(monkeypatch
     assert result["status_tables"][0]["status_values"] == [{
         "status_value": "Approved",
         "row_count": 12,
-        "first_seen": "2026-01-01T00:00:00",
-        "last_seen": "2026-03-01T00:00:00",
+        "min_observed_date": "2026-01-01T00:00:00",
+        "max_observed_date": "2026-03-01T00:00:00",
     }]
     assert "GROUP BY" in captured["sql"]
     assert "COUNT_BIG(*)" in captured["sql"]
@@ -321,7 +321,7 @@ def test_live_lifecycle_scan_redacts_obvious_personal_identifiers(monkeypatch):
             "columns": ["status_value", "row_count", "first_seen", "last_seen"],
             "rows": [
                 {"status_value": "test@example.com", "row_count": 2,
-                 "first_seen": None, "last_seen": None},
+                 "min_observed_date": None, "max_observed_date": None},
                 {"status_value": "Pending", "row_count": 8,
                  "first_seen": None, "last_seen": None},
             ],
@@ -386,3 +386,25 @@ def test_live_lifecycle_scan_detects_distinct_value_truncation(monkeypatch):
     assert result["complete"] is False
     assert result["status_tables"][0]["distinct_values_truncated"] is True
     assert len(result["status_tables"][0]["status_values"]) == 13
+
+
+
+def test_live_lifecycle_scan_does_not_claim_complete_when_no_safe_state_column_exists():
+    profile, snapshot, lifecycle_evidence = _live_status_snapshot()
+    lifecycle_evidence["candidates"][0]["state_column_candidates"] = [{
+        "column": "Phone",
+        "evidence": "low_cardinality_categorical_shape",
+    }]
+    snapshot["catalog"]["columns"][0]["column_name"] = "Phone"
+    snapshot["catalog"]["columns"][0]["data_type"] = "nvarchar"
+    profile["tables"][0]["columns"][0]["column"] = "Phone"
+    profile["tables"][0]["columns"][0]["data_type"] = "nvarchar"
+
+    result = document_lifecycle.collect_live_status_frequencies(
+        _StatusConnection(), profile, snapshot, lifecycle_evidence
+    )
+
+    assert result["status"] == "no_eligible_status_columns"
+    assert result["complete"] is False
+    assert result["skipped_sensitive_or_unavailable_column_count"] == 1
+    assert result["validated_transition_count"] == 0
