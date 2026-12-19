@@ -334,3 +334,108 @@ def test_business_rule_validation_api_rejects_table_outside_current_catalog(clie
 
     assert response.status_code == 422
     assert response.json()["detail"] == "business_rule_scope_not_in_current_catalog"
+
+
+def _business_rule_candidate_fixture(source):
+    return {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "multiply",
+                    "left": {"op": "column", "name": "UnitPrice"},
+                    "right": {"op": "column", "name": "Quantity"}},
+        "conditions": [{"op": "eq", "left": {"op": "column", "name": "Status"},
+                        "right": "Approved"}],
+        "effective_date": {"column": "EffectiveAt"},
+        "status": {"column": "Status", "included_values": ["Approved"]},
+        "unit": {"code": "item"},
+        "currency": {"code": "USD", "conversion_policy": "none"},
+        "scale": "1",
+    }
+
+
+def _save_business_rule_catalog_snapshot(source):
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    })
+
+
+def test_business_rule_candidate_api_requires_explicit_approval(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    _save_business_rule_catalog_snapshot(source)
+    payload = {
+        **source,
+        "candidate_name": "approved_line_total",
+        "definition": _business_rule_candidate_fixture(source),
+        "evidence": {"kind": "static_sql_projection", "review_required": True},
+    }
+
+    created = client.post("/api/database/business-rules/candidates", json=payload)
+    assert created.status_code == 201
+    assert created.json()["status"] == "candidate"
+    assert created.json()["execution_ready"] is False
+
+    listed = client.get("/api/database/business-rules/candidates", params=source)
+    assert listed.status_code == 200
+    assert len(listed.json()["candidates"]) == 1
+    assert listed.json()["candidates"][0]["status"] == "candidate"
+
+    approved = client.post(
+        f"/api/database/business-rules/candidates/{created.json()['candidate_id']}/approve",
+        json={**source, "approved_by": "data-owner"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["execution_ready"] is False
+
+
+def test_business_rule_candidate_is_marked_stale_after_schema_change(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    _save_business_rule_catalog_snapshot(source)
+    created = client.post("/api/database/business-rules/candidates", json={
+        **source,
+        "candidate_name": "line_total",
+        "definition": _business_rule_candidate_fixture(source),
+    })
+    assert created.status_code == 201
+
+    changed_snapshot = {
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "bigint"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    }
+    main.store.save_snapshot(changed_snapshot)
+    approval = client.post(
+        f"/api/database/business-rules/candidates/{created.json()['candidate_id']}/approve",
+        json=source,
+    )
+
+    assert approval.status_code == 409
+    assert approval.json()["detail"] == "business_rule_candidate_schema_changed"
+    stale = main.store.get_business_rule_candidates(
+        source, statuses=("stale",)
+    )
+    assert stale[0]["id"] == created.json()["candidate_id"]
