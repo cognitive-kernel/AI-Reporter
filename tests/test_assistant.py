@@ -101,6 +101,29 @@ def test_assistant_blocks_aggregate_join_without_trusted_cardinality():
     assert connection.cursor_called is False
 
 
+def test_assistant_blocks_unverified_aggregate_formula_before_execution():
+    ollama = FakeOllama([json.dumps({
+        "sql": "SELECT SUM(Amount * Quantity) AS Total FROM dbo.Orders",
+        "explanation": "sum line values",
+        "parameters": [],
+    })])
+    connection = FakeConnection()
+    snapshot = _snapshot()
+    snapshot["catalog"]["columns"].extend([
+        {"schema_name": "dbo", "object_name": "Orders", "column_name": "Amount"},
+        {"schema_name": "dbo", "object_name": "Orders", "column_name": "Quantity"},
+    ])
+
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        connection, "مجموع مبلغ محاسبه‌شده سفارش‌ها", snapshot
+    )
+
+    assert result["sql"] is None
+    assert result["data"]["validation"] == "unverified_business_formula"
+    assert result["data"]["execution_blocked"] is True
+    assert connection.cursor_called is False
+
+
 def test_assistant_generates_schema_independent_scalar_select():
     ollama = FakeOllama([
         '{"sql":"SELECT 1 AS health_check","explanation":"constant scalar result"}',
