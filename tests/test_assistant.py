@@ -8,8 +8,10 @@ from app.services.assistant import AssistantError, DatabaseAssistant
 class FakeOllama:
     def __init__(self, replies):
         self.replies = list(replies)
+        self.messages = []
 
     def chat(self, model, messages, response_format=None):
+        self.messages.append(messages)
         return self.replies.pop(0)
 
 
@@ -24,7 +26,7 @@ class FakeCursor:
         self.sql = sql
 
     def fetchmany(self, size):
-        return [(7,)]
+        return getattr(self, "rows", [(7,)])
 
     def close(self):
         self.closed = True
@@ -63,6 +65,27 @@ def test_assistant_generates_executes_and_summarizes_select():
     ]
     assert connection.cursor_called is True
     assert connection.fake_cursor.closed is True
+
+
+def test_assistant_generates_schema_independent_scalar_select():
+    ollama = FakeOllama([
+        '{"sql":"SELECT 1 AS health_check","explanation":"constant scalar result"}',
+        "مقدار health_check برابر ۱ است",
+    ])
+    connection = FakeConnection()
+    connection.fake_cursor.description = [("health_check",)]
+    connection.fake_cursor.rows = [(1,)]
+
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        connection,
+        "Return exactly one row with the integer value 1 in a column named health_check.",
+        _snapshot(),
+    )
+
+    assert result["sql"] == "SELECT 1 AS health_check"
+    assert result["data"]["rows"] == [{"health_check": 1}]
+    assert connection.cursor_called is True
+    assert "Database-independent scalar requests" in ollama.messages[0][0]["content"]
 
 
 def test_assistant_refusal_does_not_query_database():
