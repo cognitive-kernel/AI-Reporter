@@ -634,6 +634,15 @@ class DatabaseAssistant:
             raise AssistantError(str(exc)) from exc
 
     @staticmethod
+    def _discovery_candidate_limit(profile):
+        """Scale detailed semantic candidates with database size under a hard budget."""
+        total = int(
+            (profile or {}).get("total_table_count")
+            or len((profile or {}).get("tables", []))
+        )
+        return min(32, max(12, 8 + max(0, total) // 50))
+
+    @staticmethod
     def _rank_profile_tables(profile, question=None, limit=12):
         """Rank tables from database evidence, independently of question vocabulary."""
         links = (profile.get("data_relationships") or {}).get("relationships", [])
@@ -875,10 +884,7 @@ class DatabaseAssistant:
             }
 
         # Reuse the same evidence-ranked retrieval as ordinary SQL questions.
-        total_profiled_tables = int(
-            profile.get("total_table_count") or len(profile.get("tables", []))
-        )
-        candidate_limit = min(32, max(12, 8 + total_profiled_tables // 50))
+        candidate_limit = self._discovery_candidate_limit(profile)
         ranked_candidates = self._rank_profile_tables(
             profile, question, limit=candidate_limit
         )
