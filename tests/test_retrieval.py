@@ -75,10 +75,10 @@ def test_prompt_defaults_are_bounded_for_local_eight_billion_model():
     })
 
     payload = json.loads(result)
-    assert len(result) <= 28000
-    assert len(payload["object_index"]) <= 100
+    assert len(result) <= 16000
+    assert len(payload["object_index"]) <= 40
     assert len(payload["relevant_objects"]) <= 8
-    assert len(payload["relevant_columns"]) <= 200
+    assert len(payload["relevant_columns"]) <= 100
 
 
 def test_prompt_budget_also_compacts_attached_data_profile():
