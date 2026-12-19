@@ -11,7 +11,10 @@ from app.config import get_settings
 from app.credentials import CredentialStore, CredentialStoreError
 from app.sources import SourceRegistry
 from app.analysis.data_profiler import DataProfiler
-from app.analysis.multi_source_reconciliation import reconcile_source_semantics
+from app.analysis.multi_source_reconciliation import (
+    aggregate_confirmed_source_results,
+    reconcile_source_semantics,
+)
 from app.analysis.business_rule_validator import validate_database_constraints
 from app.hardware import detect_hardware, recommend_model
 from app.knowledge import KnowledgeStore
@@ -63,10 +66,30 @@ class SourceAskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
 
 
+class MultiSourceSourceMapping(BaseModel):
+    source_id: str = Field(min_length=1, max_length=128)
+    measure_column: str = Field(min_length=1, max_length=256)
+    dimension_columns: dict[str, str] = Field(default_factory=dict)
+    unit: str = Field(min_length=1, max_length=128)
+    currency: str = Field(min_length=1, max_length=64)
+    scale: str = Field(min_length=1, max_length=64)
+    time_grain: str = Field(min_length=1, max_length=64)
+    measure_grain: str = Field(min_length=1, max_length=128)
+    confirmation_note: str = Field(min_length=5, max_length=1000)
+
+
+class MultiSourceAggregationContract(BaseModel):
+    measure_label: str = Field(min_length=1, max_length=128)
+    source_mappings: list[MultiSourceSourceMapping] = Field(min_length=2, max_length=10)
+    disjoint_sources_confirmed: bool = False
+    disjointness_note: str = Field(default="", max_length=2000)
+
+
 class MultiSourceReportRequest(BaseModel):
     source_ids: list[str] = Field(min_length=2, max_length=10)
     model: str = Field(min_length=1, max_length=200)
     question: str = Field(min_length=1, max_length=4000)
+    aggregation_contract: MultiSourceAggregationContract | None = None
 
 
 class SemanticCorrectionRequest(BaseModel):
@@ -515,20 +538,36 @@ def multi_source_report(request: MultiSourceReportRequest):
         results.append(source_result)
 
     semantic_reconciliation = reconcile_source_semantics(results)
-    return {
-        "question": request.question,
-        "report_mode": "independent_source_sections",
-        "source_count": len(request.source_ids),
-        "successful_source_count": successful,
-        "failed_source_count": failed,
-        "aggregation": {
+    if request.aggregation_contract is not None:
+        aggregation = aggregate_confirmed_source_results(
+            results,
+            request.source_ids,
+            request.aggregation_contract.model_dump(),
+        )
+        aggregation["candidate_semantic_reconciliation"] = semantic_reconciliation
+        report_mode = (
+            "confirmed_cross_source_aggregate"
+            if aggregation.get("aggregation_allowed")
+            else "independent_source_sections"
+        )
+    else:
+        aggregation = {
             **semantic_reconciliation,
             "execution_status": "not_performed",
             "reason": (
                 semantic_reconciliation["reason"]
-                + " این نسخه فقط سازگاری را ارزیابی می‌کند و هنوز مقادیر منابع را با هم جمع نمی‌زند."
+                + " برای تجمیع، قرارداد معنایی صریح و تأیید عدم هم‌پوشانی منابع لازم است."
             ),
-        },
+        }
+        report_mode = "independent_source_sections"
+
+    return {
+        "question": request.question,
+        "report_mode": report_mode,
+        "source_count": len(request.source_ids),
+        "successful_source_count": successful,
+        "failed_source_count": failed,
+        "aggregation": aggregation,
         "results": results,
     }
 
