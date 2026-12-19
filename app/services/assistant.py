@@ -633,7 +633,7 @@ class DatabaseAssistant:
                 "structural profile evidence and sampled links; never choose arbitrary first tables. "
                 "Apply user-confirmed semantic corrections only to the exact database objects they identify. "
                 "user_approved_business_rules contains explicit owner-approved DSL definitions scoped to this exact schema fingerprint. "
-                "Use these rules as authoritative user-provided business constraints when relevant, but preserve their unit, currency, effective-date and status conditions exactly. "
+                "Use these rules as user-approved business definitions when relevant, but preserve their effective-date and status conditions exactly. A unit or currency code of 'unspecified' remains unknown and must never be treated as a verified descriptor. Approval does not validate missing unit, currency, time-grain or measure-grain evidence. "
                 "They remain non-executable semantic definitions: translate them only into catalog-validated read-only SQL, and do not claim that the DSL itself was executed or independently proves business truth. "
                 "Verify joins and filters against catalog relationships. If the catalog "
                 "does not support the question, return "
