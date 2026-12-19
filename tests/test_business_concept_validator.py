@@ -111,15 +111,24 @@ def test_validator_reports_empty_table_as_unvalidated():
     assert result["results"][0]["validated"] is False
 
 
-def test_validator_rejects_unknown_concept_and_invalid_limits():
+def test_validator_accepts_new_concept_without_claiming_its_business_meaning():
     cursor = FakeCursor()
     concepts, profile, snapshot = _inputs()
-    concepts["concepts"]["unknown"] = [{"table_id": "T1"}]
+    concepts["concepts"]["newly_inferred_concept"] = [{"table_id": "T1"}]
 
     result = validate_business_concept_candidates(
         FakeConnection(cursor), concepts, profile, snapshot,
     )
-    assert result["results"][1]["status"] == "rejected"
+    item = result["results"][1]
+    assert item["status"] == "live_sql_verified"
+    assert item["validated"] is False
+    assert item["concept_role_mapping_available"] is False
+    assert item["validation_scope"] == (
+        "candidate_table_row_presence_and_profiled_column_coverage_only"
+    )
+    assert {column["role"] for column in item["column_evidence"]} == {
+        "candidate_feature"
+    }
 
     try:
         validate_business_concept_candidates(
