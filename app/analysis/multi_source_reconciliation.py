@@ -166,11 +166,22 @@ def _validate_source_aggregate(item, mapping, dimension_labels):
         raise ValueError("SQL provenance columns do not match the source result.")
     source_identity = item.get("source") or {}
     provenance_identity = provenance.get("source") or {}
-    for field in ("host", "port", "database"):
-        expected = source_identity.get(field)
-        actual = provenance_identity.get(field)
-        if str(expected or "").strip().casefold() != str(actual or "").strip().casefold():
+    for field in ("host", "database"):
+        expected = str(source_identity.get(field) or "").strip()
+        actual = str(provenance_identity.get(field) or "").strip()
+        matches = (
+            expected.casefold() == actual.casefold()
+            if field == "host" else expected == actual
+        )
+        if not matches:
             raise ValueError("SQL provenance database identity does not match this source.")
+    try:
+        expected_port = int(source_identity.get("port") or 1433)
+        actual_port = int(provenance_identity.get("port") or 1433)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("SQL provenance database port is invalid.") from exc
+    if expected_port != actual_port:
+        raise ValueError("SQL provenance database identity does not match this source.")
     snapshot_id = item.get("snapshot_id")
     if snapshot_id is None or provenance.get("snapshot_id") != snapshot_id:
         raise ValueError("SQL provenance snapshot does not match this source execution.")
@@ -282,7 +293,7 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
         identity = (
             str(source.get("host") or "").strip().casefold(),
             int(source.get("port") or 1433),
-            str(source.get("database") or "").strip().casefold(),
+            str(source.get("database") or "").strip(),
         )
         if not identity[0] or not identity[2]:
             return {**blocked, "reason": "A source identity is missing."}
