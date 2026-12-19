@@ -137,10 +137,6 @@ def compile_business_rule(
             (
                 str(item.get("schema_name") or "").casefold(),
                 str(item.get("name") or item.get("table_name") or "").casefold(),
-                str(
-                    item.get("type") or item.get("object_type")
-                    or item.get("type_desc") or "table"
-                ).casefold(),
             )
             for item in catalog_objects
             if isinstance(item, dict)
