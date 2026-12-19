@@ -653,7 +653,7 @@ def test_failed_ollama_intent_analysis_still_creates_unresolved_dictionary(tmp_p
     from app.knowledge.store import KnowledgeStore
 
     class BrokenOllama:
-        def chat(self, model, messages, response_format=None):
+        def chat(self, model, messages, response_format=None, **kwargs):
             raise ValueError("model unavailable")
 
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
