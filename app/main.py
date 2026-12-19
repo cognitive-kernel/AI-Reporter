@@ -287,6 +287,7 @@ def scan_database(request: ConnectionRequest):
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
                 "document_lifecycle_candidate_count": semantic_map["document_lifecycle_evidence"]["candidate_count"],
                 "validated_document_transition_count": semantic_map["document_lifecycle_evidence"]["validated_transition_count"],
+                "document_lifecycle_evidence": semantic_map["document_lifecycle_evidence"],
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
@@ -356,6 +357,7 @@ def scan_registered_source(source_id: str):
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
                 "document_lifecycle_candidate_count": semantic_map["document_lifecycle_evidence"]["candidate_count"],
                 "validated_document_transition_count": semantic_map["document_lifecycle_evidence"]["validated_transition_count"],
+                "document_lifecycle_evidence": semantic_map["document_lifecycle_evidence"],
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
@@ -563,6 +565,7 @@ def registered_source_knowledge(source_id: str):
             ),
             "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
+            "document_lifecycle_evidence": semantic_map.get("document_lifecycle_evidence", {}),
         }
     return {**snapshot, "snapshot_id": record["id"], "profile_summary": profile_summary}
 
@@ -615,6 +618,7 @@ def database_profile():
             ),
             "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
+            "document_lifecycle_evidence": semantic_map.get("document_lifecycle_evidence", {}),
         },
     }
 
