@@ -183,3 +183,19 @@ def test_reports_target_side_row_multiplication_for_sampled_join_values():
         101, 102, 103, 101, 102, 103, 101, 102, 103
     )
     assert "101" not in repr(result)
+
+
+
+def test_reports_source_side_row_multiplication_for_sampled_join_values():
+    sampled, evidence, snapshot = _evidence()
+    cursor = FakeCursor(counts=[3, 3, (7, 3, 3, 1, 4)])
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    validation = result["relationships"][0]["validation"]
+    assert validation["target_row_multiplication_detected"] is False
+    assert validation["source_row_multiplication_detected"] is True
+    assert validation["sampled_join_shape"] == "many_to_one"
+    assert validation["join_cardinality"]["max_source_rows_per_value"] == 4
