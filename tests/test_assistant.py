@@ -835,3 +835,33 @@ def test_discovery_query_evidence_exposes_live_concept_coverage_without_claiming
         "validated": False,
     }]
     assert evidence["business_concept_live_validation"]["business_meaning_validated"] is False
+
+
+
+def test_discovery_continues_when_supplemental_concept_validation_cannot_start(monkeypatch):
+    from app.analysis import business_concept_validator
+
+    def broken_validate(*args, **kwargs):
+        raise RuntimeError("private database diagnostic")
+
+    monkeypatch.setattr(
+        business_concept_validator, "validate_business_concept_candidates", broken_validate
+    )
+    analysis = {
+        "tables": [{
+            "table_id": "T1", "validation": "live_row_count_checked",
+        }],
+        "business_concept_evidence": {
+            "hypotheses": [{"concept": "sales", "table_id": "T1"}],
+        },
+    }
+
+    result = DatabaseAssistant._validate_business_concept_hypotheses(
+        object(), analysis,
+        {"tables": [], "table_identity_map": {}},
+        {"catalog": {}},
+    )
+
+    assert result["business_concept_live_validation"]["status"] == "validation_unavailable"
+    assert result["business_concept_live_validation"]["error_type"] == "RuntimeError"
+    assert "private database diagnostic" not in str(result)
