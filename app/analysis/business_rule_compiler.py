@@ -5,6 +5,7 @@ binds identifiers to the current catalog, and fails closed on unsupported semant
 """
 from __future__ import annotations
 
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from sqlglot import exp
 
@@ -160,6 +161,28 @@ def compile_business_rule(
         start, end = effective_date_range
         if not all(isinstance(item, str) and item.strip() for item in (start, end)):
             raise BusinessRuleCompileError("business_rule_effective_date_range_invalid")
+        parsed = []
+        for boundary in (start, end):
+            try:
+                parsed.append(("datetime", datetime.fromisoformat(
+                    boundary.replace("Z", "+00:00")
+                )))
+            except ValueError:
+                try:
+                    parsed.append(("date", date.fromisoformat(boundary)))
+                except ValueError:
+                    raise BusinessRuleCompileError(
+                        "business_rule_effective_date_range_invalid"
+                    ) from None
+        try:
+            if parsed[0][0] != parsed[1][0] or parsed[0][1] >= parsed[1][1]:
+                raise BusinessRuleCompileError(
+                    "business_rule_effective_date_range_must_be_increasing"
+                )
+        except TypeError:
+            raise BusinessRuleCompileError(
+                "business_rule_effective_date_range_timezone_mismatch"
+            ) from None
         if normalized["effective_date"]["timezone"] == "unspecified":
             raise BusinessRuleCompileError("business_rule_effective_date_timezone_unverified")
 
