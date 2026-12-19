@@ -873,6 +873,59 @@ class DatabaseAssistant:
                 parameters = self._validate_query_parameters(
                     sql, payload.get("parameters", [])
                 )
+                selected_rule_ids = payload.get("business_rule_ids", [])
+                if (
+                    not isinstance(selected_rule_ids, list)
+                    or any(
+                        isinstance(item, bool) or not isinstance(item, int)
+                        for item in selected_rule_ids
+                    )
+                    or len(selected_rule_ids) != len(set(selected_rule_ids))
+                ):
+                    raise AssistantError("business_rule_ids_must_be_unique_integer_ids")
+                rules_by_id = {
+                    item["id"]: item for item in approved_business_rules_context
+                }
+                business_rule_validation = []
+                for rule_id in selected_rule_ids:
+                    rule = rules_by_id.get(rule_id)
+                    if rule is None:
+                        raise AssistantError("business_rule_id_not_approved_for_current_database")
+                    if rule.get("compiler_status") != "compiled_fragments_only":
+                        raise AssistantError(
+                            "approved_business_rule_cannot_be_compiled:"
+                            + str(rule.get("compiler_reason") or "unknown")
+                        )
+                    from app.analysis.business_rule_compiler import (
+                        BusinessRuleCompileError, validate_query_uses_business_rule,
+                    )
+                    try:
+                        conformance = validate_query_uses_business_rule(
+                            sql, parameters, rule["compiled"]
+                        )
+                    except BusinessRuleCompileError as exc:
+                        return {
+                            "answer": (
+                                "SQL تولیدشده با تعریف تجاری تأییدشده تطبیق ندارد؛ "
+                                "برای جلوگیری از محاسبه نادرست، اجرا متوقف شد."
+                            ),
+                            "sql": None,
+                            "data": {
+                                "validation": "approved_business_rule_conformance_failed",
+                                "reason": str(exc),
+                                "business_rule_id": rule_id,
+                                "execution_blocked": True,
+                            },
+                            "semantic_dictionary": self._save_unresolved_dictionary(
+                                question, payload.get("semantic_dictionary")
+                            ),
+                            "chart": None,
+                        }
+                    business_rule_validation.append({
+                        "id": rule_id,
+                        "candidate_name": rule["candidate_name"],
+                        "conformance": conformance,
+                    })
                 self._validate_report_intent(question, sql)
                 from app.analysis.aggregation_safety import (
                     UnsafeAggregateJoin, validate_aggregate_join_safety,
