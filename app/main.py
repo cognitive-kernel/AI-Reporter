@@ -62,6 +62,12 @@ class SourceAskRequest(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
 
 
+class MultiSourceReportRequest(BaseModel):
+    source_ids: list[str] = Field(min_length=2, max_length=10)
+    model: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=4000)
+
+
 class SemanticCorrectionRequest(BaseModel):
     host: str = Field(min_length=1, max_length=255)
     port: int = Field(default=1433, ge=1, le=65535)
@@ -380,6 +386,119 @@ def ask_registered_source(source_id: str, request: SourceAskRequest):
     finally:
         if connection is not None:
             connection.close()
+
+
+@app.post("/api/reports/multi-source")
+def multi_source_report(request: MultiSourceReportRequest):
+    if len(set(request.source_ids)) != len(request.source_ids):
+        raise HTTPException(status_code=400, detail="شناسه منبع تکراری است.")
+
+    installed = ollama.health()
+    names = {
+        item.get("name") for item in installed.get("models", [])
+        if isinstance(item, dict)
+    }
+    if not installed.get("available") or request.model not in names:
+        raise HTTPException(
+            status_code=400,
+            detail="مدل انتخاب‌شده در Ollama نصب یا در دسترس نیست.",
+        )
+
+    results = []
+    successful = 0
+    failed = 0
+    for source_id in request.source_ids:
+        profile = sources.get(source_id)
+        if profile is None:
+            results.append({
+                "source_id": source_id,
+                "status": "unavailable",
+                "error": "منبع موردنظر پیدا نشد.",
+            })
+            failed += 1
+            continue
+
+        source_result = {
+            "source_id": source_id,
+            "display_name": profile["display_name"],
+            "source": _database_identity(profile),
+        }
+        connection = None
+        try:
+            _, credentials = _registered_source_credentials(source_id)
+            snapshot_record = store.latest_snapshot_record_for_source(
+                source_result["source"]
+            )
+            if snapshot_record is None:
+                source_result.update({
+                    "status": "not_scanned",
+                    "error": "ابتدا همین منبع را اسکن کنید.",
+                })
+                results.append(source_result)
+                failed += 1
+                continue
+
+            connection = connect(credentials)
+            assistant = DatabaseAssistant(
+                ollama,
+                request.model,
+                max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
+                timeout=_saved().get(
+                    "sql_query_timeout_seconds", settings.sql_query_timeout_seconds
+                ),
+                knowledge_store=store,
+                snapshot_id=snapshot_record["id"],
+            )
+            source_result.update({
+                "status": "success",
+                "snapshot_id": snapshot_record["id"],
+                "result": assistant.answer(
+                    connection, request.question, snapshot_record["snapshot"]
+                ),
+            })
+            successful += 1
+        except HTTPException as exc:
+            source_result.update({
+                "status": "unavailable",
+                "error": str(exc.detail),
+            })
+            failed += 1
+        except (SqlServerError, AssistantError, ValueError) as exc:
+            source_result.update({
+                "status": "failed",
+                "error": str(exc),
+            })
+            failed += 1
+        except Exception as exc:
+            logger.exception(
+                "Unexpected error while generating multi-source report for source %s",
+                source_id,
+            )
+            source_result.update({
+                "status": "failed",
+                "error": f"خطای داخلی ({type(exc).__name__}).",
+            })
+            failed += 1
+        finally:
+            if connection is not None:
+                connection.close()
+        results.append(source_result)
+
+    return {
+        "question": request.question,
+        "report_mode": "independent_source_sections",
+        "source_count": len(request.source_ids),
+        "successful_source_count": successful,
+        "failed_source_count": failed,
+        "aggregation": {
+            "status": "not_performed",
+            "reason": (
+                "تجمیع عددی بین منابع تا زمان تطبیق و اعتبارسنجی معنای معیارها "
+                "و واحدهای اندازه‌گیری انجام نمی‌شود."
+            ),
+        },
+        "results": results,
+    }
 
 
 @app.get("/api/sources/{source_id}/knowledge")
