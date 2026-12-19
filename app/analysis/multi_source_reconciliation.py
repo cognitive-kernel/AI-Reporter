@@ -6,7 +6,6 @@ complete per-source SQL aggregates, and an explicit disjoint-source attestation.
 """
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
-import math
 import unicodedata
 
 import sqlglot
@@ -279,7 +278,7 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
     first_mapping = mapping_by_id[source_ids[0]]
     first_dimensions = first_mapping.get("dimension_columns")
     if not isinstance(first_dimensions, dict) or len(first_dimensions) > 8:
-        return {**blocked, "reason": "One to eight shared dimension mappings are required."}
+        return {**blocked, "reason": "At most eight shared dimension mappings are allowed."}
     dimension_labels = sorted(str(label).strip() for label in first_dimensions)
     if any(not label for label in dimension_labels) or len(set(dimension_labels)) != len(dimension_labels):
         return {**blocked, "reason": "Semantic dimension labels must be unique and non-empty."}
