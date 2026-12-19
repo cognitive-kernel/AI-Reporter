@@ -81,3 +81,26 @@ def test_analyzer_keeps_catalog_dependencies_separate_from_ast_references():
     assert module["tables"] == []
     assert module["catalog_dependencies"][0]["object"] == "RuntimeOnlyObject"
     assert module["catalog_dependencies"][0]["is_caller_dependent"] is True
+
+def test_analyzer_redacts_string_literals_from_projection_evidence():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_private_filter",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_private_filter AS
+            SELECT
+                CASE WHEN status_code = 'CONFIDENTIAL-STATUS'
+                     THEN amount * 100 ELSE 0 END AS calculated_amount
+            FROM dbo.transactions
+        """,
+    }])
+
+    module = result["modules"][0]
+    expression = module["projections"][0]["expression"]
+
+    assert "CONFIDENTIAL-STATUS" not in expression
+    assert "[REDACTED_STRING_LITERAL]" in expression
+    assert "* 100" in expression
+    assert module["parse_status"] == "parsed"
+
