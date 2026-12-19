@@ -8,6 +8,8 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from app.config import get_settings
+from app.credentials import CredentialStore, CredentialStoreError
+from app.sources import SourceRegistry
 from app.analysis.data_profiler import DataProfiler
 from app.analysis.business_rule_validator import validate_database_constraints
 from app.hardware import detect_hardware, recommend_model
@@ -23,6 +25,8 @@ app = FastAPI(title="AI-Reporter", version="0.3.0")
 ollama = OllamaClient(settings.ollama_base_url, settings.ollama_timeout_seconds)
 store = KnowledgeStore(settings.knowledge_db_path)
 preferences = SettingsStore(settings.knowledge_db_path)
+sources = SourceRegistry(settings.knowledge_db_path)
+source_credentials = CredentialStore()
 STATIC_DIR = Path(__file__).parent / "static"
 CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
 
@@ -39,6 +43,18 @@ class ConnectionRequest(BaseModel):
 class AskRequest(ConnectionRequest):
     model: str = Field(min_length=1, max_length=200)
     question: str = Field(min_length=1, max_length=4000)
+
+
+class SourceRequest(BaseModel):
+    display_name: str = Field(default="", max_length=200)
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=1433, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    username: str = Field(min_length=1, max_length=128)
+    password: str = Field(min_length=1, max_length=1024)
+    driver: str = Field(default="ODBC Driver 18 for SQL Server", max_length=128)
+    encrypt: bool = True
+    trust_server_certificate: bool = False
 
 
 class SemanticCorrectionRequest(BaseModel):
@@ -107,6 +123,53 @@ def _database_identity(request):
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/api/sources")
+def list_sources():
+    return {"sources": sources.list(), "active_source": sources.get_active()}
+
+
+@app.post("/api/sources", status_code=201)
+def create_source(request: SourceRequest):
+    profile = request.model_dump(exclude={"password"})
+    try:
+        created = sources.add(profile)
+        try:
+            source_credentials.set(created["source_id"], request.password)
+        except CredentialStoreError as exc:
+            sources.delete(created["source_id"])
+            raise HTTPException(
+                status_code=503,
+                detail="ذخیره رمز این منبع در مخزن امن سیستم‌عامل ناموفق بود؛ منبع ثبت نشد.",
+            ) from exc
+        return {"source": created}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/sources/{source_id}/activate")
+def activate_source(source_id: str):
+    try:
+        active = sources.set_active(source_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.") from exc
+    return {"active_source": active}
+
+
+@app.delete("/api/sources/{source_id}")
+def delete_source(source_id: str):
+    if sources.get(source_id) is None:
+        raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
+    try:
+        source_credentials.delete(source_id)
+    except CredentialStoreError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="حذف رمز از مخزن امن سیستم‌عامل ناموفق بود؛ منبع حذف نشد.",
+        ) from exc
+    sources.delete(source_id)
+    return {"deleted": True, "source_id": source_id}
 
 
 @app.get("/api/settings")
