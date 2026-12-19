@@ -656,13 +656,15 @@ def save_business_formula(request: BusinessFormulaRequest):
             request.formula_name, parsed["expression"],
             parsed["referenced_columns"], request.note,
         )
+        saved_formula = next(
+            item for item in store.get_business_formulas(source, fingerprint)
+            if item["id"] == formula_id
+        )
         return {
             "saved": True,
             "formula_id": formula_id,
             "formula": {
-                "schema_name": request.schema_name,
-                "table_name": request.table_name,
-                "formula_name": request.formula_name,
+                **saved_formula,
                 **parsed,
                 "status": "user_confirmed",
                 "versioned": True,
