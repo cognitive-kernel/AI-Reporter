@@ -396,6 +396,7 @@ def collect_live_status_frequencies(
     }
     planned = []
     skipped_sensitive = 0
+    planning_truncated = False
     for candidate in (lifecycle_evidence or {}).get("candidates", []):
         if not isinstance(candidate, dict):
             continue
@@ -421,6 +422,7 @@ def collect_live_status_frequencies(
         ]
         for state_column in candidate_state_columns:
             if len(planned) >= max(1, int(max_queries)):
+                planning_truncated = True
                 break
             if not isinstance(state_column, dict):
                 continue
@@ -551,6 +553,7 @@ def collect_live_status_frequencies(
         not budget_exhausted
         and not failures
         and scanned == len(planned)
+        and not planning_truncated
         and not (lifecycle_evidence or {}).get("truncated", False)
     )
     return {
@@ -561,6 +564,7 @@ def collect_live_status_frequencies(
         "scanned_status_column_count": scanned,
         "failed_status_column_count": len(failures),
         "skipped_sensitive_or_unavailable_column_count": skipped_sensitive,
+        "planning_truncated": planning_truncated,
         "failures": failures[:50],
         "budget_exhausted": budget_exhausted,
         "elapsed_seconds": round(elapsed, 3),
