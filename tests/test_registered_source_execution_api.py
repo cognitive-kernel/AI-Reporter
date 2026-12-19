@@ -1,0 +1,145 @@
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app.knowledge import KnowledgeStore
+from app.sources import SourceRegistry
+from tests.test_source_api import FakeCredentialStore, source_payload
+
+
+class FakeConnection:
+    def __init__(self):
+        self.closed = False
+
+    def close(self):
+        self.closed = True
+
+
+class FakeOllama:
+    def health(self):
+        return {"available": True, "models": [{"name": "test-model"}]}
+
+
+def setup_registered_source_api(monkeypatch, tmp_path):
+    registry = SourceRegistry(tmp_path / "knowledge.sqlite3")
+    vault = FakeCredentialStore()
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    monkeypatch.setattr(main, "sources", registry)
+    monkeypatch.setattr(main, "source_credentials", vault)
+    monkeypatch.setattr(main, "store", store)
+    client = TestClient(main.app)
+    response = client.post("/api/sources", json=source_payload())
+    assert response.status_code == 201
+    source = response.json()["source"]
+    return client, source, vault, store
+
+
+def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity(
+    monkeypatch, tmp_path
+):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+    connection = FakeConnection()
+    seen = {}
+
+    monkeypatch.setattr(main, "connect", lambda credentials: seen.setdefault("credentials", credentials) or connection)
+    monkeypatch.setattr(main, "inspect_database", lambda conn: {
+        "catalog": {"objects": [], "table_details": []},
+        "coverage": {"unavailable_count": 0, "limitations": []},
+        "catalog_summary": {},
+        "unavailable": [],
+    })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda *args, **kwargs: {})
+    class FakeProfiler:
+        VERSION = "test-profile-v1"
+
+        def profile(self, conn, snapshot):
+            return {
+                "indexed_table_count": 0,
+                "profiled_table_count": 0,
+                "failed_table_count": 0,
+                "truncated": False,
+                "raw_values_disclosed": False,
+                "method": "test",
+            }
+
+    monkeypatch.setattr(main, "DataProfiler", FakeProfiler)
+    import app.analysis.semantic_map as semantic_map_module
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot: {
+        "business_concept_hypothesis_count": 0,
+        "structural_hypothesis_count": 0,
+        "data_shape_hypothesis_count": 0,
+    })
+
+    response = client.post(f"/api/sources/{source['source_id']}/scan")
+
+    assert response.status_code == 200, response.text
+    assert seen["credentials"].password == "secret"
+    assert seen["credentials"].host == source["host"]
+    assert response.json()["source"] == {
+        "host": source["host"].casefold(),
+        "port": source["port"],
+        "database": source["database"],
+    }
+    assert store.latest_snapshot_record_for_source(response.json()["source"]) is not None
+    assert connection.closed
+
+
+def test_registered_source_ask_uses_its_own_snapshot_not_another_sources_latest(
+    monkeypatch, tmp_path
+):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+    identity = {"host": source["host"].casefold(), "port": source["port"], "database": source["database"]}
+    expected_id = store.save_snapshot({"source": identity, "marker": "requested"})
+    store.save_snapshot({"source": {"host": "sql02", "port": 1433, "database": "Other"}, "marker": "newest"})
+    connection = FakeConnection()
+    monkeypatch.setattr(main, "ollama", FakeOllama())
+    monkeypatch.setattr(main, "connect", lambda credentials: connection)
+    seen = {}
+
+    class FakeAssistant:
+        def __init__(self, *args, **kwargs):
+            seen["snapshot_id"] = kwargs["snapshot_id"]
+
+        def answer(self, conn, question, snapshot):
+            seen["snapshot"] = snapshot
+            seen["question"] = question
+            return {"answer": "ok"}
+
+    monkeypatch.setattr(main, "DatabaseAssistant", FakeAssistant)
+    monkeypatch.setattr(main, "_saved", lambda: {})
+
+    response = client.post(
+        f"/api/sources/{source['source_id']}/ask",
+        json={"model": "test-model", "question": "test question"},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == {"answer": "ok"}
+    assert seen["snapshot_id"] == expected_id
+    assert seen["snapshot"]["marker"] == "requested"
+    assert seen["question"] == "test question"
+    assert connection.closed
+
+
+def test_registered_source_ask_requires_a_scan_for_that_source(monkeypatch, tmp_path):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(main, "ollama", FakeOllama())
+
+    response = client.post(
+        f"/api/sources/{source['source_id']}/ask",
+        json={"model": "test-model", "question": "test question"},
+    )
+
+    assert response.status_code == 409
+    assert "اسکن" in response.json()["detail"]
+
+
+def test_registered_source_endpoints_reject_unknown_source(monkeypatch, tmp_path):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+
+    assert client.post("/api/sources/missing/scan").status_code == 404
+    assert client.post(
+        "/api/sources/missing/ask",
+        json={"model": "test-model", "question": "test question"},
+    ).status_code == 404
