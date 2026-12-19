@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
+import sqlglot
 from sqlglot import exp
 
 from app.analysis.business_rule_dsl import (
@@ -266,7 +267,7 @@ def _bind_ast_parameters(node: exp.Expression, parameters: list) -> exp.Expressi
     placeholders = list(result.find_all(exp.Placeholder))
     if len(placeholders) != len(parameters):
         raise BusinessRuleCompileError("business_rule_query_parameter_count_mismatch")
-    for placeholder, value in zip(placeholders, parameters):
+    for placeholder, value in zip(placeholders, parameters, strict=True):
         if isinstance(value, bool) or value is None:
             raise BusinessRuleCompileError("business_rule_query_parameter_type_unsupported")
         if isinstance(value, str):
