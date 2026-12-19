@@ -364,6 +364,10 @@ class DatabaseAssistant:
                     + (semantic_map.get("structural_role_evidence") or {}).get("hypotheses", [])
                     + (semantic_map.get("data_shape_evidence") or {}).get("hypotheses", [])
                 )
+                if self._asks_document_lifecycle(question):
+                    semantic_sources += (
+                        semantic_map.get("document_lifecycle_evidence") or {}
+                    ).get("candidates", [])
                 semantic_sources = sorted(
                     (item for item in semantic_sources if isinstance(item, dict)),
                     key=lambda item: (
@@ -393,7 +397,11 @@ class DatabaseAssistant:
                         "retrieval_method": "versioned_semantic_map_evidence",
                         "retrieval_evidence": {
                             "source": "semantic_map",
-                            "role": hypothesis.get("role") or hypothesis.get("concept"),
+                            "role": (
+                                hypothesis.get("role")
+                                or hypothesis.get("concept")
+                                or hypothesis.get("candidate_role")
+                            ),
                             "confidence": hypothesis.get("confidence"),
                             "confidence_score": hypothesis.get("confidence_score"),
                             "evidence": hypothesis.get("evidence", []),
@@ -958,6 +966,22 @@ class DatabaseAssistant:
             "sales", "invoice", "order", "purchase", "inventory", "stock"
         )
         return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
+
+    @staticmethod
+    def _asks_document_lifecycle(question):
+        """Detect document/process state and history questions without object-name assumptions."""
+        normalized = (
+            str(question or "").replace("ي", "ی").replace("ك", "ک")
+            .replace("\u200c", " ").casefold()
+        )
+        return any(term in normalized for term in (
+            "چرخه وضعیت", "چرخه عمر", "چرخه اسناد", "وضعیت سند",
+            "وضعیت اسناد", "تاریخچه وضعیت", "تاریخچه سند",
+            "گردش وضعیت", "گردش سند", "مراحل سند", "مراحل اسناد",
+            "تغییر وضعیت", "انتقال وضعیت",
+            "document lifecycle", "status history", "state transition",
+            "workflow state", "document status",
+        ))
 
     @staticmethod
     def _asks_data_value_location(question):
