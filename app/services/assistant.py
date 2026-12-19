@@ -532,11 +532,11 @@ class DatabaseAssistant:
                 from app.analysis.aggregation_safety import (
                     UnsafeAggregateJoin, validate_aggregate_join_safety,
                 )
+                from app.analysis.formula_safety import (
+                    UnverifiedBusinessFormula, validate_aggregate_formula_safety,
+                )
                 try:
                     validate_aggregate_join_safety(sql, schema_snapshot)
-                    from app.analysis.formula_safety import (
-                        UnverifiedBusinessFormula, validate_aggregate_formula_safety,
-                    )
                     validate_aggregate_formula_safety(sql)
                 except UnsafeAggregateJoin as exc:
                     return {
