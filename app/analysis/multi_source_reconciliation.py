@@ -157,7 +157,7 @@ def describe_aggregate_output_candidates(result):
             "unsupported_aggregate_aliases": [],
         }
     try:
-        tree, projections = _select_projection_map(sql)
+        tree, _ = _select_projection_map(sql)
     except (ValueError, sqlglot.errors.ParseError):
         return {
             "status": "unavailable",
