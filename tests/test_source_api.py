@@ -198,16 +198,18 @@ def _configure_multi_source_api(monkeypatch, tmp_path, results_by_host):
     return client, [item["source_id"] for item in profiles]
 
 
-def _aggregate_result(month_column, measure_column, values):
+def _aggregate_result(month_column, measure_column, values, host, database, snapshot_id):
+    sql = (
+        f"SELECT [{month_column}] AS [{month_column}], "
+        f"SUM([Amount]) AS [{measure_column}] FROM [dbo].[Rows] "
+        f"GROUP BY [{month_column}]"
+    )
+    columns = [month_column, measure_column]
     return {
         "answer": "source result",
-        "sql": (
-            f"SELECT [{month_column}] AS [{month_column}], "
-            f"SUM([Amount]) AS [{measure_column}] FROM [dbo].[Rows] "
-            f"GROUP BY [{month_column}]"
-        ),
+        "sql": sql,
         "data": {
-            "columns": [month_column, measure_column],
+            "columns": columns,
             "rows": [
                 {month_column: month, measure_column: amount}
                 for month, amount in values
@@ -215,7 +217,15 @@ def _aggregate_result(month_column, measure_column, values):
             "row_count": len(values),
             "truncated": False,
         },
-        "provenance": {"snapshot_id": 1, "query_hash": "test"},
+        "provenance": {
+            "source": {"host": host, "port": 1433, "database": database},
+            "snapshot_id": snapshot_id,
+            "sql": sql,
+            "execution": {
+                "row_count": len(values), "truncated": False,
+                "returned_columns": columns,
+            },
+        },
         "semantic_dictionary": {
             "unit": {"value": "unknown", "validated": False}
         },
@@ -263,10 +273,12 @@ def test_multi_source_api_runs_each_database_and_returns_confirmed_aggregate(
         "sql01": _aggregate_result(
             "Month", "Total",
             [("2026-01", Decimal("100")), ("2026-02", Decimal("25"))],
+            "sql01", "North", 11,
         ),
         "sql02": _aggregate_result(
             "Period", "SumValue",
             [("2026-01", Decimal("50")), ("2026-03", Decimal("40"))],
+            "sql02", "South", 22,
         ),
     }
     client, source_ids = _configure_multi_source_api(
@@ -296,8 +308,8 @@ def test_multi_source_api_without_contract_keeps_results_separate(
     monkeypatch, tmp_path
 ):
     results = {
-        "sql01": _aggregate_result("Month", "Total", [("2026-01", 100)]),
-        "sql02": _aggregate_result("Period", "SumValue", [("2026-01", 50)]),
+        "sql01": _aggregate_result("Month", "Total", [("2026-01", 100)], "sql01", "North", 11),
+        "sql02": _aggregate_result("Period", "SumValue", [("2026-01", 50)], "sql02", "South", 22),
     }
     client, source_ids = _configure_multi_source_api(
         monkeypatch, tmp_path, results
@@ -321,8 +333,8 @@ def test_multi_source_api_rejects_repeated_source_ids(monkeypatch, tmp_path):
         monkeypatch,
         tmp_path,
         {
-            "sql01": _aggregate_result("Month", "Total", []),
-            "sql02": _aggregate_result("Period", "SumValue", []),
+            "sql01": _aggregate_result("Month", "Total", [], "sql01", "North", 11),
+            "sql02": _aggregate_result("Period", "SumValue", [], "sql02", "South", 22),
         },
     )
 
