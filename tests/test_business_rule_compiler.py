@@ -193,3 +193,19 @@ def test_query_conformance_rejects_rule_drift(sql, parameters, reason):
 
     with pytest.raises(BusinessRuleCompileError, match=reason):
         validate_query_uses_business_rule(sql, parameters, compiled)
+
+
+
+def test_query_conformance_requires_rule_measure_inside_aggregate_when_aggregating():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(Quantity) AS Total, UnitPrice * Quantity AS LineValue "
+        "FROM dbo.OrderLine WHERE Status = ?"
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError, match="business_rule_query_measure_mismatch"
+    ):
+        validate_query_uses_business_rule(sql, ["Approved"], compiled)
