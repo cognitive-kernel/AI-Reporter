@@ -247,6 +247,20 @@ class DatabaseAssistant:
         except (TypeError, ValueError):
             return []
 
+    def _approved_business_rule_context(self, snapshot):
+        """Load only user-approved DSL rules for this database and exact schema."""
+        source = (snapshot or {}).get("source")
+        if not self.knowledge_store or not source:
+            return []
+        try:
+            from app.analysis.formula_registry import formula_fingerprint
+            fingerprint = formula_fingerprint(snapshot)
+            return self.knowledge_store.get_business_rule_candidates(
+                source, fingerprint, statuses=("approved",), limit=100
+            )
+        except (TypeError, ValueError):
+            return []
+
     def _persist_question_dictionary_entry(self, entry):
         """Persist one bounded, snapshot-scoped semantic entry."""
         if not self.knowledge_store or self.snapshot_id is None or not isinstance(entry, dict):
@@ -346,6 +360,9 @@ class DatabaseAssistant:
                 context_payload = json.loads(schema_context)
                 context_payload["user_confirmed_business_formulas"] = (
                     self._approved_business_formula_context(schema_snapshot)
+                )
+                context_payload["user_approved_business_rules"] = (
+                    self._approved_business_rule_context(schema_snapshot)
                 )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
@@ -599,6 +616,9 @@ class DatabaseAssistant:
                 "probabilistic evidence, not declared foreign keys. When names do not match, use "
                 "structural profile evidence and sampled links; never choose arbitrary first tables. "
                 "Apply user-confirmed semantic corrections only to the exact database objects they identify. "
+                "user_approved_business_rules contains explicit owner-approved DSL definitions scoped to this exact schema fingerprint. "
+                "Use these rules as authoritative user-provided business constraints when relevant, but preserve their unit, currency, effective-date and status conditions exactly. "
+                "They remain non-executable semantic definitions: translate them only into catalog-validated read-only SQL, and do not claim that the DSL itself was executed or independently proves business truth. "
                 "Verify joins and filters against catalog relationships. If the catalog "
                 "does not support the question, return "
                 "{\"sql\":null,\"explanation\":\"Insufficient schema information\","
