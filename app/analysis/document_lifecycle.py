@@ -300,7 +300,7 @@ def discover_document_lifecycle(profile, snapshot=None):
 
 def _quote_identifier(value):
     text = str(value or "")
-    if not text or any(char in text for char in "\x00\r\n"):
+    if not text or any(ord(char) < 32 for char in text):
         raise ValueError("Invalid SQL identifier")
     return "[" + text.replace("]", "]]") + "]"
 
