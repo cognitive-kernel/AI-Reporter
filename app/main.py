@@ -57,6 +57,11 @@ class SourceRequest(BaseModel):
     trust_server_certificate: bool = False
 
 
+class SourceAskRequest(BaseModel):
+    model: str = Field(min_length=1, max_length=200)
+    question: str = Field(min_length=1, max_length=4000)
+
+
 class SemanticCorrectionRequest(BaseModel):
     host: str = Field(min_length=1, max_length=255)
     port: int = Field(default=1433, ge=1, le=65535)
@@ -264,6 +269,108 @@ def scan_database(request: ConnectionRequest):
             "unavailable": snapshot.get("unavailable", [])}
     except (SqlServerError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def _registered_source_credentials(source_id):
+    profile = sources.get(source_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
+    try:
+        password = source_credentials.get(source_id)
+    except CredentialStoreError as exc:
+        raise HTTPException(status_code=503, detail="دسترسی به رمز منبع در مخزن امن سیستم‌عامل ناموفق بود.") from exc
+    if not password:
+        raise HTTPException(status_code=409, detail="رمز این منبع در مخزن امن سیستم‌عامل موجود نیست؛ منبع را دوباره با رمز ثبت کنید.")
+    credentials = SqlServerCredentials(
+        host=profile["host"], port=profile["port"], database=profile["database"],
+        username=profile["username"], password=password, driver=profile["driver"],
+        encrypt=profile["encrypt"],
+        trust_server_certificate=profile["trust_server_certificate"],
+    )
+    return profile, credentials
+
+
+@app.post("/api/sources/{source_id}/scan")
+def scan_registered_source(source_id: str):
+    profile, credentials = _registered_source_credentials(source_id)
+    connection = None
+    try:
+        connection = connect(credentials)
+        snapshot = inspect_database(connection)
+        snapshot["constraint_validation"] = validate_database_constraints(
+            connection, snapshot, timeout=settings.sql_query_timeout_seconds,
+        )
+        snapshot["source"] = _database_identity(profile)
+        profile_data = DataProfiler().profile(connection, snapshot)
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
+        semantic_map = build_semantic_map(profile_data, snapshot)
+        snapshot_id = store.save_snapshot(snapshot)
+        store.save_cached_analysis(
+            snapshot_id, "table_profile", DataProfiler.VERSION, profile_data
+        )
+        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_data.get('method')}"
+        store.save_cached_analysis(
+            snapshot_id, "semantic_map", semantic_map_version, semantic_map
+        )
+        return {
+            "snapshot_id": snapshot_id,
+            "source": snapshot["source"],
+            "profile_summary": {
+                "indexed_table_count": profile_data["indexed_table_count"],
+                "profiled_table_count": profile_data["profiled_table_count"],
+                "failed_table_count": profile_data["failed_table_count"],
+                "truncated": profile_data["truncated"],
+                "raw_values_disclosed": profile_data["raw_values_disclosed"],
+                "semantic_map_version": semantic_map_version,
+                "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
+                "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
+                "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
+            },
+            "coverage": snapshot["coverage"],
+            "catalog_summary": snapshot.get("catalog_summary", {}),
+            "constraint_validation": snapshot.get("constraint_validation", {}),
+            "catalog_counts": {key: len(value) for key, value in snapshot["catalog"].items()},
+            "unavailable": snapshot.get("unavailable", []),
+        }
+    except (SqlServerError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+@app.post("/api/sources/{source_id}/ask")
+def ask_registered_source(source_id: str, request: SourceAskRequest):
+    profile, credentials = _registered_source_credentials(source_id)
+    identity = _database_identity(profile)
+    snapshot_record = store.latest_snapshot_record_for_source(identity)
+    if snapshot_record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین منبع را اسکن کنید.")
+    installed = ollama.health()
+    names = {item.get("name") for item in installed.get("models", []) if isinstance(item, dict)}
+    if not installed.get("available") or request.model not in names:
+        raise HTTPException(status_code=400, detail="مدل انتخاب‌شده در Ollama نصب یا در دسترس نیست.")
+    connection = None
+    try:
+        assistant = DatabaseAssistant(
+            ollama, request.model,
+            max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
+            timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
+            knowledge_store=store, snapshot_id=snapshot_record["id"],
+        )
+        connection = connect(credentials)
+        return assistant.answer(connection, request.question, snapshot_record["snapshot"])
+    except (SqlServerError, AssistantError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Unexpected error while answering registered SQL Server source")
+        raise HTTPException(
+            status_code=500,
+            detail=f"خطای داخلی هنگام تحلیل دیتابیس ({type(exc).__name__}).",
+        ) from exc
     finally:
         if connection is not None:
             connection.close()
