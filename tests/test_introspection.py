@@ -132,6 +132,6 @@ def test_sql_constraint_expression_redacts_string_literals_and_preserves_numbers
 def test_unparseable_sql_constraint_expression_is_not_persisted():
     from app.sqlserver.introspection import _redact_sql_expression
 
-    expression = _redact_sql_expression("([Status] = N'PRIVATE-TOKEN' AND")
+    expression = _redact_sql_expression("([Status] = N'PRIVATE-TOKEN")
     assert expression == "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
     assert "PRIVATE-TOKEN" not in expression
