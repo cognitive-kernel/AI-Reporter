@@ -87,3 +87,17 @@ def test_non_aggregate_join_is_not_blocked_by_aggregate_guard():
     )
 
     assert validate_aggregate_join_safety(sql, _snapshot())["safe"] is True
+
+
+
+def test_blocks_count_star_when_joined_row_grain_is_ambiguous():
+    sql = (
+        "SELECT COUNT(*) AS Total "
+        "FROM dbo.OrderHeader h "
+        "JOIN dbo.OrderLine l ON l.OrderId = h.Id"
+    )
+
+    with pytest.raises(
+        UnsafeAggregateJoin, match="aggregate_measure_grain_ambiguous"
+    ):
+        validate_aggregate_join_safety(sql, _snapshot())
