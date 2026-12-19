@@ -63,17 +63,27 @@ def _measure_join_cardinality(cursor, source, target, values):
         + " WHERE " + _quote(target_column) + " IN (" + placeholders + ")"
         + " GROUP BY " + _quote(target_column)
     )
+    source_counts = (
+        "SELECT " + _quote(source_column) + " AS [join_value], "
+        + "COUNT_BIG(*) AS [source_rows] FROM "
+        + _quote(source["schema"]) + "." + _quote(source["table"])
+        + " WHERE " + _quote(source_column) + " IN (" + placeholders + ")"
+        + " GROUP BY " + _quote(source_column)
+    )
     sql = (
         "SELECT COUNT_BIG(*) AS [matched_row_pairs], "
         "COUNT_BIG(DISTINCT L." + _quote(source_column) + ") AS [source_values], "
         "COUNT_BIG(DISTINCT R.[join_value]) AS [target_values], "
-        "MAX(R.[target_rows]) AS [max_target_rows_per_value] "
+        "MAX(R.[target_rows]) AS [max_target_rows_per_value], "
+        "MAX(S.[source_rows]) AS [max_source_rows_per_value] "
         "FROM " + _quote(source["schema"]) + "." + _quote(source["table"])
         + " AS L INNER JOIN (" + target_counts + ") AS R ON R.[join_value] = L."
+        + _quote(source_column)
+        + " INNER JOIN (" + source_counts + ") AS S ON S.[join_value] = L."
         + _quote(source_column) + " WHERE L." + _quote(source_column)
         + " IN (" + placeholders + ")"
     )
-    cursor.execute(sql, tuple(values) + tuple(values))
+    cursor.execute(sql, tuple(values) + tuple(values) + tuple(values))
     row = cursor.fetchone()
     if row is None:
         raise RuntimeError("Join cardinality validation returned no result")
@@ -82,6 +92,7 @@ def _measure_join_cardinality(cursor, source, target, values):
         "source_distinct_values": int(row[1] or 0),
         "target_distinct_values": int(row[2] or 0),
         "max_target_rows_per_value": int(row[3] or 0),
+        "max_source_rows_per_value": int(row[4] or 0),
     }
 
 
