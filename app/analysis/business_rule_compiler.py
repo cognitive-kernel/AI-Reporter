@@ -245,3 +245,117 @@ def compile_business_rule(
             "The caller must bind parameters in the returned order.",
         ],
     }
+
+
+
+def _canonical_ast(node: exp.Expression) -> str:
+    normalized = node.copy()
+    for column in normalized.find_all(exp.Column):
+        identifier = column.this
+        if isinstance(identifier, exp.Identifier):
+            identifier.set("this", str(identifier.this).casefold())
+            identifier.set("quoted", False)
+        column.set("table", None)
+        column.set("db", None)
+        column.set("catalog", None)
+    return normalized.sql(dialect="tsql", normalize=True, pretty=False)
+
+
+def _bind_ast_parameters(node: exp.Expression, parameters: list) -> exp.Expression:
+    result = node.copy()
+    placeholders = list(result.find_all(exp.Placeholder))
+    if len(placeholders) != len(parameters):
+        raise BusinessRuleCompileError("business_rule_query_parameter_count_mismatch")
+    for placeholder, value in zip(placeholders, parameters):
+        if isinstance(value, bool) or value is None:
+            raise BusinessRuleCompileError("business_rule_query_parameter_type_unsupported")
+        if isinstance(value, str):
+            replacement = exp.Literal.string(value)
+        elif isinstance(value, (int, float)):
+            replacement = _number(value)
+        else:
+            raise BusinessRuleCompileError("business_rule_query_parameter_type_unsupported")
+        placeholder.replace(replacement)
+    return result
+
+
+def _flatten_conjunction(node: exp.Expression) -> list[exp.Expression]:
+    if isinstance(node, exp.And):
+        return (
+            _flatten_conjunction(node.this)
+            + _flatten_conjunction(node.expression)
+        )
+    return [node]
+
+
+def validate_query_uses_business_rule(
+    sql: str,
+    parameters: list,
+    compiled_rule: dict,
+) -> dict:
+    """Require the generated SELECT to preserve a compiled rule's measure and filters."""
+    try:
+        statements = [item for item in sqlglot.parse(sql, read="tsql") if item]
+    except (sqlglot.errors.ParseError, ValueError) as exc:
+        raise BusinessRuleCompileError("business_rule_query_parse_failed") from exc
+    if len(statements) != 1 or not isinstance(statements[0], exp.Select):
+        raise BusinessRuleCompileError("business_rule_query_must_be_one_select")
+
+    statement = _bind_ast_parameters(statements[0], parameters)
+    scope = compiled_rule["scope"]
+    matching_selects = []
+    for select in statement.find_all(exp.Select):
+        tables = [
+            table for table in select.find_all(exp.Table)
+            if str(table.name).casefold() == scope["table"].casefold()
+            and str(table.db or "").casefold() == scope["schema"].casefold()
+        ]
+        if tables:
+            matching_selects.append(select)
+    if len(matching_selects) != 1:
+        raise BusinessRuleCompileError("business_rule_query_scope_mismatch")
+
+    select = matching_selects[0]
+    expected_measure = sqlglot.parse_one(
+        compiled_rule["measure_sql"], read="tsql"
+    )
+    measure_key = _canonical_ast(expected_measure)
+    if not any(
+        _canonical_ast(node) == measure_key
+        for node in select.walk()
+        if isinstance(node, exp.Expression)
+    ):
+        raise BusinessRuleCompileError("business_rule_query_measure_mismatch")
+
+    expected_where_sql = compiled_rule.get("where_sql")
+    if expected_where_sql:
+        expected_where = sqlglot.parse_one(expected_where_sql, read="tsql")
+        expected_where = _bind_ast_parameters(
+            expected_where, compiled_rule.get("parameters", [])
+        )
+        expected_terms = [
+            _canonical_ast(item) for item in _flatten_conjunction(expected_where)
+        ]
+        actual_where = select.args.get("where")
+        if actual_where is None:
+            raise BusinessRuleCompileError("business_rule_query_required_filter_missing")
+        actual_terms = [
+            _canonical_ast(item)
+            for item in _flatten_conjunction(actual_where.this)
+        ]
+        remaining = list(actual_terms)
+        for expected in expected_terms:
+            if expected not in remaining:
+                raise BusinessRuleCompileError(
+                    "business_rule_query_required_filter_mismatch"
+                )
+            remaining.remove(expected)
+
+    return {
+        "valid": True,
+        "method": "compiled_business_rule_query_conformance_v1",
+        "scope": dict(scope),
+        "measure_validated": True,
+        "required_filters_validated": True,
+        "extra_filters_allowed": True,
+    }
