@@ -901,7 +901,7 @@ class DatabaseAssistant:
 
         if matches:
             answer = "تطبیق واقعی در محتوای داده‌های دیتابیس پیدا شد:"
-            answer += "\\n" + "\\n".join(lines)
+            answer += chr(10) + chr(10).join(lines)
         elif complete:
             answer = (
                 "در محتوای ستون‌های متنیِ قابل جست‌وجو، برای اصطلاحات استخراج‌شده "
@@ -918,9 +918,9 @@ class DatabaseAssistant:
             f"{search_result.get('eligible_table_count', 0)} جدول دارای ستون متنی؛ "
             f"{search_result.get('failed_table_count', 0)} خطای اسکن."
         )
-        answer += "\\n" + coverage
+        answer += chr(10) + coverage
         if not complete:
-            answer += "\\nنتیجه ناقص است و نباید به‌عنوان نبود داده تلقی شود."
+            answer += chr(10) + "نتیجه ناقص است و نباید به‌عنوان نبود داده تلقی شود."
         return {
             "answer": answer,
             "sql": None,
@@ -1802,7 +1802,7 @@ class DatabaseAssistant:
             "در کاتالوگ اسکن‌شده جدولی ثبت نشده است."
         )
         if lines:
-            answer += "\n" + "\n".join(lines)
+            answer += chr(10) + chr(10).join(lines)
         return {
             "answer": answer,
             "sql": None,
