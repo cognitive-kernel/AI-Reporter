@@ -4,7 +4,7 @@
 شاخه: `feature/independent-sqlserver-assistant`  
 Pull Request: [#1](https://github.com/cognitive-kernel/AI-Reporter/pull/1)  
 وضعیت PR: باز و Draft؛ ادغام در `main` انجام نشده است.  
-آخرین CI کد در commit `547e6032b521a04b2371c0474b36cd586424c84a` و اجرای [50441619406](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50441619406) در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 296 passed، 5 live skipped، پوشش 82.64٪ و Ruff موفق. پنج تست زنده SQL Server/Ollama به دلیل نبود متغیرهای محیطی اجرا نشدند.
+آخرین CI کد در commit `925cd83429f6e6d82c4a73ded720c790e40cd8ce` و اجرای [50461410140](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50461410140) در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 322 passed، 5 live skipped، پوشش 83.21٪ و Ruff موفق. پنج تست زنده SQL Server/Ollama به دلیل نبود متغیرهای محیطی اجرا نشدند.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
@@ -520,3 +520,14 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 
 
 - CI نهایی برای تغییرات دفترچه پرسش در commit `9b53b3ae08a5e85d61ff0116c1e8467edd68e8fb` موفق شد؛ 298 تست موفق، 5 تست زنده skip، پوشش 82.67٪ و Ruff موفق. پذیرش واقعی SQL Server/Ollama هنوز اجرا نشده است.
+
+
+### بازیابی ساختار و پروفایل به تفکیک منبع ثبت‌شده — 2026-12-19
+
+- نقص: رابط چندمنبعی پس از بازشدن مجدد برنامه، آخرین snapshot عمومی را نمایش می‌داد؛ این snapshot ممکن بود متعلق به دیتابیس دیگری باشد.
+- API جدید `GET /api/sources/{source_id}/knowledge` آخرین snapshot و خلاصه پروفایل همان منبع ثبت‌شده را با تطبیق هویت host/port/database بازیابی می‌کند.
+- رابط کاربری هنگام تغییر منبع، ساختار و پروفایل همان منبع را بارگذاری می‌کند؛ مسیر اتصال قدیمی بدون تغییر باقی مانده است.
+- برای جداسازی snapshotها، بازیابی پروفایل، منبع ناشناخته و منبع اسکن‌نشده تست رگرسیون اضافه شد.
+- CI اجرای [50461410140](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50461410140) در هر چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد: 322 passed، 5 skipped، پوشش 83.21٪ و Ruff موفق.
+- پنج تست زنده همچنان به SQL Server فقط‌خواندنی و Ollama محلی نیاز دارند؛ پذیرش زنده روی دیتابیس مقصد هنوز اجرا نشده است.
+- commit کد: `925cd83429f6e6d82c4a73ded720c790e40cd8ce`.
