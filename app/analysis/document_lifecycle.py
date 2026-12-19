@@ -569,6 +569,7 @@ def collect_live_status_frequencies(
         and not budget_exhausted
         and not failures
         and scanned == len(planned)
+        and all(item.get("query_complete") for item in results)
         and not planning_truncated
         and not (lifecycle_evidence or {}).get("truncated", False)
     )
