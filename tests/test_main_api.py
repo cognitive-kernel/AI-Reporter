@@ -67,7 +67,7 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     )["method"] == main.DataProfiler.VERSION
     assert main.store.get_cached_analysis(
         response.json()["snapshot_id"], "semantic_map",
-        f"semantic_map_v3:{main.DataProfiler.VERSION}"
+        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
     )["table_count"] == 0
     assert response.json()["profile_summary"]["semantic_map_version"] == (
         f"semantic_map_v3:{main.DataProfiler.VERSION}"
