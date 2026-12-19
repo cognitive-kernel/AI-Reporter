@@ -491,6 +491,10 @@ class DatabaseAssistant:
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
+        resolved_date_context = {
+            "explicit_dates": resolve_persian_dates(question),
+            "named_month_ranges": resolve_persian_month_ranges(question),
+        }
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
@@ -556,10 +560,7 @@ class DatabaseAssistant:
             {"role": "user", "content": (
                 f"Database catalog JSON:\n{schema_context}\n\n"
                 f"Resolved Jalali date context (use exact Gregorian dates and half-open month ranges shown): "
-                f"{json.dumps({
-                    "explicit_dates": resolve_persian_dates(question),
-                    "named_month_ranges": resolve_persian_month_ranges(question),
-                }, ensure_ascii=False)}\n\n"
+                f"{json.dumps(resolved_date_context, ensure_ascii=False)}\n\n"
                 f"Question:\n{question}\n\n"
                 "Prior semantic dictionary entries (hints, not facts): "
                 f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
