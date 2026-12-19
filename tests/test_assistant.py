@@ -130,7 +130,7 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
 
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
-    ).answer(FakeConnection(), "شناخت وضعیت اسناد", snapshot)
+    ).answer(FakeConnection(), "چرخه وضعیت اسناد", snapshot)
 
     prompt = json.dumps(ollama.messages[0], ensure_ascii=False)
     assert result["answer"] == "one row"
@@ -1368,3 +1368,18 @@ def test_live_data_search_result_never_claims_no_match_when_scan_is_partial():
 
     assert "اسکن داده‌ها کامل نشده" in result["answer"]
     assert "نتیجه ناقص است" in result["answer"]
+
+
+
+@pytest.mark.parametrize("question", [
+    "چرخه وضعیت اسناد",
+    "تاریخچه وضعیت سندها",
+    "گردش وضعیت در فرایند",
+    "Show document lifecycle and state transitions",
+])
+def test_document_lifecycle_intent_is_language_aware(question):
+    assert DatabaseAssistant._asks_document_lifecycle(question) is True
+
+
+def test_ordinary_status_question_is_not_assumed_to_be_a_transition_history():
+    assert DatabaseAssistant._asks_document_lifecycle("تعداد اسناد بر اساس وضعیت") is False
