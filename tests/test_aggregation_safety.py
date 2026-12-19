@@ -101,3 +101,17 @@ def test_blocks_count_star_when_joined_row_grain_is_ambiguous():
         UnsafeAggregateJoin, match="aggregate_measure_grain_ambiguous"
     ):
         validate_aggregate_join_safety(sql, _snapshot())
+
+
+
+def test_blocks_join_when_predicate_does_not_match_foreign_key_columns():
+    sql = (
+        "SELECT SUM(l.LineAmount) AS Total "
+        "FROM dbo.OrderHeader h "
+        "JOIN dbo.OrderLine l ON l.OtherId = h.Id"
+    )
+
+    with pytest.raises(
+        UnsafeAggregateJoin, match="aggregate_join_cardinality_unverified"
+    ):
+        validate_aggregate_join_safety(sql, _snapshot())
