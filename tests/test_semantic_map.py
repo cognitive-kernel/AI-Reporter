@@ -28,7 +28,7 @@ def test_builds_persistable_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v3"
+    assert result["method"] == "semantic_map_v4"
     assert result["profile_version"] == "database_wide_profile_v8"
     assert result["tables"][0]["table"] == "x_1"
     assert result["data_relationship_count"] == 1
@@ -108,4 +108,39 @@ def test_semantic_map_attaches_role_confidence_without_promoting_unvalidated_col
 
     assert assessment["confidence"] == "medium"
     assert assessment["confidence_assessment"]["validated"] is False
-    assert result["method"] == "semantic_map_v3"
+    assert result["method"] == "semantic_map_v4"
+
+
+def test_semantic_map_integrates_unverified_document_lifecycle_evidence():
+    profile = {
+        "method": "database_wide_profile_v11",
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "X91"}},
+        "tables": [{
+            "table_id": "T1",
+            "schema": "dbo",
+            "table": "X91",
+            "columns": [
+                {"column": "A1", "semantic_roles": ["document"]},
+                {
+                    "column": "B7",
+                    "semantic_roles": ["status"],
+                    "sample_value_semantics": {
+                        "concepts": ["status"],
+                        "matched_terms": {"status": ["approved", "draft"]},
+                        "matched_sample_count": 5,
+                    },
+                },
+            ],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = build_semantic_map(profile, {"catalog": {}})
+
+    lifecycle = result["document_lifecycle_evidence"]
+    assert lifecycle["candidate_count"] == 1
+    assert lifecycle["validated_transition_count"] == 0
+    candidate = lifecycle["candidates"][0]
+    assert candidate["table"] == "X91"
+    assert candidate["observed_status_semantics"][0]["matched_sample_count"] == 5
+    assert candidate["validated"] is False
