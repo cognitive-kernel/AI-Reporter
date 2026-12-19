@@ -7,7 +7,7 @@ class FormulaDefinitionError(ValueError):
     """Raised when a proposed formula is not a safe, catalog-backed expression."""
 
 
-_ALLOWED = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Column, exp.Paren)
+_ALLOWED = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Column, exp.Identifier, exp.Paren)
 
 
 def parse_formula(expression, available_columns):
@@ -19,9 +19,9 @@ def parse_formula(expression, available_columns):
         parsed = sqlglot.parse_one(raw, read="tsql")
     except (sqlglot.errors.ParseError, ValueError) as exc:
         raise FormulaDefinitionError("formula_expression_parse_failed") from exc
-    if isinstance(parsed, (exp.Select, exp.Subquery, exp.Query)) or any(
-        isinstance(node, (exp.Func, exp.AggFunc, exp.Subquery, exp.Select, exp.Literal,
-                          exp.Identifier, exp.Table, exp.Window, exp.Command))
+    if isinstance(parsed, (exp.Select, exp.Subquery)) or any(
+        isinstance(node, (exp.Func, exp.Subquery, exp.Select, exp.Literal,
+                          exp.Table, exp.Window, exp.Command))
         for node in parsed.walk()
         if not isinstance(node, exp.Column)
     ):
