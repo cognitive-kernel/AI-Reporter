@@ -1195,7 +1195,7 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
     ).answer(
         Connection(),
         "لوله در کدام تیبل ها ثبت شده است؟",
-        {"catalog": {"columns": [{
+        {"catalog": {"table_details": [{"schema_name": "dbo", "table_name": "OpaqueData"}], "columns": [{
             "schema_name": "dbo",
             "object_name": "OpaqueData",
             "column_name": "C17",
