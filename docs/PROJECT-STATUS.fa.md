@@ -4,7 +4,7 @@
 شاخه: `feature/independent-sqlserver-assistant`  
 Pull Request: [#1](https://github.com/cognitive-kernel/AI-Reporter/pull/1)  
 وضعیت PR: باز و Draft؛ ادغام در `main` انجام نشده است.  
-آخرین commit کد در این به‌روزرسانی `d59c687cd64a554b13ff5286b325f70985dbdd95` است. اجرای CI متناظر [50491265342](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491265342) در حال اجراست؛ Ubuntu/Python 3.11 و Ubuntu/Python 3.12 موفق شده‌اند و دو job ویندوز هنوز در حال اجرا هستند. اجرای قبلی [50491072366](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491072366) به‌دلیل یک کلید تکراری در پاسخ اسکن و استفاده‌نشدن از مقدار شمارش candidate شکست خورد؛ هر دو مورد اصلاح شده‌اند. آزمون زنده SQL Server/Ollama به پیکربندی محیط مقصد نیاز دارد.
+آخرین commit کد در این به‌روزرسانی `d59c687cd64a554b13ff5286b325f70985dbdd95` است. اجرای CI مربوط به push [50491265342](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491265342) و PR [50491269396](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491269396) در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شدند؛ هر job شامل 498 تست موفق، 6 تست زنده skipped و یک warning بود. آزمون‌های زنده SQL Server/Ollama به پیکربندی محیط مقصد نیاز دارند و در CI اجرا نشدند. خطاهای قبلی Ruff و نسخه‌بندی candidateها اصلاح شدند.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
