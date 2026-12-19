@@ -100,8 +100,9 @@ def search_profiled_data_for_terms(
 ):
     """Search every eligible profiled text column using live, read-only SQL.
 
-    The query performs one aggregate scan per table. It returns per-column and
-    per-term boolean evidence only; it never returns matching data values.
+    Each bounded query scans one column chunk. Search terms are bound once
+    per query; output contains matched-term evidence only and never returns
+    database cell values.
     A budget/permission/timeout failure is reported as incomplete coverage.
     """
     normalized_terms = []
