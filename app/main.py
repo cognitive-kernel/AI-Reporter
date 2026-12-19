@@ -382,6 +382,52 @@ def ask_registered_source(source_id: str, request: SourceAskRequest):
             connection.close()
 
 
+@app.get("/api/sources/{source_id}/knowledge")
+def registered_source_knowledge(source_id: str):
+    profile = sources.get(source_id)
+    if profile is None:
+        raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
+    identity = _database_identity(profile)
+    record = store.latest_snapshot_record_for_source(identity)
+    if record is None:
+        raise HTTPException(status_code=404, detail="هنوز ساختاری برای این منبع اسکن نشده است.")
+
+    snapshot = record["snapshot"]
+    profile_data = store.get_cached_analysis(
+        record["id"], "table_profile", DataProfiler.VERSION
+    )
+    profile_summary = None
+    if profile_data is not None:
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_data.get('method')}"
+        semantic_map = store.get_cached_analysis(
+            record["id"], "semantic_map", semantic_map_version
+        ) or {}
+        profile_summary = {
+            "indexed_table_count": profile_data.get("indexed_table_count", 0),
+            "profiled_table_count": profile_data.get("profiled_table_count", 0),
+            "failed_table_count": profile_data.get("failed_table_count", 0),
+            "truncated": profile_data.get("truncated", False),
+            "table_truncated": profile_data.get("table_truncated", False),
+            "column_truncated_table_count": profile_data.get("column_truncated_table_count", 0),
+            "relationship_sampling_truncated": profile_data.get("relationship_sampling_truncated", False),
+            "budget_exhausted": profile_data.get("budget_exhausted", False),
+            "processed_table_count": profile_data.get("processed_table_count", 0),
+            "raw_values_disclosed": False,
+            "semantic_map_version": semantic_map_version,
+            "business_concept_hypothesis_count": semantic_map.get(
+                "business_concept_hypothesis_count", 0
+            ),
+            "structural_hypothesis_count": semantic_map.get(
+                "structural_hypothesis_count", 0
+            ),
+            "data_shape_hypothesis_count": semantic_map.get(
+                "data_shape_hypothesis_count", 0
+            ),
+        }
+    return {**snapshot, "snapshot_id": record["id"], "profile_summary": profile_summary}
+
+
 @app.get("/api/database/knowledge")
 def database_knowledge():
     snapshot = store.latest_snapshot()
