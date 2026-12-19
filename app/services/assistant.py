@@ -534,6 +534,10 @@ class DatabaseAssistant:
                 )
                 try:
                     validate_aggregate_join_safety(sql, schema_snapshot)
+                    from app.analysis.formula_safety import (
+                        UnverifiedBusinessFormula, validate_aggregate_formula_safety,
+                    )
+                    validate_aggregate_formula_safety(sql)
                 except UnsafeAggregateJoin as exc:
                     return {
                         "answer": (
@@ -544,6 +548,24 @@ class DatabaseAssistant:
                         "sql": None,
                         "data": {
                             "validation": "unsafe_aggregate_join",
+                            "reason": str(exc),
+                            "execution_blocked": True,
+                        },
+                        "semantic_dictionary": self._save_unresolved_dictionary(
+                            question, payload.get("semantic_dictionary")
+                        ),
+                        "chart": None,
+                    }
+                except UnverifiedBusinessFormula as exc:
+                    return {
+                        "answer": (
+                            "اجرای این محاسبه متوقف شد؛ وجود عملیات ریاضی در معیار "
+                            "تجمیعی به‌تنهایی معنای فرمول تجاری را اثبات نمی‌کند. "
+                            "تعریف یا شاهد معتبر فرمول لازم است."
+                        ),
+                        "sql": None,
+                        "data": {
+                            "validation": "unverified_business_formula",
                             "reason": str(exc),
                             "execution_blocked": True,
                         },
