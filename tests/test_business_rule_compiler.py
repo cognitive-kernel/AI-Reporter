@@ -112,7 +112,7 @@ def test_compiler_rejects_non_unique_or_non_table_catalog_scope():
             _definition(), COLUMNS,
             catalog_objects=[
                 *OBJECTS,
-                {"schema_name": "dbo", "name": "OrderLine", "type": "V"},
+                {"schema_name": "dbo", "name": "OrderLine", "type": "U"},
             ],
         )
 
