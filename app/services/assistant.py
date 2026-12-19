@@ -581,6 +581,7 @@ class DatabaseAssistant:
                 "A low-cardinality field is only a possible state field; it may instead be a type, category or flag. "
                 "Never infer a state label or transition order from its column name, sample role or category count alone. "
                 "For lifecycle questions, use live_document_lifecycle_status_evidence when present as bounded grouped counts of actual status values; these are current observed frequencies, not a transition history. "
+                "A min/max date is only a bound on the selected date column and must not be described as a status-change timestamp unless the column is independently validated as an event time. "
                 "State the scan coverage and disclose omitted/redacted categories or truncation. Never turn partial coverage into a negative claim. "
                 "Only claim transition order when a stable document key and event-time ordering are independently supported; otherwise report that transition order is unverified. "
                 "The on-demand status-label evidence is transient for this answer and must not be copied into persistent semantic memory. "
