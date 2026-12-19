@@ -272,7 +272,9 @@ def _ordered_placeholders(node: exp.Expression) -> list[exp.Placeholder]:
     placeholders = list(node.find_all(exp.Placeholder))
     indexed = list(enumerate(placeholders))
     indexed.sort(key=lambda pair: (
-        pair[1].meta.get("start", pair[0]), pair[0]
+        pair[1].meta.get("start")
+        if isinstance(pair[1].meta.get("start"), int) else pair[0],
+        pair[0],
     ))
     return [placeholder for _, placeholder in indexed]
 
