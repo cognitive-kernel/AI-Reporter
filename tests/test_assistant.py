@@ -1207,7 +1207,7 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
             "object_name": "OpaqueData",
             "column_name": "C17",
             "data_type": "nvarchar",
-        }]}},
+        }]}, "coverage": {"complete": True}},
     )
 
     assert result["data"]["source"] == "live_sql_server_data_value_search"
