@@ -121,7 +121,26 @@ const root=$('healthResult');root.innerHTML='';const sections=[
 ];
 sections.forEach(([heading,rows])=>{const section=document.createElement('div');section.className='scan-section';const h3=document.createElement('h3');h3.textContent=heading;section.append(h3);const table=document.createElement('table'),body=document.createElement('tbody');rows.forEach(([k,v])=>{const tr=document.createElement('tr'),th=document.createElement('th'),td=document.createElement('td');th.textContent=k;td.textContent=String(v);tr.append(th,td);body.append(tr)});table.append(body);section.append(table);root.append(section)})}
 async function loadSavedScan(){
-try{const snapshot=await api('/api/database/knowledge');let profile_summary=null;try{profile_summary=(await api('/api/database/profile')).profile_summary}catch{}const catalog=snapshot.catalog||{};const counts={};Object.entries(catalog).forEach(([key,value])=>counts[key]=Array.isArray(value)?value.length:0);renderScanResult({source:snapshot.source,catalog_summary:snapshot.catalog_summary||{},catalog_counts:counts,coverage:snapshot.coverage||{unavailable_count:(snapshot.unavailable||[]).length,limitations:[]},profile_summary,snapshot_id:'ذخیره‌شده'});const p=document.createElement('p');p.className='status';p.textContent='آخرین ساختار و پروفایل ذخیره‌شده به‌صورت خودکار بارگذاری شد؛ برای استفاده نیازی به اسکن مجدد نیست.';$('scanResult').prepend(p)}catch(e){if(!String(e.message).includes('404'))$('scanResult').textContent='بارگذاری ساختار ذخیره‌شده ناموفق بود: '+e.message}}
+ const source=selectedSource(),target=source?'sourceScanResult':'scanResult';
+ try{
+  let snapshot,profile_summary=null;
+  if(source){
+   snapshot=await api('/api/sources/'+encodeURIComponent(source.source_id)+'/knowledge');
+   profile_summary=snapshot.profile_summary||null;
+  }else{
+   snapshot=await api('/api/database/knowledge');
+   try{profile_summary=(await api('/api/database/profile')).profile_summary}catch{}
+  }
+  const catalog=snapshot.catalog||{},counts={};
+  Object.entries(catalog).forEach(([key,value])=>counts[key]=Array.isArray(value)?value.length:0);
+  renderScanResult({source:snapshot.source,catalog_summary:snapshot.catalog_summary||{},catalog_counts:counts,coverage:snapshot.coverage||{unavailable_count:(snapshot.unavailable||[]).length,limitations:[]},profile_summary,snapshot_id:snapshot.snapshot_id||'ذخیره‌شده'},target);
+  const p=document.createElement('p');p.className='status';
+  p.textContent='ساختار و پروفایل ذخیره‌شده همین منبع بارگذاری شد؛ برای استفاده نیازی به اسکن مجدد نیست.';
+  $(target).prepend(p);
+ }catch(e){
+  if(source||!String(e.message).includes('404'))$(target).textContent='بارگذاری ساختار ذخیره‌شده ناموفق بود: '+e.message;
+ }
+}
 async function refreshHealth(){try{const h=await api('/api/health'),models=h.ollama.models||[],selected=h.selected_model||h.recommended_model;$('model').innerHTML='';if(models.length){models.forEach(m=>{const o=document.createElement('option');o.value=m.name;o.textContent=m.name;$('model').append(o)});if(selected&&models.some(m=>m.name===selected))$('model').value=selected;else $('model').selectedIndex=0}else{$('model').add(new Option('هیچ مدلی در Ollama پیدا نشد',''))}renderEnvironmentStatus(h)}catch(e){$('healthResult').textContent=e.message}}
 $('health').onclick=refreshHealth;
 let registeredSources=[];
@@ -205,7 +224,7 @@ $('ask').onclick=async()=>{try{
 function semanticSourceIdentity(){const source=selectedSource();return source?{host:source.host,port:source.port,database:source.database}:{host:credentials().host,port:credentials().port,database:credentials().database}}
 $('saveSemanticCorrection').onclick=async()=>{try{const identity=semanticSourceIdentity();const r=await api('/api/database/semantic-memory',{...identity,object_type:$('semantic_object_type').value,object_key:$('semantic_object_key').value,confirmed_role:$('semantic_confirmed_role').value,note:$('semantic_note').value});$('semanticMemoryResult').textContent='اصلاح ذخیره شد؛ تعداد اصلاحات فعال: '+r.corrections.length;$('loadSemanticCorrections').click()}catch(e){$('semanticMemoryResult').textContent=e.message}};
 $('loadSemanticCorrections').onclick=async()=>{try{const identity=semanticSourceIdentity(),q=new URLSearchParams({host:identity.host,port:String(identity.port),database:identity.database});const r=await api('/api/database/semantic-memory?'+q.toString());const lines=r.corrections.map(x=>x.object_type+' | '+x.object_key+' → '+x.confirmed_role+(x.note?' ('+x.note+')':''));$('semanticMemoryResult').textContent=lines.length?lines.join('\n'):'اصلاح ذخیره‌شده‌ای برای این دیتابیس وجود ندارد.'}catch(e){$('semanticMemoryResult').textContent=e.message}};
-$('source_select').addEventListener('change',()=>$('loadSemanticCorrections').click());
+$('source_select').addEventListener('change',()=>{$('loadSemanticCorrections').click();loadSavedScan()});
 async function initialize(){await loadSettings();await refreshHealth();await refreshSources();await loadSavedScan()}
 $('model').addEventListener('change',async()=>{if(!$('model').value)return;try{await api('/api/settings',settingsPayload(),'PUT');$('settingsResult').textContent='مدل انتخاب‌شده ذخیره شد.'}catch(e){$('settingsResult').textContent=e.message}});
 initialize();
