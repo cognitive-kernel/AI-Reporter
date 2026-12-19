@@ -110,3 +110,27 @@ def test_chat_rejects_invalid_generation_budget():
             "local-model", [{"role": "user", "content": "hello"}],
             max_output_tokens=True,
         )
+
+
+def test_chat_reports_read_timeout_as_model_response_timeout(monkeypatch):
+    def fail(*args, **kwargs):
+        raise httpx.ReadTimeout("no model output")
+    monkeypatch.setattr(httpx, "post", fail)
+    with pytest.raises(OllamaError, match="model response exceeded"):
+        OllamaClient(timeout=600).chat(
+            "qwen3:8b", [{"role": "user", "content": "report"}]
+        )
+
+
+def test_chat_clamps_unreasonably_large_output_budget(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({
+            "message": {"content": "ok"}
+        })
+    ))
+    OllamaClient().chat(
+        "local-model", [{"role": "user", "content": "hello"}],
+        max_output_tokens=9000,
+    )
+    assert captured["options"]["num_predict"] == 2048
