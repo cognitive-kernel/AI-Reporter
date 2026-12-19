@@ -299,7 +299,7 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
         identity = (
             str(source.get("host") or "").strip().casefold(),
             int(source.get("port") or 1433),
-            str(source.get("database") or "").strip(),
+            str(source.get("database") or "").strip().casefold(),
         )
         if not identity[0] or not identity[2]:
             return {**blocked, "reason": "A source identity is missing."}
