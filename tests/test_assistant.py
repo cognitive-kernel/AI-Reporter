@@ -978,6 +978,12 @@ def test_discovery_query_evidence_includes_relevant_static_sql_module_logic():
     }
     snapshot = {
         "catalog": {"foreign_keys": []},
+        "module_live_validation": {
+            "results": [{
+                "schema": "dbo", "name": "vw_metric",
+                "status": "validated", "method": "read_only_select_top_zero",
+            }],
+        },
         "module_analysis": {
             "modules": [
                 {
@@ -1020,7 +1026,8 @@ def test_discovery_query_evidence_includes_relevant_static_sql_module_logic():
     assert module["name"] == "vw_metric"
     assert module["functions"] == ["SUM"]
     assert module["projections"][0]["expression"] == "SUM(X123.A1) AS metric_total"
-    assert module["evidence_status"] == "static_definition_analysis_not_runtime_validation"
+    assert module["live_validation"]["status"] == "validated"
+    assert module["evidence_status"] == "live_binding_check_is_not_business_semantic_validation"
     assert evidence["business_meaning_validated"] is False
 
 def test_discovery_query_evidence_does_not_guess_schema_for_ambiguous_unqualified_module_reference():
