@@ -865,3 +865,53 @@ def test_discovery_continues_when_supplemental_concept_validation_cannot_start(m
     assert result["business_concept_live_validation"]["status"] == "validation_unavailable"
     assert result["business_concept_live_validation"]["error_type"] == "RuntimeError"
     assert "private database diagnostic" not in str(result)
+
+
+
+def test_discovery_query_evidence_preserves_sampled_join_cardinality():
+    profile = {
+        "table_identity_map": {
+            "T1": {"schema": "dbo", "table": "X1"},
+            "T2": {"schema": "dbo", "table": "X2"},
+        },
+        "tables": [
+            {"table_id": "T1", "columns": []},
+            {"table_id": "T2", "columns": []},
+        ],
+        "data_relationships": {
+            "relationships": [{
+                "from_table_id": "T1",
+                "to_table_id": "T2",
+                "from_table": {"schema": "dbo", "table": "X1", "column": "A1"},
+                "to_table": {"schema": "dbo", "table": "X2", "column": "B7"},
+                "verified": True,
+                "validation_status": "validated_read_only_join",
+                "validation": {
+                    "target_row_multiplication_detected": True,
+                    "sampled_join_shape": "one_to_many",
+                    "cardinality_scope": "sampled_source_values_only",
+                    "join_cardinality": {
+                        "matched_row_pairs": 17,
+                        "source_distinct_values": 8,
+                        "target_distinct_values": 8,
+                        "max_target_rows_per_value": 4,
+                    },
+                },
+            }],
+        },
+    }
+    analysis = {
+        "tables": [
+            {"table_id": "T1", "validation": "live_row_count_checked"},
+            {"table_id": "T2", "validation": "live_row_count_checked"},
+        ],
+    }
+
+    evidence = DatabaseAssistant._build_discovery_query_evidence(
+        analysis, profile, {"catalog": {"foreign_keys": []}}
+    )
+
+    sampled = evidence["sampled_value_relationships"][0]
+    assert sampled["validation"]["target_row_multiplication_detected"] is True
+    assert sampled["validation"]["sampled_join_shape"] == "one_to_many"
+    assert sampled["validation"]["join_cardinality"]["max_target_rows_per_value"] == 4
