@@ -289,7 +289,7 @@ class DatabaseAssistant:
                     "limitations": (item.get("evidence") or {}).get("limitations", []),
                 },
             } for item in candidates]
-        except (TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError):
             return []
 
     def _compiled_approved_business_rule_context(self, snapshot):
