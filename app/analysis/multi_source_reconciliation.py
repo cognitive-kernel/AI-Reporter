@@ -169,7 +169,11 @@ def describe_aggregate_output_candidates(result):
     sum_aliases = []
     dimension_aliases = []
     unsupported = []
-    for alias, expression in projections.items():
+    for projection in tree.expressions:
+        alias = str(projection.alias or "").strip()
+        if not alias:
+            continue
+        expression = projection.this if isinstance(projection, exp.Alias) else projection
         if isinstance(expression, exp.Sum):
             sum_aliases.append(alias)
         elif any(isinstance(node, exp.AggFunc) for node in expression.walk()):
