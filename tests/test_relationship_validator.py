@@ -3,7 +3,7 @@ from app.analysis.relationship_validator import validate_sample_value_relationsh
 
 class FakeCursor:
     def __init__(self, counts=None, fail=False):
-        self.counts = list(counts or [3, 3])
+        self.counts = list(counts or [3, 3, (3, 3, 3, 1)])
         self.fail = fail
         self.calls = []
         self.closed = False
@@ -14,7 +14,8 @@ class FakeCursor:
         self.calls.append((sql, tuple(params)))
 
     def fetchone(self):
-        return (self.counts.pop(0),)
+        value = self.counts.pop(0)
+        return value if isinstance(value, tuple) else (value,)
 
     def close(self):
         self.closed = True
@@ -77,7 +78,14 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
     assert link["validation"]["left_to_right_sample_coverage"] == 1.0
     assert link["validation"]["right_to_left_sample_coverage"] == 1.0
     assert result["validated_relationship_count"] == 1
-    assert len(cursor.calls) == 2
+    assert link["validation"]["join_cardinality"] == {
+        "matched_row_pairs": 3,
+        "source_distinct_values": 3,
+        "target_distinct_values": 3,
+        "max_target_rows_per_value": 1,
+    }
+    assert link["validation"]["target_row_multiplication_detected"] is False
+    assert len(cursor.calls) == 3
     assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
     assert all("101" not in sql for sql, _ in cursor.calls)
     assert all(params == (101, 102, 103) for _, params in cursor.calls)
@@ -147,3 +155,24 @@ def test_high_fanout_join_match_remains_ambiguous_and_unverified():
     assert link["confidence"] == "low"
     assert link["confidence_assessment"]["contradiction_count"] == 1
     assert result["validated_relationship_count"] == 0
+
+
+
+def test_reports_target_side_row_multiplication_for_sampled_join_values():
+    sampled, evidence, snapshot = _evidence()
+    cursor = FakeCursor(counts=[3, 3, (7, 3, 3, 4)])
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is True
+    assert link["validation"]["target_row_multiplication_detected"] is True
+    assert link["validation"]["sampled_join_shape"] == "one_to_many"
+    assert link["validation"]["join_cardinality"]["matched_row_pairs"] == 7
+    assert link["validation"]["join_cardinality"]["max_target_rows_per_value"] == 4
+    assert link["validation"]["cardinality_scope"] == "sampled_source_values_only"
+    assert len(cursor.calls) == 3
+    assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
+    assert "101" not in repr(result)
