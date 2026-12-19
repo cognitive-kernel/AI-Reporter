@@ -369,3 +369,62 @@ def test_failed_multi_table_batch_is_split_to_isolate_slow_tables(monkeypatch):
     assert result["failed_table_count"] == 0
     assert result["scanned_query_count"] == 7
     assert len(queries) == 7
+
+
+
+def test_unknown_catalog_visibility_blocks_definitive_negative_result(monkeypatch):
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        return {
+            "rows": [{"scan_unit_id": "0:0", "m000": None}],
+            "columns": ["scan_unit_id", "m000"],
+        }
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "VisibleTable"}},
+        "tables": [],
+    }
+    snapshot = {
+        "catalog": {
+            "table_details": [{"schema_name": "dbo", "table_name": "VisibleTable"}],
+            "columns": [{
+                "schema_name": "dbo",
+                "object_name": "VisibleTable",
+                "column_name": "Description",
+                "data_type": "nvarchar",
+            }],
+        },
+        "coverage": {"complete": False},
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["term"],
+        snapshot=snapshot, max_elapsed_seconds=10,
+    )
+
+    assert result["scanned_table_count"] == 1
+    assert result["matches"] == []
+    assert result["catalog_coverage_complete"] is False
+    assert result["complete"] is False
+
+
+def test_empty_database_catalog_can_be_complete_with_confirmed_visibility(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("No table query should run for an empty catalog")
+
+    monkeypatch.setattr(live_data_search, "execute_select", unexpected)
+    snapshot = {
+        "catalog": {"table_details": [], "columns": []},
+        "coverage": {"complete": True},
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), {"tables": []}, ["term"],
+        snapshot=snapshot, max_elapsed_seconds=10,
+    )
+
+    assert result["eligible_table_count"] == 0
+    assert result["scanned_table_count"] == 0
+    assert result["catalog_table_metadata_available"] is True
+    assert result["catalog_column_metadata_available"] is True
+    assert result["complete"] is True
