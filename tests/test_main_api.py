@@ -267,3 +267,70 @@ def test_business_formula_api_rejects_columns_outside_current_catalog(client):
     })
 
     assert response.status_code == 422
+
+
+def test_business_rule_validation_api_binds_rule_to_exact_catalog_table(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "IsDeleted", "data_type": "bit"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    })
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "multiply",
+                    "left": {"op": "column", "name": "UnitPrice"},
+                    "right": {"op": "column", "name": "Quantity"}},
+        "conditions": [{"op": "eq", "left": {"op": "column", "name": "Status"},
+                        "right": "Approved"}],
+        "effective_date": {"column": "EffectiveAt"},
+        "status": {"column": "Status", "included_values": ["Approved"]},
+        "unit": {"code": "item"},
+        "currency": {"code": "USD", "conversion_policy": "none"},
+        "scale": "1",
+    }
+
+    response = client.post("/api/database/business-rules/validate", json={
+        **source, "definition": definition,
+    })
+
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert response.json()["execution_ready"] is False
+    assert response.json()["status"] == "validation_only"
+    assert response.json()["validated_definition"]["scope"] == definition["scope"]
+
+
+def test_business_rule_validation_api_rejects_table_outside_current_catalog(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [],
+        },
+    })
+    response = client.post("/api/database/business-rules/validate", json={
+        **source,
+        "definition": {
+            "dsl_version": 1,
+            "scope": {"schema": "dbo", "table": "OtherTable"},
+        },
+    })
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "business_rule_scope_not_in_current_catalog"
