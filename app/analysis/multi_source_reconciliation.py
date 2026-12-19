@@ -303,10 +303,10 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
     first_dimensions = first_mapping.get("dimension_columns")
     if not isinstance(first_dimensions, dict) or len(first_dimensions) > 8:
         return {**blocked, "reason": "At most eight shared dimension mappings are allowed."}
-    dimension_labels = sorted(str(label).strip() for label in first_dimensions)
+    dimension_labels = sorted(str(label) for label in first_dimensions)
     reserved_labels = {"source_count", "source_contributions"}
     if (
-        any(not label for label in dimension_labels)
+        any(not label or label != label.strip() for label in dimension_labels)
         or len(set(dimension_labels)) != len(dimension_labels)
         or set(dimension_labels) & reserved_labels
         or measure_label.casefold() in reserved_labels
@@ -339,10 +339,16 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
         if len(note) < 5:
             return {**blocked, "reason": "Each source mapping needs an explicit confirmation note."}
         dimensions = mapping.get("dimension_columns")
-        if not isinstance(dimensions, dict) or {
-            str(label).strip() for label in dimensions
-        } != set(dimension_labels):
+        if not isinstance(dimensions, dict) or set(dimensions) != set(dimension_labels):
             return {**blocked, "reason": "Every source must map identical semantic dimensions."}
+        mapped_columns = [str(value or "").strip() for value in dimensions.values()]
+        measure_column = str(mapping.get("measure_column") or "").strip()
+        if (
+            any(not value for value in mapped_columns)
+            or len({value.casefold() for value in mapped_columns}) != len(mapped_columns)
+            or measure_column.casefold() in {value.casefold() for value in mapped_columns}
+        ):
+            return {**blocked, "reason": "Mapped SQL output columns must be distinct and non-empty."}
 
     aggregated = {}
     source_summaries = []
