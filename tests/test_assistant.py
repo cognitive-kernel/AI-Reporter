@@ -49,6 +49,98 @@ def _snapshot():
     }}
 
 
+def test_ordinary_planner_receives_name_independent_document_lifecycle_candidates():
+    profile = {
+        "method": "test_profile",
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "Orders"}},
+        "tables": [{
+            "table_id": "T1",
+            "schema": "dbo",
+            "table": "Orders",
+            "column_count": 4,
+            "profiled_column_count": 4,
+            "sampled_rows": 8,
+            "relationship_count": 1,
+            "columns": [
+                {"column": "A1", "data_type": "bigint", "semantic_roles": [],
+                 "sample_non_null_count": 8, "sample_distinct_count": 8,
+                 "sample_distinct_ratio": 1.0},
+                {"column": "B7", "data_type": "datetime2", "semantic_roles": ["date"]},
+                {"column": "C4", "data_type": "nvarchar", "semantic_roles": [],
+                 "sample_non_null_count": 8, "sample_distinct_count": 2,
+                 "sample_distinct_ratio": 0.25},
+                {"column": "D3", "data_type": "decimal", "semantic_roles": []},
+            ],
+        }],
+        "data_relationships": {"relationships": [{
+            "from_table_id": "T1", "to_table_id": "T2",
+            "evidence_type": "sampled_value_overlap", "verified": False,
+        }]},
+    }
+    semantic_map = {
+        "method": "semantic_map_v5",
+        "table_count": 1,
+        "business_concept_evidence": {"hypothesis_count": 0, "hypotheses": []},
+        "structural_role_evidence": {"hypothesis_count": 0, "hypotheses": []},
+        "data_shape_evidence": {"hypothesis_count": 0, "hypotheses": []},
+        "data_relationship_evidence": {"relationships": []},
+        "data_relationship_count": 0,
+        "document_lifecycle_evidence": {
+            "candidate_count": 1,
+            "truncated": False,
+            "candidates": [{
+                "table_id": "T1",
+                "schema": "dbo",
+                "table": "Orders",
+                "candidate_role": "opaque_process_lifecycle_candidate",
+                "status_columns": [],
+                "categorical_state_candidate_columns": ["C4"],
+                "validated": False,
+                "evidence": [
+                    "date_numeric_relationship_shape",
+                    "low_cardinality_categorical_column_shape",
+                ],
+            }],
+        },
+    }
+
+    class FakeStore:
+        def get_cached_analysis(self, snapshot_id, category, version):
+            if category == "table_profile":
+                return profile
+            if category == "semantic_map":
+                return semantic_map
+            return None
+
+    ollama = FakeOllama([
+        json.dumps({"sql": "SELECT A1 AS id FROM dbo.Orders", "explanation": ""}),
+        "one row",
+    ])
+    snapshot = {
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "Orders", "type_desc": "USER_TABLE"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "Orders", "column_name": "A1"},
+                {"schema_name": "dbo", "object_name": "Orders", "column_name": "B7"},
+                {"schema_name": "dbo", "object_name": "Orders", "column_name": "C4"},
+                {"schema_name": "dbo", "object_name": "Orders", "column_name": "D3"},
+            ],
+        }
+    }
+
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
+    ).answer(FakeConnection(), "شناخت وضعیت اسناد", snapshot)
+
+    prompt = json.dumps(ollama.messages[0], ensure_ascii=False)
+    assert result["answer"] == "one row"
+    assert "document_lifecycle_hypotheses" in prompt
+    assert "opaque_process_lifecycle_candidate" in prompt
+    assert "low_cardinality_categorical_column_shape" in prompt
+    assert "transition order is unverified" in prompt
+    assert "raw_values_disclosed" in prompt
+
+
 def test_assistant_generates_executes_and_summarizes_select():
     ollama = FakeOllama(['{"sql":"SELECT id FROM dbo.Orders","explanation":""}', "تعداد یک رکورد"])
     connection = FakeConnection()
