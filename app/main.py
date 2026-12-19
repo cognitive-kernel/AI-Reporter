@@ -13,6 +13,7 @@ from app.sources import SourceRegistry
 from app.analysis.data_profiler import DataProfiler
 from app.analysis.multi_source_reconciliation import (
     aggregate_confirmed_source_results,
+    describe_aggregate_output_candidates,
     reconcile_source_semantics,
 )
 from app.analysis.business_rule_validator import validate_database_constraints
@@ -502,12 +503,17 @@ def multi_source_report(request: MultiSourceReportRequest):
                 knowledge_store=store,
                 snapshot_id=snapshot_record["id"],
             )
+            source_answer = assistant.answer(
+                connection, request.question, snapshot_record["snapshot"]
+            )
+            if isinstance(source_answer, dict):
+                source_answer["aggregation_candidates"] = (
+                    describe_aggregate_output_candidates(source_answer)
+                )
             source_result.update({
                 "status": "success",
                 "snapshot_id": snapshot_record["id"],
-                "result": assistant.answer(
-                    connection, request.question, snapshot_record["snapshot"]
-                ),
+                "result": source_answer,
             })
             successful += 1
         except HTTPException as exc:
