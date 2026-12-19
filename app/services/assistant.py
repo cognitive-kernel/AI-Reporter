@@ -451,15 +451,22 @@ class DatabaseAssistant:
                 business_evidence = semantic_map.get("business_concept_evidence") or {}
                 structural_evidence = semantic_map.get("structural_role_evidence") or {}
                 shape_evidence = semantic_map.get("data_shape_evidence") or {}
+                lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {}
                 context_payload["semantic_map_summary"] = {
                     "version": semantic_map_version,
                     "table_count": semantic_map.get("table_count", 0),
                     "business_concept_hypothesis_count": business_evidence.get("hypothesis_count", 0),
                     "structural_hypothesis_count": structural_evidence.get("hypothesis_count", 0),
                     "data_shape_hypothesis_count": shape_evidence.get("hypothesis_count", 0),
+                    "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
+                    "document_lifecycle_candidates_truncated": lifecycle_evidence.get("truncated", False),
                     "relationship_count": semantic_map.get("data_relationship_count", 0),
                     "raw_values_disclosed": False,
                 }
+                context_payload["document_lifecycle_hypotheses"] = [
+                    item for item in lifecycle_evidence.get("candidates", [])
+                    if item.get("table_id") in candidate_ids
+                ][:20]
                 context_payload["business_concept_hypotheses"] = [
                     item for item in business_evidence.get("hypotheses", [])
                     if item.get("table_id") in candidate_ids
@@ -523,6 +530,11 @@ class DatabaseAssistant:
                 "Do not assign business meaning from a numeric/date shape alone; if independent evidence is insufficient, "
                 "return an explicit uncertainty instead of inventing a mapping. "
                 "The semantic-map role hypotheses are candidate evidence only, not verified business facts. "
+                "Document lifecycle hypotheses may be derived from explicit role labels or name-independent date/number/relationship and low-cardinality shapes. "
+                "A low-cardinality field is only a possible state field; it may instead be a type, category or flag. "
+                "Never infer a state label or transition order from its column name, sample role or category count alone. "
+                "For lifecycle questions, distinguish live current-state frequencies from historical transitions. "
+                "Only claim transition order when a stable document key and event-time ordering are independently supported; otherwise report that transition order is unverified. "
                 "Use static_sql_module_evidence to inspect visible View/Procedure projections, aliases, calculations, CASE logic, and joins that may already encode the requested metric. Prefer a relevant database-defined view expression over inventing a new formula, but treat static definitions as evidence only; verify referenced objects against the catalog and never claim runtime or business meaning from AST structure alone. Hidden definitions and dynamic SQL are explicit coverage limitations. " 
                 "Compare their evidence with the actual candidate profiles and relationship paths; do not copy a "
                 "role label as the answer without independent support. " 
