@@ -33,7 +33,7 @@ def _foreign_key_groups(foreign_keys):
     return groups
 
 
-def _join_equalities(join, alias_to_identity):
+def _join_equalities(join):
     equalities = set()
     condition = join.args.get("on")
     if condition is None:
@@ -42,33 +42,50 @@ def _join_equalities(join, alias_to_identity):
         left, right = equality.this, equality.expression
         if not isinstance(left, exp.Column) or not isinstance(right, exp.Column):
             continue
-        left_table = alias_to_identity.get(str(left.table or "").casefold())
-        right_table = alias_to_identity.get(str(right.table or "").casefold())
-        if left_table is None or right_table is None:
+        left_alias = str(left.table or "").casefold()
+        right_alias = str(right.table or "").casefold()
+        if not left_alias or not right_alias:
             continue
-        equalities.add((left_table, str(left.name).casefold(),
-                        right_table, str(right.name).casefold()))
-        equalities.add((right_table, str(right.name).casefold(),
-                        left_table, str(left.name).casefold()))
+        equalities.add((
+            left_alias, str(left.name).casefold(),
+            right_alias, str(right.name).casefold(),
+        ))
+        equalities.add((
+            right_alias, str(right.name).casefold(),
+            left_alias, str(left.name).casefold(),
+        ))
     return equalities
 
 
-def _fk_matches_join(rows, equalities, alias_to_identity):
+def _fk_matches_join(rows, equalities, alias_to_identity, target_alias):
     first = rows[0]
     parent = _identity(first.get("parent_schema"), first.get("parent_table"))
     referenced = _identity(
         first.get("referenced_schema"), first.get("referenced_table")
     )
-    if parent not in alias_to_identity.values() or referenced not in alias_to_identity.values():
-        return False
-    return all(
-        (
-            parent, str(row.get("parent_column") or "").casefold(),
-            referenced, str(row.get("referenced_column") or "").casefold(),
-        ) in equalities
-        for row in rows
-    )
-
+    for row in rows:
+        parent_column = str(row.get("parent_column") or "").casefold()
+        referenced_column = str(row.get("referenced_column") or "").casefold()
+        matched = False
+        for left_alias, left_column, right_alias, right_column in equalities:
+            if target_alias not in {left_alias, right_alias}:
+                continue
+            left_identity = alias_to_identity.get(left_alias)
+            right_identity = alias_to_identity.get(right_alias)
+            if (
+                left_identity == parent and left_column == parent_column
+                and right_identity == referenced
+                and right_column == referenced_column
+            ) or (
+                left_identity == referenced and left_column == referenced_column
+                and right_identity == parent
+                and right_column == parent_column
+            ):
+                matched = True
+                break
+        if not matched:
+            return False
+    return True
 
 def validate_aggregate_join_safety(sql, snapshot):
     """Reject aggregate joins whose cardinality or measure grain is not proven.
@@ -117,14 +134,13 @@ def validate_aggregate_join_safety(sql, snapshot):
                 target_identity = _table_identity(target)
                 if target_identity not in query_identities:
                     raise UnsafeAggregateJoin("aggregate_join_target_outside_scope")
-                equalities = _join_equalities(join, alias_to_identity)
+                target_alias = target.alias_or_name.casefold()
+                equalities = _join_equalities(join)
                 candidates = [
                     rows for rows in fk_groups.values()
-                    if _fk_matches_join(rows, equalities, alias_to_identity)
-                    and target_identity in {
-                        _identity(rows[0].get("parent_schema"), rows[0].get("parent_table")),
-                        _identity(rows[0].get("referenced_schema"), rows[0].get("referenced_table")),
-                    }
+                    if _fk_matches_join(
+                        rows, equalities, alias_to_identity, target_alias
+                    )
                 ]
                 if not candidates:
                     raise UnsafeAggregateJoin("aggregate_join_cardinality_unverified")
