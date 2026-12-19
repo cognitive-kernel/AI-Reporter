@@ -60,6 +60,7 @@ def _measure_join_cardinality(cursor, source, target, values):
         "SELECT " + _quote(target_column) + " AS [join_value], "
         "COUNT_BIG(*) AS [target_rows] FROM "
         + _quote(target["schema"]) + "." + _quote(target["table"])
+        + " WHERE " + _quote(target_column) + " IN (" + placeholders + ")"
         + " GROUP BY " + _quote(target_column)
     )
     sql = (
@@ -72,7 +73,7 @@ def _measure_join_cardinality(cursor, source, target, values):
         + _quote(source_column) + " WHERE L." + _quote(source_column)
         + " IN (" + placeholders + ")"
     )
-    cursor.execute(sql, tuple(values))
+    cursor.execute(sql, tuple(values) + tuple(values))
     row = cursor.fetchone()
     if row is None:
         raise RuntimeError("Join cardinality validation returned no result")
