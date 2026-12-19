@@ -14,6 +14,7 @@ MAX_COLUMNS_PER_TABLE = 200
 DEFAULT_SCAN_BUDGET_SECONDS = 180
 DEFAULT_QUERY_TIMEOUT_SECONDS = 5
 MAX_SEARCH_QUERY_LENGTH = 18_000
+MAX_SEARCH_UNITS_PER_BATCH = 64
 
 
 def _quote_identifier(value):
@@ -175,6 +176,8 @@ def search_profiled_data_for_terms(
             "terms_used": [],
             "eligible_table_count": 0,
             "scanned_table_count": 0,
+            "scanned_query_count": 0,
+            "partial_table_count": 0,
             "matched_table_count": 0,
             "failed_table_count": 0,
             "complete": False,
@@ -294,7 +297,10 @@ def search_profiled_data_for_terms(
     for unit in scan_units:
         candidate = [*current_batch, unit]
         candidate_sql = _build_search_batch_query(candidate, normalized_terms)
-        if len(candidate_sql) > MAX_SEARCH_QUERY_LENGTH and current_batch:
+        if current_batch and (
+            len(current_batch) >= MAX_SEARCH_UNITS_PER_BATCH
+            or len(candidate_sql) > MAX_SEARCH_QUERY_LENGTH
+        ):
             batches.append(current_batch)
             current_batch = [unit]
             single_sql = _build_search_batch_query(current_batch, normalized_terms)
@@ -417,6 +423,7 @@ def search_profiled_data_for_terms(
             "max_terms": MAX_DATA_SEARCH_TERMS,
             "max_columns_per_table": MAX_COLUMNS_PER_TABLE,
             "max_generated_query_length": MAX_SEARCH_QUERY_LENGTH,
+            "max_search_units_per_batch": MAX_SEARCH_UNITS_PER_BATCH,
             "terms_parameterized_once_per_query": True,
             "parameterized_terms": True,
             "raw_values_returned": False,
