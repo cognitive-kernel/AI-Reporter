@@ -67,6 +67,40 @@ def test_assistant_generates_executes_and_summarizes_select():
     assert connection.fake_cursor.closed is True
 
 
+def test_assistant_blocks_aggregate_join_without_trusted_cardinality():
+    ollama = FakeOllama([json.dumps({
+        "sql": (
+            "SELECT SUM(h.TotalAmount) AS Total "
+            "FROM dbo.OrderHeader h "
+            "JOIN dbo.OrderLine l ON l.OrderId = h.Id"
+        ),
+        "explanation": "sum header amount",
+        "parameters": [],
+    })])
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "objects": [
+            {"schema_name": "dbo", "name": "OrderHeader", "type_desc": "USER_TABLE"},
+            {"schema_name": "dbo", "name": "OrderLine", "type_desc": "USER_TABLE"},
+        ],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "OrderHeader", "column_name": "Id"},
+            {"schema_name": "dbo", "object_name": "OrderHeader", "column_name": "TotalAmount"},
+            {"schema_name": "dbo", "object_name": "OrderLine", "column_name": "OrderId"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        connection, "مجموع مبلغ سفارش‌ها", snapshot
+    )
+
+    assert result["sql"] is None
+    assert result["data"]["validation"] == "unsafe_aggregate_join"
+    assert result["data"]["execution_blocked"] is True
+    assert connection.cursor_called is False
+
+
 def test_assistant_generates_schema_independent_scalar_select():
     ollama = FakeOllama([
         '{"sql":"SELECT 1 AS health_check","explanation":"constant scalar result"}',
