@@ -1,3 +1,5 @@
+from types import SimpleNamespace
+
 from fastapi.testclient import TestClient
 
 import app.main as main
@@ -121,3 +123,213 @@ def test_source_api_does_not_delete_profile_when_vault_delete_fails(
 
     assert response.status_code == 503
     assert registry.get(created["source_id"]) is not None
+
+
+
+def _configure_multi_source_api(monkeypatch, tmp_path, results_by_host):
+    client, registry, _ = setup_api(monkeypatch, tmp_path)
+    profiles = [
+        registry.add({
+            "display_name": "North",
+            "host": "sql01",
+            "port": 1433,
+            "database": "North",
+            "username": "readonly",
+            "driver": "ODBC Driver 18 for SQL Server",
+            "encrypt": True,
+            "trust_server_certificate": False,
+        }),
+        registry.add({
+            "display_name": "South",
+            "host": "sql02",
+            "port": 1433,
+            "database": "South",
+            "username": "readonly",
+            "driver": "ODBC Driver 18 for SQL Server",
+            "encrypt": True,
+            "trust_server_certificate": False,
+        }),
+    ]
+
+    class FakeStore:
+        def latest_snapshot_record_for_source(self, source):
+            snapshot_id = 11 if source["host"] == "sql01" else 22
+            return {
+                "id": snapshot_id,
+                "snapshot": {"source": source, "catalog": {}},
+            }
+
+    class FakeConnection:
+        def __init__(self, host):
+            self.host = host
+            self.closed = False
+
+        def close(self):
+            self.closed = True
+
+    class FakeAssistant:
+        def __init__(self, client, model, **kwargs):
+            self.snapshot_id = kwargs["snapshot_id"]
+
+        def answer(self, connection, question, snapshot):
+            return results_by_host[connection.host]
+
+    monkeypatch.setattr(main, "store", FakeStore())
+    monkeypatch.setattr(
+        main,
+        "_registered_source_credentials",
+        lambda source_id: (
+            registry.get(source_id),
+            SimpleNamespace(host=registry.get(source_id)["host"]),
+        ),
+    )
+    monkeypatch.setattr(
+        main,
+        "connect",
+        lambda credentials: FakeConnection(credentials.host),
+    )
+    monkeypatch.setattr(main, "_saved", lambda: {})
+    monkeypatch.setattr(
+        main.ollama,
+        "health",
+        lambda: {"available": True, "models": [{"name": "local-model"}]},
+    )
+    monkeypatch.setattr(main, "DatabaseAssistant", FakeAssistant)
+    return client, [item["source_id"] for item in profiles]
+
+
+def _aggregate_result(month_column, measure_column, values):
+    return {
+        "answer": "source result",
+        "sql": (
+            f"SELECT [{month_column}] AS [{month_column}], "
+            f"SUM([Amount]) AS [{measure_column}] FROM [dbo].[Rows] "
+            f"GROUP BY [{month_column}]"
+        ),
+        "data": {
+            "columns": [month_column, measure_column],
+            "rows": [
+                {month_column: month, measure_column: amount}
+                for month, amount in values
+            ],
+            "row_count": len(values),
+            "truncated": False,
+        },
+        "provenance": {"snapshot_id": 1, "query_hash": "test"},
+        "semantic_dictionary": {
+            "unit": {"value": "unknown", "validated": False}
+        },
+    }
+
+
+def _api_aggregation_contract(source_ids):
+    return {
+        "measure_label": "Net amount",
+        "disjoint_sources_confirmed": True,
+        "disjointness_note": "Each database contains a separate geographic partition.",
+        "source_mappings": [
+            {
+                "source_id": source_ids[0],
+                "measure_column": "Total",
+                "dimension_columns": {"month": "Month"},
+                "unit": "currency_amount",
+                "currency": "USD",
+                "scale": "1",
+                "time_grain": "month",
+                "measure_grain": "invoice_line",
+                "confirmation_note": "Confirmed against the North source.",
+            },
+            {
+                "source_id": source_ids[1],
+                "measure_column": "SumValue",
+                "dimension_columns": {"month": "Period"},
+                "unit": "currency_amount",
+                "currency": "USD",
+                "scale": "1",
+                "time_grain": "month",
+                "measure_grain": "invoice_line",
+                "confirmation_note": "Confirmed against the South source.",
+            },
+        ],
+    }
+
+
+def test_multi_source_api_runs_each_database_and_returns_confirmed_aggregate(
+    monkeypatch, tmp_path
+):
+    from decimal import Decimal
+
+    results = {
+        "sql01": _aggregate_result(
+            "Month", "Total",
+            [("2026-01", Decimal("100")), ("2026-02", Decimal("25"))],
+        ),
+        "sql02": _aggregate_result(
+            "Period", "SumValue",
+            [("2026-01", Decimal("50")), ("2026-03", Decimal("40"))],
+        ),
+    }
+    client, source_ids = _configure_multi_source_api(
+        monkeypatch, tmp_path, results
+    )
+
+    response = client.post("/api/reports/multi-source", json={
+        "source_ids": source_ids,
+        "model": "local-model",
+        "question": "مجموع مبلغ به تفکیک ماه",
+        "aggregation_contract": _api_aggregation_contract(source_ids),
+    })
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["report_mode"] == "confirmed_cross_source_aggregate"
+    assert report["successful_source_count"] == 2
+    assert report["aggregation"]["status"] == "aggregated"
+    assert report["aggregation"]["total"] == "215"
+    assert report["aggregation"]["row_count"] == 3
+    assert report["aggregation"]["rows"][0]["source_count"] == 2
+    assert len(report["aggregation"]["source_summaries"]) == 2
+    assert len(report["results"]) == 2
+
+
+def test_multi_source_api_without_contract_keeps_results_separate(
+    monkeypatch, tmp_path
+):
+    results = {
+        "sql01": _aggregate_result("Month", "Total", [("2026-01", 100)]),
+        "sql02": _aggregate_result("Period", "SumValue", [("2026-01", 50)]),
+    }
+    client, source_ids = _configure_multi_source_api(
+        monkeypatch, tmp_path, results
+    )
+
+    response = client.post("/api/reports/multi-source", json={
+        "source_ids": source_ids,
+        "model": "local-model",
+        "question": "مجموع مبلغ",
+    })
+
+    assert response.status_code == 200
+    report = response.json()
+    assert report["report_mode"] == "independent_source_sections"
+    assert report["aggregation"]["execution_status"] == "not_performed"
+    assert len(report["results"]) == 2
+
+
+def test_multi_source_api_rejects_repeated_source_ids(monkeypatch, tmp_path):
+    client, source_ids = _configure_multi_source_api(
+        monkeypatch,
+        tmp_path,
+        {
+            "sql01": _aggregate_result("Month", "Total", []),
+            "sql02": _aggregate_result("Period", "SumValue", []),
+        },
+    )
+
+    response = client.post("/api/reports/multi-source", json={
+        "source_ids": [source_ids[0], source_ids[0]],
+        "model": "local-model",
+        "question": "مجموع مبلغ",
+    })
+
+    assert response.status_code == 400
