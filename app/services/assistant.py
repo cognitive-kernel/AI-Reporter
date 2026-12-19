@@ -976,13 +976,15 @@ class DatabaseAssistant:
         )
         # Open-vocabulary expansion searches the full profile, not only the
         # structurally ranked top-N. The model supplies terms, never object IDs.
-        try:
-            from app.analysis.open_vocabulary_retrieval import (
-                expand_question_terms, rank_profile_tables_by_terms,
-            )
-            expanded_terms = expand_question_terms(self.ollama, self.model, question)
-        except (OllamaError, ValueError, TypeError, json.JSONDecodeError):
-            expanded_terms = []
+        expanded_terms = []
+        if isinstance(self.ollama, OllamaClient):
+            try:
+                from app.analysis.open_vocabulary_retrieval import (
+                    expand_question_terms, rank_profile_tables_by_terms,
+                )
+                expanded_terms = expand_question_terms(self.ollama, self.model, question)
+            except (OllamaError, ValueError, TypeError, json.JSONDecodeError):
+                expanded_terms = []
         if expanded_terms:
             expanded_candidates = rank_profile_tables_by_terms(
                 profile, expanded_terms, limit=min(max(candidate_limit, 30), 80)
