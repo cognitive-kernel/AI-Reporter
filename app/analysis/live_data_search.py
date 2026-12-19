@@ -1,7 +1,7 @@
 """Bounded, parameterized search over actual SQL Server text data.
 
 Only query terms and catalog-derived identifiers enter SQL. Raw database values
-never leave SQL Server; results contain match flags and object identities only.
+never leave SQL Server; results contain matched terms and object identities only.
 """
 import time
 
@@ -77,11 +77,11 @@ def _search_column_chunks(table, columns, terms):
     for column in columns:
         candidate = [*current, column]
         sql, _ = _build_search_query(table, candidate, terms)
-        if len(sql) > MAX_SEARCH_QUERY_LENGTH and current:
+        if len(sql) > MAX_SEARCH_QUERY_LENGTH - 512 and current:
             chunks.append(current)
             current = [column]
             single_sql, _ = _build_search_query(table, current, terms)
-            if len(single_sql) > MAX_SEARCH_QUERY_LENGTH:
+            if len(single_sql) > MAX_SEARCH_QUERY_LENGTH - 512:
                 raise ValueError("A single generated data-search expression exceeds the SQL limit")
         else:
             current = candidate
@@ -400,7 +400,7 @@ def search_profiled_data_for_terms(
         "scanned_query_count": query_count,
         "partial_table_count": partial_table_count,
         "matched_table_count": len(matches),
-        "failed_table_count": len(failures),
+        "failed_table_count": len({item["table_id"] for item in failures}),
         "incomplete_profile_table_count": incomplete_profile_tables,
         "catalog_column_metadata_available": catalog_column_metadata_available,
         "catalog_table_metadata_available": catalog_table_metadata_available,
