@@ -219,6 +219,26 @@ def _validate_business_rule_definition(snapshot, definition):
     return validate_business_rule_dsl(definition, available_columns)
 
 
+def _discover_and_persist_business_rule_candidates(source, snapshot, profile):
+    """Run bounded candidate discovery after a complete scan; never block scan publication."""
+    try:
+        from app.analysis.business_rule_discovery import discover_business_rule_candidates
+        from app.analysis.formula_registry import formula_fingerprint
+        candidates = discover_business_rule_candidates(snapshot, profile)
+        fingerprint = formula_fingerprint(snapshot)
+        saved_ids = [
+            store.save_business_rule_candidate(
+                source, fingerprint, item["definition"], item["evidence"],
+                item["candidate_name"], item.get("proposed_by", "automated_static_analysis"),
+            )
+            for item in candidates
+        ]
+        return len(saved_ids)
+    except Exception:
+        logger.exception("Automatic business rule candidate discovery failed")
+        return 0
+
+
 @app.get("/", include_in_schema=False)
 def index():
     return FileResponse(STATIC_DIR / "index.html")
@@ -343,6 +363,9 @@ def scan_database(request: ConnectionRequest):
             "raw_values_disclosed": False,
         }
         snapshot_id = store.save_snapshot(snapshot)
+        business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
+            snapshot["source"], snapshot, profile
+        )
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile
         )
@@ -363,6 +386,8 @@ def scan_database(request: ConnectionRequest):
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
                 "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
+                "business_rule_candidate_count": business_rule_candidate_count,
+                "business_rule_candidate_count": business_rule_candidate_count,
                 "document_lifecycle_evidence": lifecycle_evidence,
             },
             "coverage": snapshot["coverage"],
@@ -417,6 +442,9 @@ def scan_registered_source(source_id: str):
             "raw_values_disclosed": False,
         }
         snapshot_id = store.save_snapshot(snapshot)
+        business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
+            snapshot["source"], snapshot, profile_data
+        )
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile_data
         )
