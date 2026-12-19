@@ -168,3 +168,57 @@ def test_business_formula_memory_is_isolated_by_database_identity(tmp_path):
     )
 
     assert store.get_business_formulas(second, "a" * 64) == []
+
+
+def test_business_rule_candidates_are_versioned_database_scoped_and_pending_approval(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "number", "value": 1},
+    }
+    evidence = {"source": "static_sql_analysis", "confidence": "candidate"}
+    first = store.save_business_rule_candidate(
+        source, "a" * 64, definition, evidence, "line_total",
+    )
+    second = store.save_business_rule_candidate(
+        source, "a" * 64, definition, evidence, "line_total",
+    )
+
+    candidates = store.get_business_rule_candidates(source, "a" * 64)
+    assert first < second
+    assert len(candidates) == 2
+    assert candidates[0]["id"] == second
+    assert candidates[0]["version"] == 2
+    assert candidates[0]["status"] == "candidate"
+    assert candidates[0]["approved_by"] == ""
+    assert store.get_business_rule_candidates(
+        {"host": "sql02", "port": 1433, "database": "Sales"}, "a" * 64
+    ) == []
+    assert store.get_business_rule_candidates(source, "b" * 64) == []
+
+
+def test_business_rule_candidate_approval_requires_current_fingerprint_and_pending_state(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    candidate_id = store.save_business_rule_candidate(
+        source, "a" * 64,
+        {"scope": {"schema": "dbo", "table": "OrderLine"}},
+        {"review": "required"},
+    )
+
+    assert not store.set_business_rule_candidate_status(
+        source, candidate_id, "b" * 64, "approved", "data-owner"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, candidate_id, "a" * 64, "approved", "data-owner"
+    )
+    assert not store.set_business_rule_candidate_status(
+        source, candidate_id, "a" * 64, "rejected", "data-owner"
+    )
+    approved = store.get_business_rule_candidates(
+        source, "a" * 64, statuses=("approved",)
+    )
+    assert len(approved) == 1
+    assert approved[0]["approved_by"] == "data-owner"
