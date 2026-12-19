@@ -123,3 +123,30 @@ def test_live_search_does_not_run_without_terms(monkeypatch):
     )
     assert result["status"] == "no_search_terms"
     assert result["raw_values_disclosed"] is False
+
+
+def test_table_name_match_without_matching_stored_value_is_not_a_result(monkeypatch):
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        return {"rows": [{"m000_00": 0}], "columns": ["m000_00"]}
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "PipeRegister"}},
+        "tables": [],
+    }
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "dbo", "table_name": "PipeRegister"}],
+        "columns": [{
+            "schema_name": "dbo",
+            "object_name": "PipeRegister",
+            "column_name": "Notes",
+            "data_type": "nvarchar",
+        }],
+    }}
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["pipe"], snapshot=snapshot
+    )
+
+    assert result["complete"] is True
+    assert result["matches"] == []
