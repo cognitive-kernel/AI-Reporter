@@ -33,6 +33,21 @@ class KnowledgeStore:
                 "CREATE INDEX IF NOT EXISTS idx_semantic_memory_lookup "
                 "ON semantic_memory(database_key, object_type, object_key, id)"
             )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS business_formulas ("
+                "id INTEGER PRIMARY KEY, database_key TEXT NOT NULL, "
+                "schema_fingerprint TEXT NOT NULL, schema_name TEXT NOT NULL, "
+                "table_name TEXT NOT NULL, formula_name TEXT NOT NULL, "
+                "expression TEXT NOT NULL, referenced_columns TEXT NOT NULL, "
+                "version INTEGER NOT NULL, status TEXT NOT NULL, "
+                "confirmed_by TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', "
+                "created_at TEXT NOT NULL)"
+            )
+            db.execute(
+                "CREATE INDEX IF NOT EXISTS idx_business_formulas_lookup "
+                "ON business_formulas(database_key, schema_name, table_name, formula_name, id)"
+            )
+
 
     def _connect(self):
         db = sqlite3.connect(self.path)
@@ -195,4 +210,72 @@ class KnowledgeStore:
             "id": int(row[0]), "object_type": row[1], "object_key": row[2],
             "confirmed_role": row[3], "note": row[4], "confirmed_by": row[5],
             "created_at": row[6], "status": "user_confirmed",
+        } for row in rows]
+
+
+    def save_business_formula(
+        self, source, schema_fingerprint, schema_name, table_name, formula_name,
+        expression, referenced_columns, note="", confirmed_by="user",
+    ):
+        """Persist a user-confirmed formula against the exact catalog fingerprint."""
+        database_key = self._database_key(source)
+        fields = {
+            "schema_fingerprint": (schema_fingerprint, 64),
+            "schema_name": (schema_name, 128),
+            "table_name": (table_name, 128),
+            "formula_name": (formula_name, 128),
+            "expression": (expression, 1000),
+        }
+        for name, (value, limit) in fields.items():
+            if not isinstance(value, str) or not value.strip() or len(value) > limit:
+                raise ValueError(f"Invalid {name}")
+        if not isinstance(referenced_columns, (list, tuple)) or not referenced_columns:
+            raise ValueError("Formula must reference at least one catalog column")
+        columns = sorted({str(item).strip() for item in referenced_columns if str(item).strip()})
+        if not columns or len(columns) > 64 or any(len(item) > 128 for item in columns):
+            raise ValueError("Invalid formula column list")
+        note = str(note or "").strip()
+        if len(note) > 2000:
+            raise ValueError("Formula note must not exceed 2000 characters")
+        confirmed_by = str(confirmed_by or "user").strip()[:128]
+        created_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT COALESCE(MAX(version),0) FROM business_formulas "
+                "WHERE database_key=? AND schema_name=? AND table_name=? AND formula_name=?",
+                (database_key, schema_name, table_name, formula_name),
+            ).fetchone()
+            version = int(row[0] or 0) + 1
+            cursor = db.execute(
+                "INSERT INTO business_formulas(database_key,schema_fingerprint,schema_name,"
+                "table_name,formula_name,expression,referenced_columns,version,status,"
+                "confirmed_by,note,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (database_key, schema_fingerprint, schema_name, table_name, formula_name,
+                 expression, self._json(columns), version, "user_confirmed",
+                 confirmed_by, note, created_at),
+            )
+            return int(cursor.lastrowid)
+
+    def get_business_formulas(self, source, schema_fingerprint, limit=100):
+        """Return only formulas confirmed for the current exact catalog fingerprint."""
+        database_key = self._database_key(source)
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT f.id,f.schema_name,f.table_name,f.formula_name,f.expression,"
+                "f.referenced_columns,f.version,f.confirmed_by,f.note,f.created_at "
+                "FROM business_formulas f WHERE f.database_key=? "
+                "AND f.schema_fingerprint=? AND f.status='user_confirmed' "
+                "AND f.id=(SELECT MAX(latest.id) FROM business_formulas latest "
+                "WHERE latest.database_key=f.database_key "
+                "AND latest.schema_name=f.schema_name AND latest.table_name=f.table_name "
+                "AND latest.formula_name=f.formula_name) "
+                "ORDER BY f.id DESC LIMIT ?",
+                (database_key, schema_fingerprint, max(1, min(int(limit), 200))),
+            ).fetchall()
+        return [{
+            "id": int(row[0]), "schema_name": row[1], "table_name": row[2],
+            "formula_name": row[3], "expression": row[4],
+            "referenced_columns": json.loads(row[5]), "version": int(row[6]),
+            "confirmed_by": row[7], "note": row[8], "created_at": row[9],
+            "status": "user_confirmed",
         } for row in rows]
