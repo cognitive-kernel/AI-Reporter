@@ -74,6 +74,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8765
 - `POST /api/sources/{source_id}/activate`, `DELETE /api/sources/{source_id}`: فعال‌سازی و حذف منبع.
 - `POST /api/sources/{source_id}/scan`, `GET /api/sources/{source_id}/knowledge`: اسکن و بازیابی snapshot همان منبع.
 - `POST /api/sources/{source_id}/ask`: پرسش از منبع ثبت‌شده.
+- `POST /api/reports/multi-source`: اجرای مستقل یک پرسش روی ۲ تا ۱۰ منبع ثبت‌شده و ارائه نتیجه هر منبع به‌صورت بخش جداگانه؛ تجمیع عددی بین منابع تا زمان اعتبارسنجی تطبیق معنایی و واحدها انجام نمی‌شود.
 - `POST /api/database/scan`, `GET /api/database/knowledge`, `GET /api/database/profile`: مسیر اتصال مستقیم و snapshot عمومی آن.
 - `GET /api/database/semantic-memory`, `POST /api/database/semantic-memory`: مشاهده و ثبت اصلاح معنایی با محدوده دیتابیس.
 - `POST /api/assistant/ask`: پرسش از اتصال مستقیم و گزارش کنترل‌شده.
