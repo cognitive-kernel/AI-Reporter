@@ -536,7 +536,7 @@ class DatabaseAssistant:
         # synonyms or gates a table; opaque schemas remain ranked by data evidence.
         question_tokens = {
             token for token in re.findall(
-                r"[\\w]+", str(question or "").replace("ي", "ی").replace("ك", "ک").casefold()
+                r"[\w]+", str(question or "").replace("ي", "ی").replace("ك", "ک").casefold()
             ) if len(token) >= 3
         }
         ranked, by_id = [], {}
@@ -548,12 +548,12 @@ class DatabaseAssistant:
             columns = table.get("columns", [])
             object_tokens = set(table.get("semantic_tokens") or [])
             object_tokens.update(re.findall(
-                r"[\\w]+", str(table.get("table") or "").casefold()
+                r"[\w]+", str(table.get("table") or "").casefold()
             ))
             for column in columns:
                 object_tokens.update(column.get("semantic_tokens") or [])
                 object_tokens.update(re.findall(
-                    r"[\\w]+", str(column.get("column") or "").casefold()
+                    r"[\w]+", str(column.get("column") or "").casefold()
                 ))
             lexical_hits = sorted(question_tokens & object_tokens)
             lexical_score = min(len(lexical_hits), 2)
