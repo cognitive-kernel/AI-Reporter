@@ -364,3 +364,66 @@ def test_blocks_output_label_collisions_with_reserved_provenance_fields():
 
     assert result["aggregation_allowed"] is False
     assert "unique and non-reserved" in result["reason"]
+
+
+
+def test_rejects_non_select_source_query_before_aggregation():
+    results = _aggregate_results()
+    results[0]["result"]["sql"] = "UPDATE dbo.Rows SET Amount = 0"
+    results[0]["result"]["provenance"]["sql"] = results[0]["result"]["sql"]
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-a"
+    assert "Only SELECT" in result["reason"]
+
+
+def test_aggregates_scalar_sum_outputs_when_no_dimensions_are_requested():
+    results = _aggregate_results()
+    for item in results:
+        item["result"]["sql"] = (
+            "SELECT SUM([Amount]) AS [Total] FROM [dbo].[Rows]"
+        )
+        item["result"]["provenance"]["sql"] = item["result"]["sql"]
+        item["result"]["data"] = {
+            "columns": ["Total"],
+            "rows": [{"Total": Decimal("12.5")}],
+            "row_count": 1,
+            "truncated": False,
+        }
+        item["result"]["provenance"]["execution"] = {
+            "row_count": 1,
+            "truncated": False,
+            "returned_columns": ["Total"],
+        }
+    contract = _aggregation_contract()
+    contract["source_mappings"] = [
+        {**mapping, "dimension_columns": {}, "measure_column": "Total"}
+        for mapping in contract["source_mappings"]
+    ]
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], contract
+    )
+
+    assert result["aggregation_allowed"] is True
+    assert result["total"] == "25.0"
+    assert result["dimensions"] == []
+    assert result["row_count"] == 1
+    assert result["rows"][0]["source_count"] == 2
+
+
+def test_blocks_non_finite_measure_values():
+    results = _aggregate_results()
+    results[0]["result"]["data"]["rows"][0]["Total"] = float("nan")
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-a"
+    assert "non-finite" in result["reason"]
