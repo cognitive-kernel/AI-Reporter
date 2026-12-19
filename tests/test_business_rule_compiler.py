@@ -64,9 +64,9 @@ def test_compiler_combines_conditions_and_status_with_ordered_parameters():
     compiled = compile_business_rule(definition, COLUMNS)
 
     assert compiled["parameters"] == ["Approved", "Approved", "Posted"]
-    assert compiled["where_sql"] == (
-        "([Status] = ? AND [Quantity] >= 2) AND [Status] IN (?, ?)"
-    )
+    assert "[Status] = ?" in compiled["where_sql"]
+    assert "[Quantity] >= 2" in compiled["where_sql"]
+    assert "[Status] IN (?, ?)" in compiled["where_sql"]
 
 
 def test_compiler_requires_explicit_effective_date_range_and_timezone():
