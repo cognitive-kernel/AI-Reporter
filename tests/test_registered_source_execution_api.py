@@ -217,6 +217,101 @@ def test_registered_source_knowledge_requires_a_scan(monkeypatch, tmp_path):
     assert "اسکن" in response.json()["detail"]
 
 
+def test_multi_source_report_keeps_results_and_failures_isolated(
+    monkeypatch, tmp_path
+):
+    client, first, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+    second_payload = source_payload()
+    second_payload.update({
+        "display_name": "sql02/Operations",
+        "host": "sql02",
+        "database": "Operations",
+    })
+    second_response = client.post("/api/sources", json=second_payload)
+    assert second_response.status_code == 201
+    second = second_response.json()["source"]
+
+    first_identity = {
+        "host": first["host"].casefold(),
+        "port": first["port"],
+        "database": first["database"],
+    }
+    second_identity = {
+        "host": second["host"].casefold(),
+        "port": second["port"],
+        "database": second["database"],
+    }
+    store.save_snapshot({
+        "source": first_identity,
+        "marker": "good",
+    })
+    store.save_snapshot({
+        "source": second_identity,
+        "marker": "bad",
+    })
+
+    connections = []
+
+    class TrackedConnection(FakeConnection):
+        pass
+
+    def fake_connect(credentials):
+        connection = TrackedConnection()
+        connections.append((credentials.host, connection))
+        return connection
+
+    class FakeAssistant:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def answer(self, connection, question, snapshot):
+            if snapshot["marker"] == "bad":
+                raise main.AssistantError("insufficient evidence")
+            return {"answer": "source-specific result", "data": {"rows": []}}
+
+    monkeypatch.setattr(main, "ollama", FakeOllama())
+    monkeypatch.setattr(main, "connect", fake_connect)
+    monkeypatch.setattr(main, "DatabaseAssistant", FakeAssistant)
+    monkeypatch.setattr(main, "_saved", lambda: {})
+
+    response = client.post(
+        "/api/reports/multi-source",
+        json={
+            "source_ids": [first["source_id"], second["source_id"]],
+            "model": "test-model",
+            "question": "compare the available records",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["report_mode"] == "independent_source_sections"
+    assert payload["successful_source_count"] == 1
+    assert payload["failed_source_count"] == 1
+    assert [item["status"] for item in payload["results"]] == ["success", "failed"]
+    assert payload["results"][0]["result"]["answer"] == "source-specific result"
+    assert payload["aggregation"]["status"] == "not_performed"
+    assert len(connections) == 2
+    assert all(connection.closed for _, connection in connections)
+
+
+def test_multi_source_report_rejects_duplicate_source_ids(monkeypatch, tmp_path):
+    client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
+    monkeypatch.setattr(main, "ollama", FakeOllama())
+
+    response = client.post(
+        "/api/reports/multi-source",
+        json={
+            "source_ids": [source["source_id"], source["source_id"]],
+            "model": "test-model",
+            "question": "report",
+        },
+    )
+
+    assert response.status_code == 400
+    assert "تکراری" in response.json()["detail"]
+
+
 def test_registered_source_endpoints_reject_unknown_source(monkeypatch, tmp_path):
     client, source, vault, store = setup_registered_source_api(monkeypatch, tmp_path)
 
