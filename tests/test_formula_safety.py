@@ -53,3 +53,50 @@ def test_blocks_aggregate_arithmetic_in_having_and_order_by(sql):
     ):
         validate_aggregate_formula_safety(sql)
 
+
+
+def test_approved_formula_allows_exact_aggregate_expression_for_matching_table():
+    result = validate_aggregate_formula_safety(
+        "SELECT SUM(UnitPrice * Quantity) AS Total FROM dbo.OrderLine",
+        [{
+            "schema_name": "dbo", "table_name": "OrderLine",
+            "expression": "[UnitPrice] * [Quantity]",
+        }],
+    )
+    assert result["safe"] is True
+    assert result["approved_formula_count"] == 1
+
+
+def test_approved_formula_does_not_authorize_another_table_or_expression():
+    from app.analysis.formula_safety import UnverifiedBusinessFormula
+
+    with pytest.raises(UnverifiedBusinessFormula):
+        validate_aggregate_formula_safety(
+            "SELECT SUM(UnitPrice * Quantity) AS Total FROM dbo.OtherLine",
+            [{
+                "schema_name": "dbo", "table_name": "OrderLine",
+                "expression": "[UnitPrice] * [Quantity]",
+            }],
+        )
+
+    with pytest.raises(UnverifiedBusinessFormula):
+        validate_aggregate_formula_safety(
+            "SELECT SUM(UnitPrice * Quantity * Discount) AS Total FROM dbo.OrderLine",
+            [{
+                "schema_name": "dbo", "table_name": "OrderLine",
+                "expression": "[UnitPrice] * [Quantity]",
+            }],
+        )
+
+
+def test_approved_row_formula_does_not_authorize_arithmetic_between_aggregates():
+    from app.analysis.formula_safety import UnverifiedBusinessFormula
+
+    with pytest.raises(UnverifiedBusinessFormula):
+        validate_aggregate_formula_safety(
+            "SELECT SUM(Revenue) - SUM(Cost) AS Profit FROM dbo.OrderLine",
+            [{
+                "schema_name": "dbo", "table_name": "OrderLine",
+                "expression": "[UnitPrice] * [Quantity]",
+            }],
+        )
