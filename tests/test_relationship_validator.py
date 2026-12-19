@@ -88,7 +88,9 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
     assert len(cursor.calls) == 3
     assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
     assert all("101" not in sql for sql, _ in cursor.calls)
-    assert all(params == (101, 102, 103) for _, params in cursor.calls)
+    assert cursor.calls[0][1] == (101, 102, 103)
+    assert cursor.calls[1][1] == (101, 102, 103)
+    assert cursor.calls[2][1] == (101, 102, 103, 101, 102, 103)
     assert "101" not in repr(result)
     assert connection.timeout == 5
     assert cursor.closed is True
@@ -175,4 +177,5 @@ def test_reports_target_side_row_multiplication_for_sampled_join_values():
     assert link["validation"]["cardinality_scope"] == "sampled_source_values_only"
     assert len(cursor.calls) == 3
     assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
+    assert cursor.calls[2][1] == (101, 102, 103, 101, 102, 103)
     assert "101" not in repr(result)
