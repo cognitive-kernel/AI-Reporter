@@ -330,6 +330,8 @@ def validate_query_uses_business_rule(
             if str(table.name).casefold() == scope["table"].casefold()
             and str(table.db or "").casefold() == scope["schema"].casefold()
         ]
+        if len(tables) > 1:
+            raise BusinessRuleCompileError("business_rule_query_scope_is_repeated")
         if tables:
             matching_selects.append(select)
     if len(matching_selects) != 1:
