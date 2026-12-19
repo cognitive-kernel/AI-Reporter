@@ -113,6 +113,12 @@ class BusinessFormulaRequest(BaseModel):
     expression: str = Field(min_length=1, max_length=1000)
     note: str = Field(default="", max_length=2000)
 
+class BusinessRuleValidationRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=1433, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    definition: dict
+
 
 class PreferencesRequest(BaseModel):
     host: str = Field(default="", max_length=255)
@@ -683,6 +689,52 @@ def database_profile():
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
             "document_lifecycle_evidence": semantic_map.get("document_lifecycle_evidence", {}),
         },
+    }
+
+
+@app.post("/api/database/business-rules/validate")
+def validate_business_rule(request: BusinessRuleValidationRequest):
+    """Validate a declarative rule against the exact table in the latest database snapshot."""
+    source = _database_identity(request)
+    record = store.latest_snapshot_record_for_source(source)
+    if record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    definition = request.definition
+    scope = definition.get("scope") if isinstance(definition, dict) else None
+    if not isinstance(scope, dict):
+        raise HTTPException(status_code=422, detail="business_rule_scope_required")
+    schema_key = str(scope.get("schema") or "").casefold()
+    table_key = str(scope.get("table") or "").casefold()
+    catalog = record["snapshot"].get("catalog", {})
+    table_exists = any(
+        str(item.get("schema_name") or "").casefold() == schema_key
+        and str(item.get("name") or item.get("table_name") or "").casefold() == table_key
+        for item in catalog.get("objects", []) + catalog.get("table_details", [])
+        if isinstance(item, dict)
+    )
+    if not table_exists:
+        raise HTTPException(status_code=422, detail="business_rule_scope_not_in_current_catalog")
+    available_columns = {
+        str(item.get("column_name")): str(item.get("data_type") or "").casefold()
+        for item in catalog.get("columns", [])
+        if isinstance(item, dict)
+        and str(item.get("schema_name") or "").casefold() == schema_key
+        and str(item.get("object_name") or "").casefold() == table_key
+        and item.get("column_name")
+    }
+    from app.analysis.business_rule_dsl import BusinessRuleDslError, validate_business_rule_dsl
+    from app.analysis.formula_registry import formula_fingerprint
+    try:
+        validated = validate_business_rule_dsl(definition, available_columns)
+    except BusinessRuleDslError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "valid": True,
+        "validated_definition": validated,
+        "schema_fingerprint": formula_fingerprint(record["snapshot"]),
+        "snapshot_id": record["id"],
+        "execution_ready": False,
+        "status": "validation_only",
     }
 
 
