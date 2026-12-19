@@ -312,3 +312,55 @@ def test_model_validated_dictionary_cannot_replace_user_aggregation_contract():
 
     assert result["aggregation_allowed"] is False
     assert "explicit aggregation contract" in result["reason"]
+
+
+
+def test_blocks_aggregation_when_sql_provenance_points_to_another_database():
+    results = _aggregate_results()
+    results[1]["result"]["provenance"]["source"]["database"] = "UnrelatedDatabase"
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-b"
+    assert "identity does not match" in result["reason"]
+
+
+def test_blocks_aggregation_when_sql_provenance_snapshot_is_stale():
+    results = _aggregate_results()
+    results[0]["result"]["provenance"]["snapshot_id"] = 99
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-a"
+    assert "snapshot does not match" in result["reason"]
+
+
+def test_blocks_aggregation_without_provenance():
+    results = _aggregate_results()
+    results[1]["result"].pop("provenance")
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-b"
+    assert "no auditable SQL provenance" in result["reason"]
+
+
+def test_blocks_output_label_collisions_with_reserved_provenance_fields():
+    contract = _aggregation_contract()
+    contract["measure_label"] = "source_count"
+
+    result = aggregate_confirmed_source_results(
+        _aggregate_results(), ["source-a", "source-b"], contract
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert "unique and non-reserved" in result["reason"]
