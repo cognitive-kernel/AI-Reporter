@@ -120,18 +120,44 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
 
     from app.analysis import document_lifecycle
 
-    def fake_live_status_scan(connection, sql, max_rows, timeout):
-        assert "GROUP BY" in sql
+    assert DatabaseAssistant._asks_document_lifecycle("چرخه وضعیت اسناد")
+    assert DatabaseAssistant._ollama_endpoint_is_loopback(ollama)
+    live_status_calls = []
+
+    def fake_live_status_evidence(
+        connection, profile_arg, snapshot_arg, lifecycle_arg,
+        timeout, max_elapsed_seconds, max_queries,
+    ):
+        live_status_calls.append({
+            "profile": profile_arg,
+            "snapshot": snapshot_arg,
+            "lifecycle": lifecycle_arg,
+            "timeout": timeout,
+            "max_elapsed_seconds": max_elapsed_seconds,
+            "max_queries": max_queries,
+        })
         return {
-            "columns": ["status_value", "row_count"],
-            "rows": [{
-                "status_value": "Approved",
-                "row_count": 8,
+            "method": "live_grouped_document_status_scan_v1",
+            "status": "complete",
+            "complete": True,
+            "eligible_status_column_count": 1,
+            "scanned_status_column_count": 1,
+            "failed_status_column_count": 0,
+            "status_tables": [{
+                "table": "Orders",
+                "column": "C4",
+                "status_values": [{"status_value": "Approved", "row_count": 8}],
             }],
-            "truncated": False,
+            "validated_transition_count": 0,
+            "transition_order_validated": False,
+            "persisted": False,
+            "raw_rows_disclosed": False,
         }
 
-    monkeypatch.setattr(document_lifecycle, "execute_select", fake_live_status_scan)
+    monkeypatch.setattr(
+        document_lifecycle, "collect_live_status_frequencies",
+        fake_live_status_evidence,
+    )
     snapshot = {
         "catalog": {
             "objects": [{"schema_name": "dbo", "name": "Orders", "type_desc": "USER_TABLE"}],
@@ -150,6 +176,8 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
 
     prompt = json.dumps(ollama.messages[0], ensure_ascii=False)
     assert result["answer"] == "one row"
+    assert len(live_status_calls) == 1
+    assert live_status_calls[0]["lifecycle"]["candidate_count"] == 1
     assert "document_lifecycle_hypotheses" in prompt
     assert "opaque_process_lifecycle_candidate" in prompt
     assert "low_cardinality_categorical_column_shape" in prompt
