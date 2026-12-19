@@ -800,7 +800,7 @@ class DatabaseAssistant:
                         "COUNT_BIG check. Declared foreign keys and validated read-only joins "
                         "are distinguished from probable sample overlaps. Use only these "
                         "objects and the supplied database catalog. Return ONLY JSON with "
-                        "sql, explanation, chart, parameters, and semantic_dictionary. "
+                        "sql, explanation, chart, parameters, semantic_dictionary, and business_rule_ids. "
                         "Generate exactly one read-only T-SQL SELECT. Never use DML, DDL, "
                         "EXEC, dynamic SQL, linked servers, or side effects. Do not invent "
                         "joins, measures, units, statuses, or business formulas. A role or "
