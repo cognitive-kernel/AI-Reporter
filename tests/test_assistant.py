@@ -699,6 +699,80 @@ def test_unresolved_retry_does_not_downgrade_previously_validated_dictionary(tmp
     saved = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")
     assert saved[0]["tables"] == ["dbo.Orders"]
 
+def test_ordinary_planning_receives_only_relevant_static_module_formula_evidence():
+    profile_candidates = [
+        {"schema": "dbo", "table": "X123"},
+        {"schema": "dbo", "table": "OrderRows"},
+    ]
+    snapshot = {
+        "module_analysis": {
+            "modules": [
+                {
+                    "schema": "reporting",
+                    "name": "vw_metric",
+                    "type_desc": "VIEW",
+                    "parse_status": "parsed",
+                    "tables": [{"schema": "dbo", "name": "X123"}],
+                    "columns": [{"schema": "dbo", "table": "X123", "name": "A1"}],
+                    "functions": ["SUM"],
+                    "projections": [{
+                        "alias": "metric_total",
+                        "expression": "SUM(X123.A1) AS metric_total",
+                        "expression_facts": {
+                            "referenced_columns": ["A1"],
+                            "arithmetic_operators": ["subtract"],
+                            "business_meaning_validated": False,
+                        },
+                    }],
+                },
+                {
+                    "schema": "reporting",
+                    "name": "vw_unrelated",
+                    "type_desc": "VIEW",
+                    "parse_status": "parsed",
+                    "tables": [{"schema": "audit", "name": "Events"}],
+                    "projections": [],
+                },
+            ],
+        },
+    }
+
+    evidence = DatabaseAssistant._relevant_static_module_evidence(
+        profile_candidates, snapshot
+    )
+
+    assert evidence["module_count"] == 1
+    assert evidence["modules"][0]["name"] == "vw_metric"
+    assert evidence["modules"][0]["projections"][0]["alias"] == "metric_total"
+    assert evidence["modules"][0]["evidence_status"] == (
+        "static_definition_analysis_not_runtime_validation"
+    )
+    assert evidence["limitations"]
+
+
+def test_ordinary_planning_does_not_guess_schema_for_ambiguous_module_reference():
+    candidates = [
+        {"schema": "dbo", "table": "X123"},
+        {"schema": "audit", "table": "X123"},
+    ]
+    snapshot = {
+        "module_analysis": {
+            "modules": [{
+                "schema": "reporting",
+                "name": "vw_ambiguous",
+                "parse_status": "parsed",
+                "tables": [{"schema": "", "name": "X123"}],
+            }],
+        },
+    }
+
+    evidence = DatabaseAssistant._relevant_static_module_evidence(
+        candidates, snapshot
+    )
+
+    assert evidence["module_count"] == 0
+
+
 def test_discovery_query_evidence_includes_relevant_static_sql_module_logic():
     profile = {
         "table_identity_map": {
