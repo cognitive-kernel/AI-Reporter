@@ -222,3 +222,19 @@ def test_business_rule_candidate_approval_requires_current_fingerprint_and_pendi
     )
     assert len(approved) == 1
     assert approved[0]["approved_by"] == "data-owner"
+
+
+def test_pending_business_rule_candidates_are_automatically_staled_on_schema_change(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    candidate_id = store.save_business_rule_candidate(
+        source, "a" * 64,
+        {"scope": {"schema": "dbo", "table": "OrderLine"}},
+    )
+    changed = store.mark_stale_business_rule_candidates(source, "b" * 64)
+
+    assert changed == 1
+    stale = store.get_business_rule_candidates(source, statuses=("stale",))
+    assert stale[0]["id"] == candidate_id
+    assert stale[0]["status"] == "stale"
+    assert store.mark_stale_business_rule_candidates(source, "b" * 64) == 0
