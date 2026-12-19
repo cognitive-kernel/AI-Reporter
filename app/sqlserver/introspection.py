@@ -7,7 +7,10 @@ def _redact_sql_expression(value):
     if not isinstance(value, str) or not value.strip():
         return value
     try:
-        expression = sqlglot.parse_one(value, read="tsql")
+        parsed = sqlglot.parse_one("SELECT " + value, read="tsql")
+        if not isinstance(parsed, exp.Select) or not parsed.expressions:
+            raise ValueError("SQL expression did not produce a SELECT projection")
+        expression = parsed.expressions[0].copy()
         for literal in expression.find_all(exp.Literal):
             if literal.is_string:
                 literal.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
