@@ -669,7 +669,7 @@ def test_discovery_query_evidence_includes_relevant_static_sql_module_logic():
                     "statement_count": 1,
                     "select_count": 1,
                     "join_count": 0,
-                    "tables": [{"schema": "dbo", "name": "X123"}],
+                    "tables": [{"schema": "", "name": "X123"}],
                     "columns": [{"schema": "dbo", "table": "X123", "name": "A1"}],
                     "functions": ["SUM"],
                     "projections": [{
@@ -702,4 +702,42 @@ def test_discovery_query_evidence_includes_relevant_static_sql_module_logic():
     assert module["projections"][0]["expression"] == "SUM(X123.A1) AS metric_total"
     assert module["evidence_status"] == "static_definition_analysis_not_runtime_validation"
     assert evidence["business_meaning_validated"] is False
+
+def test_discovery_query_evidence_does_not_guess_schema_for_ambiguous_unqualified_module_reference():
+    profile = {
+        "table_identity_map": {
+            "T1": {"schema": "dbo", "table": "X123"},
+            "T2": {"schema": "audit", "table": "X123"},
+        },
+        "tables": [
+            {"table_id": "T1", "columns": []},
+            {"table_id": "T2", "columns": []},
+        ],
+        "data_relationships": {"relationships": []},
+    }
+    analysis = {
+        "tables": [
+            {"table_id": table_id, "validation": "live_row_count_checked"}
+            for table_id in ("T1", "T2")
+        ],
+    }
+    snapshot = {
+        "catalog": {"foreign_keys": []},
+        "module_analysis": {
+            "modules": [{
+                "schema": "reporting",
+                "name": "vw_ambiguous",
+                "parse_status": "parsed",
+                "tables": [{"schema": "", "name": "X123"}],
+                "catalog_dependencies": [],
+            }],
+            "limitations": [],
+        },
+    }
+
+    evidence = DatabaseAssistant._build_discovery_query_evidence(
+        analysis, profile, snapshot
+    )
+
+    assert evidence["module_logic_evidence_count"] == 0
 
