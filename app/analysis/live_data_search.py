@@ -186,9 +186,9 @@ def search_profiled_data_for_terms(
         }
 
     snapshot_data = snapshot if isinstance(snapshot, dict) else {}
-    catalog = snapshot_data.get("catalog", {})
-    catalog_columns = catalog.get("columns", [])
-    catalog_tables = catalog.get("table_details", [])
+    catalog = snapshot_data.get("catalog") or {}
+    catalog_columns = catalog.get("columns") or []
+    catalog_tables = catalog.get("table_details") or []
     coverage = snapshot_data.get("coverage") or {}
     unavailable_areas = {
         str(item.get("area"))
