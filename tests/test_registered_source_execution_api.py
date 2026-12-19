@@ -290,7 +290,9 @@ def test_multi_source_report_keeps_results_and_failures_isolated(
     assert payload["failed_source_count"] == 1
     assert [item["status"] for item in payload["results"]] == ["success", "failed"]
     assert payload["results"][0]["result"]["answer"] == "source-specific result"
-    assert payload["aggregation"]["status"] == "not_performed"
+    assert payload["aggregation"]["status"] == "insufficient_sources"
+    assert payload["aggregation"]["aggregation_allowed"] is False
+    assert payload["aggregation"]["execution_status"] == "not_performed"
     assert len(connections) == 2
     assert all(connection.closed for _, connection in connections)
 
