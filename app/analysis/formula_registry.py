@@ -7,7 +7,7 @@ class FormulaDefinitionError(ValueError):
     """Raised when a proposed formula is not a safe, catalog-backed expression."""
 
 
-_ALLOWED = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Column, exp.Identifier, exp.Paren)
+_ALLOWED = (exp.Add, exp.Sub, exp.Mul, exp.Div, exp.Mod, exp.Column, exp.Identifier, exp.Paren, exp.Literal)
 
 
 def parse_formula(expression, available_columns):
