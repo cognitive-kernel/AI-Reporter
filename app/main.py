@@ -355,6 +355,10 @@ def scan_database(request: ConnectionRequest):
         # Complete profiling and semantic indexing before publishing a snapshot;
         # a failed scan must not leave a seemingly usable partial snapshot.
         profile = DataProfiler().profile(connection, snapshot)
+        from app.sqlserver.module_validation import validate_view_definitions
+        snapshot["module_live_validation"] = validate_view_definitions(
+            connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
+        )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map = build_semantic_map(profile, snapshot)
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -388,6 +392,8 @@ def scan_database(request: ConnectionRequest):
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
                 "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
                 "business_rule_candidate_count": business_rule_candidate_count,
+                "live_view_validation_count": snapshot["module_live_validation"]["validated_count"],
+                "live_view_validation_failures": snapshot["module_live_validation"]["failed_count"],
                 "document_lifecycle_evidence": lifecycle_evidence,
             },
             "coverage": snapshot["coverage"],
@@ -433,6 +439,10 @@ def scan_registered_source(source_id: str):
         )
         snapshot["source"] = _database_identity(profile)
         profile_data = DataProfiler().profile(connection, snapshot)
+        from app.sqlserver.module_validation import validate_view_definitions
+        snapshot["module_live_validation"] = validate_view_definitions(
+            connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
+        )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map = build_semantic_map(profile_data, snapshot)
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -468,6 +478,8 @@ def scan_registered_source(source_id: str):
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
                 "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
                 "business_rule_candidate_count": business_rule_candidate_count,
+                "live_view_validation_count": snapshot["module_live_validation"]["validated_count"],
+                "live_view_validation_failures": snapshot["module_live_validation"]["failed_count"],
                 "document_lifecycle_evidence": lifecycle_evidence,
             },
             "coverage": snapshot["coverage"],
