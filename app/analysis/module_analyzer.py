@@ -26,6 +26,15 @@ def _qualified_table(table):
     return ".".join(part for part in parts if part)
 
 
+def _safe_projection_sql(projection):
+    """Render a projection without disclosing hard-coded string literals."""
+    safe_projection = projection.copy()
+    for literal in safe_projection.find_all(exp.Literal):
+        if literal.is_string:
+            literal.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
+    return safe_projection.sql(dialect="tsql")[:500]
+
+
 def _dependency_index(dependencies):
     index = {}
     for item in dependencies or []:
@@ -118,7 +127,7 @@ def analyze_module_definitions(modules, dependencies=None):
                     alias = projection.alias_or_name if isinstance(projection, exp.Expression) else ""
                     projections.append({
                         "alias": _identifier(alias),
-                        "expression": projection.sql(dialect="tsql")[:500],
+                        "expression": _safe_projection_sql(projection),
                     })
 
             for table in statement.find_all(exp.Table):
