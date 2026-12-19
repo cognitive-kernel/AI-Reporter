@@ -137,8 +137,11 @@ def _select_projection_map(sql):
         alias = str(projection.alias or "").strip()
         if not alias:
             continue
+        key = alias.casefold()
+        if key in projections:
+            raise ValueError("The source SQL contains duplicate output aliases.")
         expression = projection.this if isinstance(projection, exp.Alias) else projection
-        projections[alias.casefold()] = expression
+        projections[key] = expression
     return tree, projections
 
 
@@ -202,7 +205,10 @@ def _validate_source_aggregate(item, mapping, dimension_labels):
     if set(dimension_columns) != set(dimension_labels):
         raise ValueError("Every source must map the same semantic dimensions.")
 
-    available_columns = {str(column).casefold() for column in columns}
+    available_column_names = [str(column) for column in columns]
+    available_columns = {column.casefold() for column in available_column_names}
+    if len(available_columns) != len(available_column_names):
+        raise ValueError("The source result contains duplicate output column names.")
     required_columns = [measure_column, *[
         str(dimension_columns[label]) for label in dimension_labels
     ]]
