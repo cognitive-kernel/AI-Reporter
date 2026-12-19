@@ -117,3 +117,21 @@ def test_catalog_summary_counts_views_and_procedures_from_type_breakdown():
     assert summary["view_count"] == 2
     assert summary["procedure_count"] == 3
     assert summary["user_table_count"] == 1
+
+
+
+def test_sql_constraint_expression_redacts_string_literals_and_preserves_numbers():
+    from app.sqlserver.introspection import _redact_sql_expression
+
+    expression = _redact_sql_expression("([Status] = N'PRIVATE-TOKEN' AND [Amount] > 100)")
+    assert "PRIVATE-TOKEN" not in expression
+    assert "[REDACTED_STRING_LITERAL]" in expression
+    assert "100" in expression
+
+
+def test_unparseable_sql_constraint_expression_is_not_persisted():
+    from app.sqlserver.introspection import _redact_sql_expression
+
+    expression = _redact_sql_expression("([Status] = N'PRIVATE-TOKEN' AND")
+    assert expression == "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+    assert "PRIVATE-TOKEN" not in expression
