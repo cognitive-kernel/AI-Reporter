@@ -237,3 +237,20 @@ def test_query_conformance_binds_placeholders_in_source_order():
     )
 
     assert result["valid"] is True
+
+
+
+def test_measure_scope_relevance_can_be_checked_before_required_filters():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    result = validate_query_uses_business_rule(
+        "SELECT SUM(UnitPrice * Quantity) AS Total FROM dbo.OrderLine",
+        [],
+        compiled,
+        require_filters=False,
+    )
+
+    assert result["valid"] is True
+    assert result["measure_validated"] is True
+    assert result["required_filters_validated"] is False
