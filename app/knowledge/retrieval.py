@@ -124,10 +124,41 @@ class SchemaRetriever:
             {**row, "definition": str(row.get("definition", ""))[:2000]}
             for row in compact.get("modules", [])
         ]
+        module_evidence = compact.get("static_sql_module_evidence")
+        if isinstance(module_evidence, dict):
+            module_evidence = dict(module_evidence)
+            module_evidence["modules"] = [
+                {
+                    **module,
+                    "projections": (module.get("projections") or [])[:8],
+                    "tables": (module.get("tables") or [])[:12],
+                    "columns": (module.get("columns") or [])[:30],
+                    "catalog_dependencies": (module.get("catalog_dependencies") or [])[:20],
+                }
+                for module in module_evidence.get("modules", [])
+                if isinstance(module, dict)
+            ][:8]
+            compact["static_sql_module_evidence"] = module_evidence
         while True:
             serialized = json.dumps(compact, ensure_ascii=False, default=str)
             if len(serialized) <= max_chars:
                 return serialized
+            module_evidence = compact.get("static_sql_module_evidence")
+            if isinstance(module_evidence, dict):
+                modules = module_evidence.get("modules") or []
+                if len(modules) > 1:
+                    module_evidence["modules"] = modules[:len(modules) // 2]
+                    continue
+                if modules:
+                    module = modules[0]
+                    for field in ("projections", "columns", "tables", "catalog_dependencies"):
+                        values = module.get(field) or []
+                        if values:
+                            module[field] = values[:len(values) // 2] if len(values) > 1 else []
+                            break
+                    else:
+                        module_evidence["modules"] = []
+                    continue
             for key in (
                 "relevant_columns", "database_wide_data_profile", "modules",
                 "relevant_objects", "object_index",
