@@ -153,7 +153,7 @@ def discover_document_lifecycle(profile, snapshot=None):
             continue
 
         observed_status_semantics = []
-        for column in status_candidates:
+        for column in state_candidates:
             semantics = column.get("sample_value_semantics")
             if not isinstance(semantics, dict):
                 continue
