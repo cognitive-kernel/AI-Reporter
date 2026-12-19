@@ -163,7 +163,7 @@ def test_wide_table_search_is_split_before_sql_guard_limit(monkeypatch):
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
         queries.append((sql, parameters))
-        unit_id = re.search(r"N'([0-9]+:[0-9]+)' AS \\[scan_unit_id\\]", sql).group(1)
+        unit_id = re.search(r"N'([0-9]+:[0-9]+)' AS \[scan_unit_id\]", sql).group(1)
         return {
             "rows": [{"scan_unit_id": unit_id}],
             "columns": ["scan_unit_id"],
