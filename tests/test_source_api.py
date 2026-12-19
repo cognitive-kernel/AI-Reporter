@@ -311,6 +311,17 @@ def test_multi_source_api_without_contract_keeps_results_separate(
         "sql01": _aggregate_result("Month", "Total", [("2026-01", 100)], "sql01", "North", 11),
         "sql02": _aggregate_result("Period", "SumValue", [("2026-01", 50)], "sql02", "South", 22),
     }
+    for result in results.values():
+        result["semantic_dictionary"] = {
+            field: {"value": value, "validated": True}
+            for field, value in {
+                "unit": "currency_amount",
+                "currency": "USD",
+                "scale": "1",
+                "time_grain": "month",
+                "measure_grain": "invoice_line",
+            }.items()
+        }
     client, source_ids = _configure_multi_source_api(
         monkeypatch, tmp_path, results
     )
@@ -324,7 +335,10 @@ def test_multi_source_api_without_contract_keeps_results_separate(
     assert response.status_code == 200
     report = response.json()
     assert report["report_mode"] == "independent_source_sections"
+    assert report["aggregation"]["status"] == "requires_contract"
+    assert report["aggregation"]["aggregation_allowed"] is False
     assert report["aggregation"]["execution_status"] == "not_performed"
+    assert report["aggregation"]["candidate_semantic_reconciliation"]["status"] == "compatible"
     assert len(report["results"]) == 2
 
 
