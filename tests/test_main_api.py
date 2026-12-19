@@ -441,3 +441,36 @@ def test_business_rule_candidate_is_marked_stale_after_schema_change(client):
         source, statuses=("stale",)
     )
     assert stale[0]["id"] == created.json()["candidate_id"]
+
+
+def test_scan_candidate_discovery_persists_only_reviewable_hypotheses(tmp_path, monkeypatch):
+    from app.analysis import business_rule_discovery
+
+    store = KnowledgeStore(tmp_path / "candidate-scan.sqlite3")
+    monkeypatch.setattr(main, "store", store)
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "number", "value": 1},
+    }
+    monkeypatch.setattr(
+        business_rule_discovery, "discover_business_rule_candidates",
+        lambda snapshot, profile: [{
+            "candidate_name": "view_line_total",
+            "definition": definition,
+            "evidence": {"sources": ["visible_sql_module_ast", "current_sqlserver_catalog",
+                                     "current_data_profile"]},
+            "proposed_by": "automated_static_analysis",
+        }],
+    )
+
+    count = main._discover_and_persist_business_rule_candidates(
+        source, {"source": source, "catalog": {}}, {"tables": []}
+    )
+
+    assert count == 1
+    candidates = store.get_business_rule_candidates(source)
+    assert len(candidates) == 1
+    assert candidates[0]["status"] == "candidate"
+    assert candidates[0]["evidence"]["sources"][0] == "visible_sql_module_ast"
