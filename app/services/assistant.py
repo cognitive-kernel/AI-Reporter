@@ -567,7 +567,8 @@ class DatabaseAssistant:
                 summary = safe_result_summary(result)
             chart = self._validated_chart(payload.get("chart"), result)
             provenance = build_answer_provenance(
-                result["sql"], schema_snapshot, self.snapshot_id, result
+                result["sql"], schema_snapshot, self.snapshot_id, result,
+                parameter_count=len(parameters),
             )
             return {"answer": summary, "sql": result["sql"],
                     "data": {k: v for k, v in result.items() if k != "sql"},
