@@ -33,6 +33,9 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 </div>
 <div class="actions"><button id="registerSource">ثبت منبع</button><button id="refreshSources" class="secondary">به‌روزرسانی فهرست</button></div>
 <div class="grid"><div><label>منبع انتخاب‌شده</label><select id="source_select"><option value="">منبعی ثبت نشده است</option></select></div></div>
+<div class="grid"><div><label>منابع گزارش چندمنبعی (حداقل ۲ منبع)</label><select id="report_sources" multiple size="5"></select></div></div>
+<div class="actions"><button id="multiSourceReport">تهیه گزارش چندمنبعی</button></div>
+<div id="multiReportResult" class="muted"></div>
 <div class="actions"><button id="activateSource">فعال‌سازی منبع</button><button id="deleteSource" class="danger">حذف منبع انتخاب‌شده</button><button id="scanSource">اسکن منبع انتخاب‌شده</button></div>
 <div id="sourcesResult" class="muted"></div><div id="sourceScanResult"></div>
 </section>
@@ -157,6 +160,14 @@ async function refreshSources(){
    select.add(option);
   });
   select.value=registeredSources.some(x=>x.source_id===previous)?previous:(active||registeredSources[0]?.source_id||'');
+  const reportSelect=$('report_sources');
+  const chosen=new Set(Array.from(reportSelect.selectedOptions).map(option=>option.value));
+  reportSelect.innerHTML='';
+  registeredSources.forEach(source=>{
+   const option=new Option(source.display_name+' — '+source.host+'/'+source.database,source.source_id);
+   option.selected=chosen.has(source.source_id);
+   reportSelect.add(option);
+  });
   $('sourcesResult').textContent=registeredSources.length+' منبع ثبت‌شده؛ منبع فعال: '+(result.active_source?.display_name||'ندارد');
  }catch(e){$('sourcesResult').textContent=e.message}
 }
@@ -189,6 +200,49 @@ $('deleteSource').onclick=async()=>{
   await api('/api/sources/'+encodeURIComponent(source.source_id),null,'DELETE');
   $('sourceScanResult').innerHTML='';await refreshSources();
  }catch(e){$('sourcesResult').textContent=e.message}
+};
+function appendMultiReportTable(root,data){
+ if(!data?.columns?.length)return;
+ const table=document.createElement('table'),head=document.createElement('tr');
+ data.columns.forEach(column=>{const th=document.createElement('th');th.textContent=column;head.append(th)});
+ const thead=document.createElement('thead');thead.append(head);table.append(thead);
+ const body=document.createElement('tbody');
+ (data.rows||[]).forEach(row=>{
+  const tr=document.createElement('tr');
+  data.columns.forEach(column=>{const td=document.createElement('td');td.textContent=row[column]===null?'NULL':String(row[column]);tr.append(td)});
+  body.append(tr);
+ });
+ table.append(body);root.append(table);
+ const note=document.createElement('p');note.className='muted';
+ note.textContent='تعداد ردیف: '+(data.row_count??0)+(data.truncated?'؛ خروجی محدود شده است.':'');
+ root.append(note);
+}
+$('multiSourceReport').onclick=async()=>{
+ const sourceIds=Array.from($('report_sources').selectedOptions).map(option=>option.value);
+ if(sourceIds.length<2){$('multiReportResult').textContent='حداقل دو منبع را انتخاب کنید.';return}
+ try{
+  $('multiReportResult').textContent='در حال تهیه گزارش مستقل از منابع انتخاب‌شده...';
+  const report=await api('/api/reports/multi-source',{
+   source_ids:sourceIds,model:$('model').value,question:$('question').value
+  });
+  const root=$('multiReportResult');root.innerHTML='';
+  const note=document.createElement('p');note.textContent=
+   'منابع موفق: '+report.successful_source_count+'؛ منابع ناموفق: '+report.failed_source_count+
+   '؛ تجمیع بین‌منبعی انجام نشده است.';
+  root.append(note);
+  (report.results||[]).forEach(item=>{
+   const section=document.createElement('section');section.className='scan-section';
+   const heading=document.createElement('h3');heading.textContent=item.display_name||item.source_id;section.append(heading);
+   const status=document.createElement('p');status.textContent='وضعیت: '+item.status+(item.error?'؛ '+item.error:'');section.append(status);
+   if(item.result?.answer){const answer=document.createElement('p');answer.style.whiteSpace='pre-wrap';answer.textContent=item.result.answer;section.append(answer)}
+   if(item.result?.sql){const details=document.createElement('details'),summary=document.createElement('summary'),sql=document.createElement('pre');summary.textContent='SQL اجراشده';sql.textContent=item.result.sql;details.append(summary,sql);section.append(details)}
+   appendMultiReportTable(section,item.result?.data);
+   root.append(section);
+  });
+  const limitation=document.createElement('p');limitation.className='muted';
+  limitation.textContent=report.aggregation?.reason||'نتایج هر منبع جداگانه ارائه شده‌اند.';
+  root.append(limitation);
+ }catch(e){$('multiReportResult').textContent=e.message}
 };
 $('scanSource').onclick=async()=>{
  try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
