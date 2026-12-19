@@ -1167,14 +1167,25 @@ class DatabaseAssistant:
              str(identities.get(table_id, {}).get("table") or "").casefold())
             for table_id in included_ids
         }
+        selected_schemas_by_name = {}
+        for selected_schema, selected_name in selected_identities:
+            selected_schemas_by_name.setdefault(selected_name, set()).add(selected_schema)
         for module in module_analysis.get("modules", []):
             if not isinstance(module, dict) or module.get("parse_status") != "parsed":
                 continue
-            referenced = {
-                (str(item.get("schema") or "").casefold(),
-                 str(item.get("name") or "").casefold())
-                for item in module.get("tables", []) if isinstance(item, dict)
-            }
+            referenced = set()
+            for item in module.get("tables", []):
+                if not isinstance(item, dict):
+                    continue
+                referenced_schema = str(item.get("schema") or "").casefold()
+                referenced_name = str(item.get("name") or "").casefold()
+                # Unqualified SQL references can be matched only when the
+                # selected candidates contain that object name in one schema.
+                if not referenced_schema:
+                    matching_schemas = selected_schemas_by_name.get(referenced_name, set())
+                    if len(matching_schemas) == 1:
+                        referenced_schema = next(iter(matching_schemas))
+                referenced.add((referenced_schema, referenced_name))
             dependencies = module.get("catalog_dependencies") or []
             dependency_refs = {
                 (str(item.get("schema") or "").casefold(),
