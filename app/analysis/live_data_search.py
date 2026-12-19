@@ -83,6 +83,7 @@ def search_profiled_data_for_terms(
         }
 
     catalog_columns = (snapshot or {}).get("catalog", {}).get("columns", [])
+    catalog_column_metadata_available = bool(catalog_columns)
     identity_map = (profile or {}).get("table_identity_map", {})
     catalog_by_table = {}
     for column in catalog_columns:
@@ -191,6 +192,7 @@ def search_profiled_data_for_terms(
     complete = (
         not budget_exhausted and not failures and scanned == len(tables)
         and incomplete_profile_tables == 0 and column_scan_truncated_tables == 0
+        and catalog_column_metadata_available
     )
     return {
         "method": "live_parameterized_text_data_search_v1",
@@ -201,6 +203,7 @@ def search_profiled_data_for_terms(
         "matched_table_count": len(matches),
         "failed_table_count": len(failures),
         "incomplete_profile_table_count": incomplete_profile_tables,
+        "catalog_column_metadata_available": catalog_column_metadata_available,
         "column_scan_truncated_table_count": column_scan_truncated_tables,
         "failures": failures[:100],
         "budget_exhausted": budget_exhausted,
