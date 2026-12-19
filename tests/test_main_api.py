@@ -18,6 +18,8 @@ def test_home_serves_local_ui(client):
     assert "AI-Reporter" in response.text
     assert "حافظه معنایی و اصلاح تشخیص‌ها" in response.text
     assert "saveSemanticCorrection" in response.text
+    assert "loadBusinessRuleCandidates" in response.text
+    assert "بررسی فرضیه‌های قواعد تجاری" in response.text
     assert "پروفایل و شناخت معنایی" in response.text
     assert "/api/database/profile" in response.text
 
