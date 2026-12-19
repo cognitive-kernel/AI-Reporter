@@ -395,3 +395,16 @@ class KnowledgeStore:
                  schema_fingerprint),
             )
             return cursor.rowcount == 1
+
+
+    def mark_stale_business_rule_candidates(self, source, current_schema_fingerprint):
+        """Invalidate pending hypotheses when the database catalog fingerprint changes."""
+        database_key = self._database_key(source)
+        updated_at = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            cursor = db.execute(
+                "UPDATE business_rule_candidates SET status='stale',updated_at=? "
+                "WHERE database_key=? AND schema_fingerprint<>? AND status='candidate'",
+                (updated_at, database_key, current_schema_fingerprint),
+            )
+            return cursor.rowcount
