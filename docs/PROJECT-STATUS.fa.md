@@ -769,7 +769,7 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - تست‌های واحد/API برای تجمیع موفق، قرارداد ناقص، اختلاف هر descriptor، نبود attestation، `AVG`، SQL غیر SELECT، خروجی ناقص، duplicate source/database و group، alias تکراری، provenance اشتباه و snapshot قدیمی اضافه شده‌اند.
 - تست پذیرش زنده opt-in برای دو SQL Server مستقل به `tests/integration/test_live_acceptance.py` اضافه شده است؛ فقط با متغیرهای SQL2 اجرا می‌شود و از query عمومی `sys.objects` و حساب‌های مجزای فقط‌خواندنی استفاده می‌کند.
 - محدودیت‌های نسخه: فقط `SUM`؛ بدون `AVG`/`COUNT`، تبدیل ارز/واحد، timezone conversion، تطبیق وضعیت‌های تجاری یا کشف مستقل duplicate رکورد بین دیتابیس‌ها. تأیید disjoint بودن، اظهار صریح کاربر برای همان درخواست است نه اثبات خودکار.
-- CI نهایی روی head `2d57b5a8d87836eb13c2d0cb04ba9afabff055d5` در هر چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد: هر محیط ۴۴۸ تست موفق، ۶ تست skip، پوشش ۸۴٫۱۸٪ و Ruff موفق. [اجرای CI](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50485432637). شش تست skip مربوط به محیط‌های پذیرش زنده بدون متغیرهای اتصال SQL Server/Ollama هستند؛ پذیرش زنده با دیتابیس‌های واقعی هنوز انجام نشده است.
+- CI کد چندمنبعی و چرخه وضعیت روی commit `59c9f0e8146ecfa62c328e17e8750d89c1de337b` در چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد: هر محیط ۴۵۹ تست موفق، ۶ تست skip، پوشش ۸۵٫۲۵٪ و Ruff موفق. [اجرای CI](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50486304062). شش تست skip به محیط‌های پذیرش زنده بدون متغیرهای اتصال SQL Server/Ollama نیاز دارند؛ پذیرش زنده همچنان اجرا نشده است.
 
 
 ### پشتیبانی از ماه‌های نام‌دار تقویم شمسی — 2026-12-19
@@ -778,7 +778,7 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - بازه ماه به‌صورت نیمه‌باز Gregorian ارائه می‌شود: `date_column >= gregorian_start AND date_column < gregorian_end_exclusive`؛ این روش از شرط‌های مبهم انتهای روز و مشکل دقت ساعت در SQL Server جلوگیری می‌کند.
 - بازه به‌عنوان شواهد ساختاریافته به planner داده می‌شود؛ مدل مجاز به اختراع تاریخ شروع/پایان نیست و باید از ISO دقیق استفاده کند.
 - تست‌های واحد برای تبدیل ماه نام‌دار و دو شکل نگارشی/نیم‌فاصله اضافه شده‌اند. timezone صریح و ماه نام‌دار بدون سال همچنان پشتیبانی نمی‌شوند.
-- CI نهایی head `2d57b5a8d87836eb13c2d0cb04ba9afabff055d5` در چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد: ۴۴۸ تست موفق در هر محیط، ۶ تست skip، پوشش ۸۴٫۱۸٪ و Ruff موفق. [اجرای CI](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50485432637). این نتیجه تست خودکار را تأیید می‌کند، نه پذیرش زنده روی SQL Server/Ollama مقصد.
+- CI کد چندمنبعی و lifecycle روی commit `59c9f0e8146ecfa62c328e17e8750d89c1de337b` در چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد: ۴۵۹ تست موفق در هر محیط، ۶ تست skip، پوشش ۸۵٫۲۵٪ و Ruff موفق. [اجرای CI](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50486304062). تست خودکار موفق است، اما پذیرش زنده روی SQL Server/Ollama مقصد انجام نشده است.
 
 
 ### کشف شکل‌محور چرخه وضعیت برای جدول‌های opaque — 2026-12-19
