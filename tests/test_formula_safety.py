@@ -100,3 +100,14 @@ def test_approved_row_formula_does_not_authorize_arithmetic_between_aggregates()
                 "expression": "[UnitPrice] * [Quantity]",
             }],
         )
+
+
+def test_approved_formula_does_not_authorize_unconfirmed_wrapper_function():
+    with pytest.raises(UnverifiedBusinessFormula):
+        validate_aggregate_formula_safety(
+            "SELECT SUM(ROUND(UnitPrice * Quantity, 2)) AS Total FROM dbo.OrderLine",
+            [{
+                "schema_name": "dbo", "table_name": "OrderLine",
+                "expression": "[UnitPrice] * [Quantity]",
+            }],
+        )
