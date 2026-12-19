@@ -793,9 +793,6 @@ class DatabaseAssistant:
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
-            cached_analysis = self._validate_business_concept_hypotheses(
-                connection, cached_analysis, profile, snapshot, self.timeout
-            )
             if not cached_analysis.get("tables") and not cached_analysis.get("discovery_source"):
                 from app.analysis.discovery_fallback import build_discovery_fallback
                 fallback = build_discovery_fallback(question, cached_concepts)
@@ -804,6 +801,9 @@ class DatabaseAssistant:
                     cached_analysis = validate_discovery_candidates(
                         connection, cached_analysis, profile, snapshot, self.timeout
                     )
+            cached_analysis = self._validate_business_concept_hypotheses(
+                connection, cached_analysis, profile, snapshot, self.timeout
+            )
             cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot, connection, self.timeout)
             dictionary_entry = self._save_discovery_dictionary(question, cached_analysis, profile)
             query_evidence = self._build_discovery_query_evidence(
