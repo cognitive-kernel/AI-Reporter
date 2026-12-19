@@ -23,10 +23,10 @@ def _quote_identifier(value):
 
 
 def _normalize_search_value(value):
-    return str(value or "").replace("ي", "ی").replace("ك", "ک").casefold()
+    return str(value or "").replace("ي", "ی").replace("ك", "ک").lower()
 
 
-def _eligible_text_columns(table):
+def _eligible_text_columns(table, apply_limit=True):
     columns = []
     for column in table.get("columns", []):
         if not isinstance(column, dict):
@@ -38,7 +38,7 @@ def _eligible_text_columns(table):
         if SENSITIVE_NAME.search(name):
             continue
         columns.append(column)
-    return columns[:MAX_COLUMNS_PER_TABLE]
+    return columns[:MAX_COLUMNS_PER_TABLE] if apply_limit else columns
 
 
 def search_profiled_data_for_terms(
@@ -97,6 +97,7 @@ def search_profiled_data_for_terms(
 
     tables = []
     incomplete_profile_tables = 0
+    column_scan_truncated_tables = 0
     for item in (profile or {}).get("tables", []):
         if not isinstance(item, dict) or not item.get("table_id"):
             continue
@@ -113,7 +114,10 @@ def search_profiled_data_for_terms(
             scan_item["columns"] = complete_columns
         elif item.get("column_profile_truncated"):
             incomplete_profile_tables += 1
-        if _eligible_text_columns(scan_item):
+        all_eligible_columns = _eligible_text_columns(scan_item, apply_limit=False)
+        if len(all_eligible_columns) > MAX_COLUMNS_PER_TABLE:
+            column_scan_truncated_tables += 1
+        if all_eligible_columns:
             tables.append(scan_item)
     started = time.monotonic()
     matches, failures = [], []
@@ -186,7 +190,7 @@ def search_profiled_data_for_terms(
     elapsed = time.monotonic() - started
     complete = (
         not budget_exhausted and not failures and scanned == len(tables)
-        and incomplete_profile_tables == 0
+        and incomplete_profile_tables == 0 and column_scan_truncated_tables == 0
     )
     return {
         "method": "live_parameterized_text_data_search_v1",
@@ -197,6 +201,7 @@ def search_profiled_data_for_terms(
         "matched_table_count": len(matches),
         "failed_table_count": len(failures),
         "incomplete_profile_table_count": incomplete_profile_tables,
+        "column_scan_truncated_table_count": column_scan_truncated_tables,
         "failures": failures[:100],
         "budget_exhausted": budget_exhausted,
         "elapsed_seconds": round(elapsed, 3),
