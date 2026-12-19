@@ -98,7 +98,7 @@ def test_detects_orphaned_values_in_one_direction():
     sampled, evidence, snapshot = _evidence()
     sampled[0]["values"].add("104")
     sampled[0]["raw_values"]["104"] = 104
-    cursor = FakeCursor(counts=[3, 3])
+    cursor = FakeCursor(counts=[3, 3, (3, 3, 3, 1)])
 
     result = validate_sample_value_relationships(
         FakeConnection(cursor), sampled, evidence, snapshot,
