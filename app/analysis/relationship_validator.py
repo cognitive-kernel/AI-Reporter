@@ -204,8 +204,17 @@ def validate_sample_value_relationships(
                     "target_row_multiplication_detected": (
                         cardinality["max_target_rows_per_value"] > 1
                     ),
+                    "source_row_multiplication_detected": (
+                        cardinality["max_source_rows_per_value"] > 1
+                    ),
                     "sampled_join_shape": (
-                        "one_to_many" if cardinality["max_target_rows_per_value"] > 1
+                        "many_to_many"
+                        if (cardinality["max_target_rows_per_value"] > 1
+                            and cardinality["max_source_rows_per_value"] > 1)
+                        else "one_to_many"
+                        if cardinality["max_target_rows_per_value"] > 1
+                        else "many_to_one"
+                        if cardinality["max_source_rows_per_value"] > 1
                         else "one_to_one_or_unobserved"
                     ),
                     "cardinality_scope": "sampled_source_values_only",
