@@ -122,7 +122,13 @@ def _credentials(request):
 
 
 def _database_identity(request):
-    return {"host": request.host.casefold(), "port": request.port, "database": request.database}
+    """Return a stable database identity from API models or registry profiles."""
+    get_value = request.get if isinstance(request, dict) else lambda key: getattr(request, key)
+    return {
+        "host": get_value("host").casefold(),
+        "port": get_value("port"),
+        "database": get_value("database"),
+    }
 
 
 @app.get("/", include_in_schema=False)
