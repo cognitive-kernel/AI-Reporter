@@ -1208,7 +1208,8 @@ class DatabaseAssistant:
                     key: fk.get(key) for key in (
                         "parent_schema", "parent_table", "parent_column",
                         "referenced_schema", "referenced_table",
-                        "referenced_column", "constraint_name",
+                        "referenced_column", "foreign_key_name", "constraint_column_id",
+                        "is_disabled", "is_not_trusted",
                     ) if fk.get(key) is not None
                 })
 
