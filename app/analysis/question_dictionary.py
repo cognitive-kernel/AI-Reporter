@@ -25,7 +25,8 @@ def normalize_question(question):
         "01234567890123456789",
     )
     value = value.translate(digits).replace("\u200c", " ")
-    value = re.sub(r"[\s؟?!.,،؛:]+$", "", value)
+    value = re.sub(r"[؟?!]+(?=\s|$)", "", value)
+    value = re.sub(r"[\s.,،؛:]+$", "", value)
     return re.sub(r"\s+", " ", value).strip()
 
 
