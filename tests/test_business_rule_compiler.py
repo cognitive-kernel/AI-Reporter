@@ -147,3 +147,49 @@ def test_compiler_rejects_invalid_or_non_increasing_effective_date_ranges(date_r
         compile_business_rule(
             definition, COLUMNS, effective_date_range=date_range
         )
+
+
+
+def test_query_conformance_requires_exact_measure_and_compiled_filter():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(UnitPrice * Quantity) AS Total "
+        "FROM dbo.OrderLine WHERE Status = ?"
+    )
+
+    result = validate_query_uses_business_rule(sql, ["Approved"], compiled)
+
+    assert result["valid"] is True
+    assert result["measure_validated"] is True
+    assert result["required_filters_validated"] is True
+
+
+@pytest.mark.parametrize("sql,parameters,reason", [
+    (
+        "SELECT SUM(UnitPrice) AS Total FROM dbo.OrderLine WHERE Status = ?",
+        ["Approved"], "measure_mismatch",
+    ),
+    (
+        "SELECT SUM(UnitPrice * Quantity) AS Total FROM dbo.OrderLine",
+        [], "required_filter_missing",
+    ),
+    (
+        "SELECT SUM(UnitPrice * Quantity) AS Total "
+        "FROM dbo.OrderLine WHERE Status = ?",
+        ["Rejected"], "required_filter_mismatch",
+    ),
+    (
+        "SELECT SUM(UnitPrice * Quantity) AS Total "
+        "FROM dbo.OtherTable WHERE Status = ?",
+        ["Approved"], "scope_mismatch",
+    ),
+])
+def test_query_conformance_rejects_rule_drift(sql, parameters, reason):
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+
+    with pytest.raises(BusinessRuleCompileError, match=reason):
+        validate_query_uses_business_rule(sql, parameters, compiled)
