@@ -635,3 +635,71 @@ def test_unresolved_retry_does_not_downgrade_previously_validated_dictionary(tmp
     assert retained["evidence_status"] == "query_references_validated_against_snapshot"
     saved = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")
     assert saved[0]["tables"] == ["dbo.Orders"]
+
+def test_discovery_query_evidence_includes_relevant_static_sql_module_logic():
+    profile = {
+        "table_identity_map": {
+            "T1": {"schema": "dbo", "table": "X123"},
+            "T2": {"schema": "dbo", "table": "UNRELATED"},
+        },
+        "tables": [
+            {"table_id": "T1", "columns": [{"column": "A1", "data_type": "decimal"}]},
+            {"table_id": "T2", "columns": [{"column": "B2", "data_type": "int"}]},
+        ],
+        "data_relationships": {"relationships": []},
+    }
+    analysis = {
+        "tables": [{
+            "table_id": "T1",
+            "validation": "live_row_count_checked",
+            "evidence": {"row_count": 12},
+        }],
+        "role": "unverified_measure_candidate",
+    }
+    snapshot = {
+        "catalog": {"foreign_keys": []},
+        "module_analysis": {
+            "modules": [
+                {
+                    "schema": "dbo",
+                    "name": "vw_metric",
+                    "type_desc": "VIEW",
+                    "definition_status": "visible",
+                    "parse_status": "parsed",
+                    "statement_count": 1,
+                    "select_count": 1,
+                    "join_count": 0,
+                    "tables": [{"schema": "dbo", "name": "X123"}],
+                    "columns": [{"schema": "dbo", "table": "X123", "name": "A1"}],
+                    "functions": ["SUM"],
+                    "projections": [{
+                        "alias": "metric_total",
+                        "expression": "SUM(X123.A1) AS metric_total",
+                    }],
+                    "catalog_dependencies": [],
+                },
+                {
+                    "schema": "dbo",
+                    "name": "vw_unrelated",
+                    "type_desc": "VIEW",
+                    "parse_status": "parsed",
+                    "tables": [{"schema": "dbo", "name": "UNRELATED"}],
+                    "projections": [],
+                },
+            ],
+            "limitations": ["Static analysis is not runtime validation."],
+        },
+    }
+
+    evidence = DatabaseAssistant._build_discovery_query_evidence(
+        analysis, profile, snapshot
+    )
+
+    assert evidence["module_logic_evidence_count"] == 1
+    module = evidence["module_logic_evidence"][0]
+    assert module["name"] == "vw_metric"
+    assert module["functions"] == ["SUM"]
+    assert module["projections"][0]["expression"] == "SUM(X123.A1) AS metric_total"
+    assert module["evidence_status"] == "static_definition_analysis_not_runtime_validation"
+    assert evidence["business_meaning_validated"] is False
+
