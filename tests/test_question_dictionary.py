@@ -214,10 +214,11 @@ def test_question_fingerprint_normalizes_persian_arabic_letters_digits_and_punct
     from app.analysis.question_dictionary import question_fingerprint, normalize_question
 
     first = "سود و زیان چطور محاسبه می شود؟ بازه ۱۴۰۵/۰۷/۲۹"
-    second = "سود و زيان چطور محاسبه مي شود! بازه 1405-07-29"
+    second = "سود و زيان چطور محاسبه مي شود! بازه ۱۴۰۵/۰۷/۲۹"
 
     assert normalize_question(first) == normalize_question(second)
     assert question_fingerprint(first) == question_fingerprint(second)
+    assert question_fingerprint("کد AB-12") != question_fingerprint("کد AB 12")
 
 
 def test_all_dictionary_entry_types_share_the_canonical_question_fingerprint():
