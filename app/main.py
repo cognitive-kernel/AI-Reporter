@@ -152,7 +152,7 @@ def create_source(request: SourceRequest):
 def activate_source(source_id: str):
     try:
         active = sources.set_active(source_id)
-    except ValueError as exc:
+    except KeyError as exc:
         raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.") from exc
     return {"active_source": active}
 
