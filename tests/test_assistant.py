@@ -1456,3 +1456,40 @@ def test_loopback_ollama_allows_transient_lifecycle_status_label_context(base_ur
     client.base_url = base_url
 
     assert DatabaseAssistant._ollama_endpoint_is_loopback(client) is True
+
+
+def test_planner_context_loads_only_approved_rules_for_current_schema(tmp_path):
+    from app.analysis.formula_registry import formula_fingerprint
+    from app.knowledge.store import KnowledgeStore
+
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    snapshot = _snapshot()
+    snapshot["source"] = source
+    fingerprint = formula_fingerprint(snapshot)
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "Orders"},
+        "measure": {"op": "number", "value": 1},
+    }
+    approved_id = store.save_business_rule_candidate(
+        source, fingerprint, definition, {"evidence": "owner_review"}, "approved_rule"
+    )
+    store.set_business_rule_candidate_status(
+        source, approved_id, fingerprint, "approved", "data-owner"
+    )
+    store.save_business_rule_candidate(
+        source, fingerprint, definition, {"evidence": "unreviewed"}, "pending_rule"
+    )
+    store.save_business_rule_candidate(
+        source, "b" * 64, definition, {"evidence": "old_schema"}, "stale_schema_rule"
+    )
+
+    context = DatabaseAssistant(
+        FakeOllama([]), "local-model", knowledge_store=store
+    )._approved_business_rule_context(snapshot)
+
+    assert len(context) == 1
+    assert context[0]["id"] == approved_id
+    assert context[0]["status"] == "approved"
+    assert context[0]["approved_by"] == "data-owner"
