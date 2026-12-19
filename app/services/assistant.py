@@ -475,6 +475,31 @@ class DatabaseAssistant:
                     item for item in lifecycle_evidence.get("candidates", [])
                     if item.get("table_id") in candidate_ids
                 ][:20]
+                if self._asks_document_lifecycle(question):
+                    try:
+                        from app.analysis.document_lifecycle import (
+                            collect_live_status_frequencies,
+                        )
+                        context_payload["live_document_lifecycle_status_evidence"] = (
+                            collect_live_status_frequencies(
+                                connection,
+                                profile,
+                                schema_snapshot,
+                                lifecycle_evidence,
+                                timeout=min(int(self.timeout), 5),
+                                max_elapsed_seconds=30,
+                                max_queries=20,
+                            )
+                        )
+                    except Exception as exc:
+                        context_payload["live_document_lifecycle_status_evidence"] = {
+                            "method": "live_grouped_document_status_scan_v1",
+                            "status": "unavailable",
+                            "complete": False,
+                            "error_type": type(exc).__name__,
+                            "validated_transition_count": 0,
+                            "persisted": False,
+                        }
                 context_payload["business_concept_hypotheses"] = [
                     item for item in business_evidence.get("hypotheses", [])
                     if item.get("table_id") in candidate_ids
@@ -541,8 +566,10 @@ class DatabaseAssistant:
                 "Document lifecycle hypotheses may be derived from explicit role labels or name-independent date/number/relationship and low-cardinality shapes. "
                 "A low-cardinality field is only a possible state field; it may instead be a type, category or flag. "
                 "Never infer a state label or transition order from its column name, sample role or category count alone. "
-                "For lifecycle questions, distinguish live current-state frequencies from historical transitions. "
+                "For lifecycle questions, use live_document_lifecycle_status_evidence when present as bounded grouped counts of actual status values; these are current observed frequencies, not a transition history. "
+                "State the scan coverage and disclose omitted/redacted categories or truncation. Never turn partial coverage into a negative claim. "
                 "Only claim transition order when a stable document key and event-time ordering are independently supported; otherwise report that transition order is unverified. "
+                "The on-demand status-label evidence is transient for this answer and must not be copied into persistent semantic memory. "
                 "Use static_sql_module_evidence to inspect visible View/Procedure projections, aliases, calculations, CASE logic, and joins that may already encode the requested metric. Prefer a relevant database-defined view expression over inventing a new formula, but treat static definitions as evidence only; verify referenced objects against the catalog and never claim runtime or business meaning from AST structure alone. Hidden definitions and dynamic SQL are explicit coverage limitations. " 
                 "Compare their evidence with the actual candidate profiles and relationship paths; do not copy a "
                 "role label as the answer without independent support. " 
