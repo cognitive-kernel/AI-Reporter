@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v3"
+VERSION = "semantic_map_v4"
 
 
 def build_semantic_map(profile, snapshot=None):
@@ -53,6 +53,8 @@ def build_semantic_map(profile, snapshot=None):
     concepts = discover_business_concepts(profile, snapshot)
     structural = discover_structural_roles(profile, snapshot)
     data_shapes = discover_data_shape_roles(profile)
+    from app.analysis.document_lifecycle import discover_document_lifecycle
+    document_lifecycle = discover_document_lifecycle(profile, snapshot)
     source_relationships = profile.get("data_relationships") or {}
     relationship_fields = (
         "from_table_id", "to_table_id", "from_table", "to_table",
@@ -93,6 +95,7 @@ def build_semantic_map(profile, snapshot=None):
         "business_concept_evidence": concepts,
         "structural_role_evidence": structural,
         "data_shape_evidence": data_shapes,
+        "document_lifecycle_evidence": document_lifecycle,
         "data_relationship_evidence": data_relationships,
         "table_count": len(tables),
         "business_concept_hypothesis_count": concepts.get("hypothesis_count", 0),
