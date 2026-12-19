@@ -875,7 +875,13 @@ class DatabaseAssistant:
             }
 
         # Reuse the same evidence-ranked retrieval as ordinary SQL questions.
-        ranked_candidates = self._rank_profile_tables(profile, question, limit=8)
+        total_profiled_tables = int(
+            profile.get("total_table_count") or len(profile.get("tables", []))
+        )
+        candidate_limit = min(32, max(12, 8 + total_profiled_tables // 50))
+        ranked_candidates = self._rank_profile_tables(
+            profile, question, limit=candidate_limit
+        )
         dictionary_entries = []
         if self.knowledge_store and self.snapshot_id is not None:
             from app.analysis.question_dictionary import relevant_dictionary_entries
@@ -955,7 +961,7 @@ class DatabaseAssistant:
             "question": question,
             "analysis_method": profile["method"],
             "semantic_map_summary": semantic_map_summary,
-            "search_scope": "all indexed tables and columns; no global top-N prefilter",
+            "search_scope": ("All indexed tables were profiled and ranked; detailed evidence is a bounded set of top structural candidates and their connected neighbors, not an exhaustive per-table payload."),
             "matched_table_count": len(ranked_candidates),
             "profiled_table_count": profile["profiled_table_count"],
             "total_table_count": profile["total_table_count"],
