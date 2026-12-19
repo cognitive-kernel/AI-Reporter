@@ -23,6 +23,20 @@ class AssistantError(RuntimeError):
 _PERSIAN_DIGITS = str.maketrans(
     "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789"
 )
+_PERSIAN_MONTHS = {
+    "فروردین": 1,
+    "اردیبهشت": 2,
+    "خرداد": 3,
+    "تیر": 4,
+    "مرداد": 5,
+    "شهریور": 6,
+    "مهر": 7,
+    "آبان": 8,
+    "آذر": 9,
+    "دی": 10,
+    "بهمن": 11,
+    "اسفند": 12,
+}
 
 
 def _jalali_to_gregorian(year, month, day):
@@ -74,6 +88,62 @@ def resolve_persian_dates(question):
         if gregorian:
             item = {"jalali": f"{int(year):04d}/{int(month):02d}/{int(day):02d}",
                     "gregorian": gregorian}
+            if item not in resolved:
+                resolved.append(item)
+    return resolved
+
+
+def resolve_persian_month_ranges(question):
+    """Resolve named Jalali months to half-open Gregorian SQL date ranges."""
+    normalized = str(question or "").translate(_PERSIAN_DIGITS)
+    normalized = (
+        normalized.replace("ي", "ی")
+        .replace("ك", "ک")
+        .replace("\u200c", " ")
+        .replace("ـ", "")
+    )
+    month_names = "|".join(
+        re.escape(name) for name in sorted(_PERSIAN_MONTHS, key=len, reverse=True)
+    )
+    month_expression = rf"(?:{month_names})"
+    patterns = (
+        re.compile(
+            rf"(?<!\d)(1[34]\d{{2}})\s*(?:سال\s*)?{month_expression}(?:\s*ماه)?(?![\w])"
+        ),
+        re.compile(
+            rf"(?<![\w])(?:ماه\s*)?({month_expression})(?:\s*ماه)?\s*(?:سال\s*)?(1[34]\d{{2}})(?!\d)"
+        ),
+    )
+    resolved = []
+    for pattern_index, pattern in enumerate(patterns):
+        for match in pattern.finditer(normalized):
+            if pattern_index == 0:
+                year = int(match.group(1))
+                month_name = next(
+                    name for name in _PERSIAN_MONTHS
+                    if re.search(re.escape(name), match.group(0))
+                )
+            else:
+                month_name = next(
+                    name for name in _PERSIAN_MONTHS
+                    if re.search(re.escape(name), match.group(1))
+                )
+                year = int(match.group(2))
+            month = _PERSIAN_MONTHS[month_name]
+            next_year, next_month = (
+                (year + 1, 1) if month == 12 else (year, month + 1)
+            )
+            start = _jalali_to_gregorian(year, month, 1)
+            end = _jalali_to_gregorian(next_year, next_month, 1)
+            if not start or not end:
+                continue
+            item = {
+                "jalali_month": f"{year:04d}/{month:02d}",
+                "month_name": month_name,
+                "gregorian_start": start,
+                "gregorian_end_exclusive": end,
+                "boundary_semantics": "start_inclusive_end_exclusive",
+            }
             if item not in resolved:
                 resolved.append(item)
     return resolved
@@ -467,6 +537,8 @@ class DatabaseAssistant:
                 "perform the aggregation in SQL with COUNT/SUM/AVG and GROUP BY when needed; "
                 "never fetch TOP rows and calculate totals in the model or application. "
                 "For explicit Jalali dates, use the resolved Gregorian ISO dates supplied in the user context. "
+                "For named Persian calendar months, use the resolved Gregorian half-open range: "
+                "date_column >= gregorian_start AND date_column < gregorian_end_exclusive. "
                 "For today/امروز, this month/این ماه or this year/امسال, use SQL Server date-range boundaries with "
                 "GETDATE, DATEADD and DATEFROMPARTS; compare the date column directly and do not "
                 "wrap the indexed date column in CAST or CONVERT. Order time-series results by date. "
@@ -483,8 +555,11 @@ class DatabaseAssistant:
             )},
             {"role": "user", "content": (
                 f"Database catalog JSON:\n{schema_context}\n\n"
-                f"Resolved Jalali date context (use exact Gregorian dates shown): "
-                f"{json.dumps(resolve_persian_dates(question), ensure_ascii=False)}\n\n"
+                f"Resolved Jalali date context (use exact Gregorian dates and half-open month ranges shown): "
+                f"{json.dumps({
+                    "explicit_dates": resolve_persian_dates(question),
+                    "named_month_ranges": resolve_persian_month_ranges(question),
+                }, ensure_ascii=False)}\n\n"
                 f"Question:\n{question}\n\n"
                 "Prior semantic dictionary entries (hints, not facts): "
                 f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
