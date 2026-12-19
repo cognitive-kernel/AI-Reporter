@@ -220,11 +220,13 @@ def _validate_source_aggregate(item, mapping, dimension_labels):
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("A source returned a malformed aggregate row.")
-        measure = _decimal_value(row.get(measure_column))
+        row_by_name = {str(name).casefold(): value for name, value in row.items()}
+        measure = _decimal_value(row_by_name.get(measure_column.casefold()))
         key_parts = []
         display = {}
         for label in dimension_labels:
-            value, key = _dimension_value(row.get(str(dimension_columns[label])))
+            column_name = str(dimension_columns[label]).casefold()
+            value, key = _dimension_value(row_by_name.get(column_name))
             key_parts.append(key)
             display[label] = value
         key = tuple(key_parts)
@@ -313,12 +315,13 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
         return {**blocked, "reason": "At most eight shared dimension mappings are allowed."}
     dimension_labels = sorted(str(label) for label in first_dimensions)
     reserved_labels = {"source_count", "source_contributions"}
+    normalised_dimension_labels = {label.casefold() for label in dimension_labels}
     if (
         any(not label or label != label.strip() for label in dimension_labels)
-        or len(set(dimension_labels)) != len(dimension_labels)
-        or set(dimension_labels) & reserved_labels
+        or len(normalised_dimension_labels) != len(dimension_labels)
+        or normalised_dimension_labels & reserved_labels
         or measure_label.casefold() in reserved_labels
-        or measure_label in dimension_labels
+        or measure_label.casefold() in normalised_dimension_labels
     ):
         return {**blocked, "reason": "Measure and dimension labels must be unique and non-reserved."}
     if not dimension_labels:
