@@ -268,9 +268,11 @@ def _bind_ast_parameters(node: exp.Expression, parameters: list) -> exp.Expressi
     if len(placeholders) != len(parameters):
         raise BusinessRuleCompileError("business_rule_query_parameter_count_mismatch")
     for placeholder, value in zip(placeholders, parameters, strict=True):
-        if isinstance(value, bool) or value is None:
-            raise BusinessRuleCompileError("business_rule_query_parameter_type_unsupported")
-        if isinstance(value, str):
+        if value is None:
+            replacement = exp.Null()
+        elif isinstance(value, bool):
+            replacement = exp.Boolean(this=value)
+        elif isinstance(value, str):
             replacement = exp.Literal.string(value)
         elif isinstance(value, (int, float)):
             replacement = _number(value)
