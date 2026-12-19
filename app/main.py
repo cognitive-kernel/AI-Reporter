@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.credentials import CredentialStore, CredentialStoreError
 from app.sources import SourceRegistry
 from app.analysis.data_profiler import DataProfiler
+from app.analysis.multi_source_reconciliation import reconcile_source_semantics
 from app.analysis.business_rule_validator import validate_database_constraints
 from app.hardware import detect_hardware, recommend_model
 from app.knowledge import KnowledgeStore
@@ -495,6 +496,7 @@ def multi_source_report(request: MultiSourceReportRequest):
                 connection.close()
         results.append(source_result)
 
+    semantic_reconciliation = reconcile_source_semantics(results)
     return {
         "question": request.question,
         "report_mode": "independent_source_sections",
@@ -502,10 +504,11 @@ def multi_source_report(request: MultiSourceReportRequest):
         "successful_source_count": successful,
         "failed_source_count": failed,
         "aggregation": {
-            "status": "not_performed",
+            **semantic_reconciliation,
+            "execution_status": "not_performed",
             "reason": (
-                "تجمیع عددی بین منابع تا زمان تطبیق و اعتبارسنجی معنای معیارها "
-                "و واحدهای اندازه‌گیری انجام نمی‌شود."
+                semantic_reconciliation["reason"]
+                + " این نسخه فقط سازگاری را ارزیابی می‌کند و هنوز مقادیر منابع را با هم جمع نمی‌زند."
             ),
         },
         "results": results,
