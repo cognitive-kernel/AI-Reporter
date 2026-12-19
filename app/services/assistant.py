@@ -882,7 +882,7 @@ class DatabaseAssistant:
         )
         from app.analysis.question_dictionary import question_fingerprint
         cache_key = (
-            "semantic_discovery_v6:" + question_fingerprint(question)
+            "semantic_discovery_v7:" + question_fingerprint(question)
             + ":" + correction_fingerprint
         )
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
