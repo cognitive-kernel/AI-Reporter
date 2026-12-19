@@ -8,12 +8,15 @@ import os
 
 import pytest
 
+from app.analysis.answer_provenance import build_answer_provenance
 from app.analysis.business_concept_validator import validate_business_concept_candidates
 from app.analysis.business_concepts import discover_business_concepts
 from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient
+from app.analysis.multi_source_reconciliation import aggregate_confirmed_source_results
 from app.services.assistant import DatabaseAssistant
 from app.sqlserver import SqlServerCredentials, connect, inspect_database
+from app.sqlserver.query import execute_select
 
 
 def _required_environment():
@@ -151,3 +154,164 @@ def test_live_header_detail_hypotheses_are_backed_by_foreign_keys(live_sql):
         assert candidate.get("header_table_id")
         assert candidate.get("detail_table_id")
         assert candidate.get("validated") is False
+
+
+
+def test_live_multi_source_sql_sum_uses_disjoint_read_only_database_scopes(live_sql):
+    """Smoke-test a genuine two-database SUM aggregation without business-schema assumptions."""
+    names = (
+        "AI_REPORTER_SQL2_HOST",
+        "AI_REPORTER_SQL2_DATABASE",
+        "AI_REPORTER_SQL2_USERNAME",
+        "AI_REPORTER_SQL2_PASSWORD",
+    )
+    missing = [name for name in names if not os.getenv(name)]
+    if missing:
+        pytest.skip(
+            "Second live SQL Server source is not configured: " + ", ".join(missing)
+        )
+
+    primary_connection, primary_snapshot = live_sql
+    primary_source = {
+        "host": os.environ["AI_REPORTER_SQL_HOST"],
+        "port": int(os.getenv("AI_REPORTER_SQL_PORT", "1433")),
+        "database": os.environ["AI_REPORTER_SQL_DATABASE"],
+    }
+    secondary_source = {
+        "host": os.environ["AI_REPORTER_SQL2_HOST"],
+        "port": int(os.getenv("AI_REPORTER_SQL2_PORT", "1433")),
+        "database": os.environ["AI_REPORTER_SQL2_DATABASE"],
+    }
+    if (
+        primary_source["host"].casefold() == secondary_source["host"].casefold()
+        and primary_source["port"] == secondary_source["port"]
+        and primary_source["database"].casefold() == secondary_source["database"].casefold()
+    ):
+        pytest.skip("The second source must identify a different SQL Server database.")
+
+    secondary_credentials = SqlServerCredentials(
+        host=secondary_source["host"],
+        port=secondary_source["port"],
+        database=secondary_source["database"],
+        username=os.environ["AI_REPORTER_SQL2_USERNAME"],
+        password=os.environ["AI_REPORTER_SQL2_PASSWORD"],
+        driver=os.getenv(
+            "AI_REPORTER_SQL2_DRIVER",
+            os.getenv("AI_REPORTER_SQL_DRIVER", "ODBC Driver 18 for SQL Server"),
+        ),
+        encrypt=os.getenv("AI_REPORTER_SQL2_ENCRYPT", "true").casefold() == "true",
+        trust_server_certificate=(
+            os.getenv("AI_REPORTER_SQL2_TRUST_CERTIFICATE", "false").casefold() == "true"
+        ),
+    )
+    secondary_connection = connect(secondary_credentials, timeout=10)
+    try:
+        permission_cursor = secondary_connection.cursor()
+        try:
+            permission_cursor.execute(
+                "SELECT "
+                "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','INSERT'), "
+                "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','UPDATE'), "
+                "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','DELETE'), "
+                "HAS_PERMS_BY_NAME(DB_NAME(),'DATABASE','ALTER'), "
+                "IS_SRVROLEMEMBER('sysadmin'), IS_ROLEMEMBER('db_owner')"
+            )
+            permissions = permission_cursor.fetchone()
+            assert permissions is not None
+            assert all(value in (0, None) for value in permissions), (
+                "The second SQL login has write or administrator privileges"
+            )
+        finally:
+            permission_cursor.close()
+
+        query = (
+            "SELECT SUM(CAST(1 AS bigint)) AS [object_total] "
+            "FROM sys.objects"
+        )
+        primary_raw = execute_select(
+            primary_connection, query, max_rows=2, timeout=20
+        )
+        secondary_raw = execute_select(
+            secondary_connection, query, max_rows=2, timeout=20
+        )
+        primary_result_data = {
+            key: value for key, value in primary_raw.items() if key != "sql"
+        }
+        secondary_result_data = {
+            key: value for key, value in secondary_raw.items() if key != "sql"
+        }
+        primary_snapshot = {**primary_snapshot, "source": primary_source}
+        secondary_snapshot = {
+            "source": secondary_source,
+            "catalog": {},
+        }
+
+        results = [
+            {
+                "source_id": "live-primary",
+                "display_name": "Primary SQL Server",
+                "status": "success",
+                "source": primary_source,
+                "snapshot_id": 1,
+                "result": {
+                    "answer": "Read-only system catalog aggregate",
+                    "sql": primary_raw["sql"],
+                    "data": primary_result_data,
+                    "provenance": build_answer_provenance(
+                        primary_raw["sql"], primary_snapshot, 1, primary_raw
+                    ),
+                },
+            },
+            {
+                "source_id": "live-secondary",
+                "display_name": "Secondary SQL Server",
+                "status": "success",
+                "source": secondary_source,
+                "snapshot_id": 2,
+                "result": {
+                    "answer": "Read-only system catalog aggregate",
+                    "sql": secondary_raw["sql"],
+                    "data": secondary_result_data,
+                    "provenance": build_answer_provenance(
+                        secondary_raw["sql"], secondary_snapshot, 2, secondary_raw
+                    ),
+                },
+            },
+        ]
+        contract = {
+            "measure_label": "Visible SQL Server object count",
+            "disjoint_sources_confirmed": True,
+            "disjointness_note": (
+                "sys.objects is scoped to each distinct database identity; "
+                "the selected source database scopes are different."
+            ),
+            "source_mappings": [
+                {
+                    "source_id": source_id,
+                    "measure_column": "object_total",
+                    "dimension_columns": {},
+                    "unit": "object_count",
+                    "currency": "not_applicable",
+                    "scale": "1",
+                    "time_grain": "not_applicable",
+                    "measure_grain": "database_object",
+                    "confirmation_note": (
+                        "The measure is SUM(CAST(1 AS bigint)) over sys.objects."
+                    ),
+                }
+                for source_id in ("live-primary", "live-secondary")
+            ],
+        }
+        combined = aggregate_confirmed_source_results(
+            results, ["live-primary", "live-secondary"], contract
+        )
+
+        assert combined["status"] == "aggregated", combined.get("reason")
+        assert combined["total"] == str(
+            int(primary_raw["rows"][0]["object_total"])
+            + int(secondary_raw["rows"][0]["object_total"])
+        )
+        assert len(combined["source_summaries"]) == 2
+        assert combined["user_attestations"]["disjoint_sources_confirmed"] is True
+    finally:
+        secondary_connection.close()
