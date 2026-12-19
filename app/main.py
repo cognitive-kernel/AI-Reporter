@@ -119,6 +119,18 @@ class BusinessRuleValidationRequest(BaseModel):
     database: str = Field(min_length=1, max_length=128)
     definition: dict
 
+class BusinessRuleCandidateRequest(BusinessRuleValidationRequest):
+    candidate_name: str = Field(min_length=1, max_length=128)
+    evidence: dict | list = Field(default_factory=dict)
+    proposed_by: str = Field(default="automated_analysis", max_length=128)
+
+
+class BusinessRuleApprovalRequest(BaseModel):
+    host: str = Field(min_length=1, max_length=255)
+    port: int = Field(default=1433, ge=1, le=65535)
+    database: str = Field(min_length=1, max_length=128)
+    approved_by: str = Field(default="user", min_length=1, max_length=128)
+
 
 class PreferencesRequest(BaseModel):
     host: str = Field(default="", max_length=255)
@@ -177,6 +189,34 @@ def _database_identity(request):
         "port": get_value("port"),
         "database": get_value("database"),
     }
+
+
+def _validate_business_rule_definition(snapshot, definition):
+    """Bind a declarative rule to one exact table and its current catalog columns."""
+    scope = definition.get("scope") if isinstance(definition, dict) else None
+    if not isinstance(scope, dict):
+        raise ValueError("business_rule_scope_required")
+    schema_key = str(scope.get("schema") or "").casefold()
+    table_key = str(scope.get("table") or "").casefold()
+    catalog = (snapshot or {}).get("catalog", {})
+    table_exists = any(
+        str(item.get("schema_name") or "").casefold() == schema_key
+        and str(item.get("name") or item.get("table_name") or "").casefold() == table_key
+        for item in catalog.get("objects", []) + catalog.get("table_details", [])
+        if isinstance(item, dict)
+    )
+    if not table_exists:
+        raise ValueError("business_rule_scope_not_in_current_catalog")
+    available_columns = {
+        str(item.get("column_name")): str(item.get("data_type") or "").casefold()
+        for item in catalog.get("columns", [])
+        if isinstance(item, dict)
+        and str(item.get("schema_name") or "").casefold() == schema_key
+        and str(item.get("object_name") or "").casefold() == table_key
+        and item.get("column_name")
+    }
+    from app.analysis.business_rule_dsl import validate_business_rule_dsl
+    return validate_business_rule_dsl(definition, available_columns)
 
 
 @app.get("/", include_in_schema=False)
@@ -699,42 +739,91 @@ def validate_business_rule(request: BusinessRuleValidationRequest):
     record = store.latest_snapshot_record_for_source(source)
     if record is None:
         raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
-    definition = request.definition
-    scope = definition.get("scope") if isinstance(definition, dict) else None
-    if not isinstance(scope, dict):
-        raise HTTPException(status_code=422, detail="business_rule_scope_required")
-    schema_key = str(scope.get("schema") or "").casefold()
-    table_key = str(scope.get("table") or "").casefold()
-    catalog = record["snapshot"].get("catalog", {})
-    table_exists = any(
-        str(item.get("schema_name") or "").casefold() == schema_key
-        and str(item.get("name") or item.get("table_name") or "").casefold() == table_key
-        for item in catalog.get("objects", []) + catalog.get("table_details", [])
-        if isinstance(item, dict)
-    )
-    if not table_exists:
-        raise HTTPException(status_code=422, detail="business_rule_scope_not_in_current_catalog")
-    available_columns = {
-        str(item.get("column_name")): str(item.get("data_type") or "").casefold()
-        for item in catalog.get("columns", [])
-        if isinstance(item, dict)
-        and str(item.get("schema_name") or "").casefold() == schema_key
-        and str(item.get("object_name") or "").casefold() == table_key
-        and item.get("column_name")
-    }
-    from app.analysis.business_rule_dsl import BusinessRuleDslError, validate_business_rule_dsl
+    from app.analysis.business_rule_dsl import BusinessRuleDslError
     from app.analysis.formula_registry import formula_fingerprint
     try:
-        validated = validate_business_rule_dsl(definition, available_columns)
-    except BusinessRuleDslError as exc:
+        validated = _validate_business_rule_definition(record["snapshot"], request.definition)
+    except (BusinessRuleDslError, ValueError) as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return {
-        "valid": True,
-        "validated_definition": validated,
+        "valid": True, "validated_definition": validated,
         "schema_fingerprint": formula_fingerprint(record["snapshot"]),
-        "snapshot_id": record["id"],
-        "execution_ready": False,
+        "snapshot_id": record["id"], "execution_ready": False,
         "status": "validation_only",
+    }
+
+
+@app.post("/api/database/business-rules/candidates", status_code=201)
+def create_business_rule_candidate(request: BusinessRuleCandidateRequest):
+    """Store a validated hypothesis; candidates are never executable before approval."""
+    source = _database_identity(request)
+    record = store.latest_snapshot_record_for_source(source)
+    if record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    from app.analysis.business_rule_dsl import BusinessRuleDslError
+    from app.analysis.formula_registry import formula_fingerprint
+    try:
+        validated = _validate_business_rule_definition(record["snapshot"], request.definition)
+        fingerprint = formula_fingerprint(record["snapshot"])
+        candidate_id = store.save_business_rule_candidate(
+            source, fingerprint, validated, request.evidence,
+            request.candidate_name, request.proposed_by,
+        )
+    except (BusinessRuleDslError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return {
+        "saved": True, "candidate_id": candidate_id, "status": "candidate",
+        "execution_ready": False, "schema_fingerprint": fingerprint,
+        "snapshot_id": record["id"],
+    }
+
+
+@app.get("/api/database/business-rules/candidates")
+def list_business_rule_candidates(host: str, database: str, port: int = 1433):
+    source = {"host": host, "port": port, "database": database}
+    record = store.latest_snapshot_record_for_source(source)
+    if record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    from app.analysis.formula_registry import formula_fingerprint
+    fingerprint = formula_fingerprint(record["snapshot"])
+    return {
+        "candidates": store.get_business_rule_candidates(source, fingerprint),
+        "schema_fingerprint": fingerprint, "snapshot_id": record["id"],
+    }
+
+
+@app.post("/api/database/business-rules/candidates/{candidate_id}/approve")
+def approve_business_rule_candidate(candidate_id: int, request: BusinessRuleApprovalRequest):
+    source = _database_identity(request)
+    record = store.latest_snapshot_record_for_source(source)
+    if record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    from app.analysis.business_rule_dsl import BusinessRuleDslError
+    from app.analysis.formula_registry import formula_fingerprint
+    fingerprint = formula_fingerprint(record["snapshot"])
+    candidates = store.get_business_rule_candidates(source, statuses=("candidate",))
+    candidate = next((item for item in candidates if item["id"] == candidate_id), None)
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="business_rule_candidate_not_found")
+    if candidate["schema_fingerprint"] != fingerprint:
+        store.set_business_rule_candidate_status(
+            source, candidate_id, candidate["schema_fingerprint"], "stale"
+        )
+        raise HTTPException(status_code=409, detail="business_rule_candidate_schema_changed")
+    try:
+        _validate_business_rule_definition(record["snapshot"], candidate["definition"])
+    except (BusinessRuleDslError, ValueError) as exc:
+        store.set_business_rule_candidate_status(
+            source, candidate_id, fingerprint, "stale"
+        )
+        raise HTTPException(status_code=409, detail="business_rule_candidate_requires_revalidation") from exc
+    if not store.set_business_rule_candidate_status(
+        source, candidate_id, fingerprint, "approved", request.approved_by
+    ):
+        raise HTTPException(status_code=409, detail="business_rule_candidate_state_changed")
+    return {
+        "approved": True, "candidate_id": candidate_id,
+        "status": "approved", "execution_ready": False,
     }
 
 
