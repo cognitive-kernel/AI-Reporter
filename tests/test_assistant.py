@@ -1565,3 +1565,91 @@ def test_approved_business_rule_context_includes_compiled_catalog_bound_fragment
     assert context[0]["compiled"]["measure_sql"] == "[UnitPrice] * [Quantity]"
     assert context[0]["compiled"]["where_sql"] == "[Status] = ?"
     assert context[0]["compiled"]["execution_ready"] is False
+
+
+
+def test_assistant_enforces_selected_approved_business_rule_before_query_execution(
+    tmp_path, monkeypatch,
+):
+    from app.analysis.formula_registry import formula_fingerprint
+    from app.knowledge.store import KnowledgeStore
+    from app.services import assistant as assistant_module
+
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    snapshot = {
+        "source": source,
+        "catalog": {
+            "objects": [{
+                "schema_name": "dbo", "name": "OrderLine",
+                "type_desc": "USER_TABLE",
+            }],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+            ],
+            "foreign_keys": [],
+        },
+        "coverage": {"complete": True},
+    }
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {
+            "op": "multiply",
+            "left": {"op": "column", "name": "UnitPrice"},
+            "right": {"op": "column", "name": "Quantity"},
+        },
+        "conditions": [{
+            "op": "eq", "left": {"op": "column", "name": "Status"},
+            "right": "Approved",
+        }],
+        "unit": {"code": "item"},
+        "currency": {"code": "USD"},
+    }
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    fingerprint = formula_fingerprint(snapshot)
+    rule_id = store.save_business_rule_candidate(
+        source, fingerprint, definition, {"method": "test"}, "approved_line_total"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, rule_id, fingerprint, "approved", "data-owner"
+    )
+
+    executed = []
+    def fake_execute(connection, sql, max_rows, timeout, parameters):
+        executed.append((sql, parameters))
+        return {
+            "sql": sql, "columns": ["Total"], "rows": [{"Total": 10}],
+            "row_count": 1, "truncated": False,
+        }
+
+    monkeypatch.setattr(assistant_module, "execute_select", fake_execute)
+    sql = (
+        "SELECT SUM(UnitPrice * Quantity) AS Total "
+        "FROM dbo.OrderLine WHERE Status = ?"
+    )
+    ollama = FakeOllama([
+        json.dumps({
+            "sql": sql,
+            "parameters": ["Approved"],
+            "business_rule_ids": [rule_id],
+            "explanation": "Approved line total",
+            "chart": None,
+        }),
+        "مجموع مبلغ محاسبه‌شده برابر ۱۰ است.",
+    ])
+
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=store
+    ).answer(FakeConnection(), "مجموع مبلغ ردیف‌های تأییدشده", snapshot)
+
+    assert len(executed) == 1
+    assert executed[0] == (sql, ["Approved"])
+    assert result["data"]["business_rule_validation"][0]["id"] == rule_id
+    assert result["data"]["business_rule_validation"][0]["conformance"]["valid"] is True
+    assert any("compiled business-rule" in message["content"]
+               for message in ollama.messages[0] if message["role"] == "user")
