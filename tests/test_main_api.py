@@ -70,7 +70,7 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
         f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
     )["table_count"] == 0
     assert response.json()["profile_summary"]["semantic_map_version"] == (
-        f"semantic_map_v3:{main.DataProfiler.VERSION}"
+        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
     )
     profile_response = client.get("/api/database/profile")
     assert profile_response.status_code == 200
