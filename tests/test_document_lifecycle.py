@@ -307,8 +307,8 @@ def test_live_lifecycle_scan_returns_only_grouped_status_frequencies(monkeypatch
     }]
     assert "GROUP BY" in captured["sql"]
     assert "COUNT_BIG(*)" in captured["sql"]
-    assert "SELECT TOP (14)" in captured["sql"]
-    assert captured["max_rows"] == 14
+    assert "SELECT TOP (9)" in captured["sql"]
+    assert captured["max_rows"] == 9
     assert result["validated_transition_count"] == 0
     assert result["transition_order_validated"] is False
     assert result["persisted"] is False
@@ -371,7 +371,7 @@ def test_live_lifecycle_scan_detects_distinct_value_truncation(monkeypatch):
             "rows": [
                 {"status_value": f"State{i}", "row_count": 1,
                  "first_seen": None, "last_seen": None}
-                for i in range(14)
+                for i in range(9)
             ],
             "truncated": False,
         }
@@ -385,7 +385,7 @@ def test_live_lifecycle_scan_detects_distinct_value_truncation(monkeypatch):
 
     assert result["complete"] is False
     assert result["status_tables"][0]["distinct_values_truncated"] is True
-    assert len(result["status_tables"][0]["status_values"]) == 13
+    assert len(result["status_tables"][0]["status_values"]) == 8
 
 
 
@@ -408,3 +408,9 @@ def test_live_lifecycle_scan_does_not_claim_complete_when_no_safe_state_column_e
     assert result["complete"] is False
     assert result["skipped_sensitive_or_unavailable_column_count"] == 1
     assert result["validated_transition_count"] == 0
+
+
+
+def test_live_lifecycle_scan_redacts_unbounded_category_labels():
+    assert document_lifecycle._safe_status_label("x" * 49) is None
+    assert document_lifecycle._safe_status_label("state_01") == "state_01"
