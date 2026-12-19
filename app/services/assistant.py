@@ -871,6 +871,68 @@ class DatabaseAssistant:
         )
         return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
 
+    @staticmethod
+    def _asks_data_value_location(question):
+        """Detect requests to locate a concept in stored values, not object names."""
+        normalized = str(question or "").replace("ي", "ی").replace("ك", "ک").casefold()
+        return any(term in normalized for term in (
+            "ثبت", "ذخیره", "داده", "محتوا", "مقدار", "داخل", "وجود دارد",
+            "recorded", "stored", "contained", "contains", "data value",
+            "in the data", "inside",
+        ))
+
+    @staticmethod
+    def _format_live_data_search_result(search_result):
+        """Present only live match evidence; never infer matches from object names."""
+        matches = search_result.get("matches") or []
+        complete = bool(search_result.get("complete"))
+        terms = search_result.get("terms_used") or []
+        lines = []
+        for index, item in enumerate(matches, start=1):
+            columns = ", ".join(
+                f"[{column.get('column')}]"
+                for column in item.get("matched_columns", [])
+            )
+            matched_terms = ", ".join(item.get("matched_terms") or [])
+            lines.append(
+                f"{index}. [{item.get('schema')}].[{item.get('table')}] — "
+                f"ستون‌های دارای تطبیق: {columns} — اصطلاحات منطبق: {matched_terms}"
+            )
+
+        if matches:
+            answer = "تطبیق واقعی در محتوای داده‌های دیتابیس پیدا شد:"
+            answer += "\\n" + "\\n".join(lines)
+        elif complete:
+            answer = (
+                "در محتوای ستون‌های متنیِ قابل جست‌وجو، برای اصطلاحات استخراج‌شده "
+                "هیچ تطبیقی پیدا نشد."
+            )
+        else:
+            answer = (
+                "تا این مرحله تطبیق قطعی پیدا نشد؛ اسکن داده‌ها کامل نشده است و "
+                "نمی‌توان نتیجه منفی قطعی اعلام کرد."
+            )
+
+        coverage = (
+            f"پوشش اسکن: {search_result.get('scanned_table_count', 0)} از "
+            f"{search_result.get('eligible_table_count', 0)} جدول دارای ستون متنی؛ "
+            f"{search_result.get('failed_table_count', 0)} خطای اسکن."
+        )
+        answer += "\\n" + coverage
+        if not complete:
+            answer += "\\nنتیجه ناقص است و نباید به‌عنوان نبود داده تلقی شود."
+        return {
+            "answer": answer,
+            "sql": None,
+            "data": {
+                "source": "live_sql_server_data_value_search",
+                "live_data_search": search_result,
+                "search_terms": terms,
+                "raw_values_disclosed": False,
+            },
+            "chart": None,
+        }
+
     def _discover_table_role(self, connection, question, snapshot):
         corrections = (
             self._semantic_memory_context(snapshot.get("source"))
@@ -882,7 +944,7 @@ class DatabaseAssistant:
         )
         from app.analysis.question_dictionary import question_fingerprint
         cache_key = (
-            "semantic_discovery_v7:" + question_fingerprint(question)
+            "semantic_discovery_v8:" + question_fingerprint(question)
             + ":" + correction_fingerprint
         )
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
@@ -1006,6 +1068,46 @@ class DatabaseAssistant:
                 reverse=True,
             )
             ranked_candidates = ranked_candidates[:max(candidate_limit, 80)]
+
+        # Value-location questions require live inspection of stored values.
+        # Catalog names and structural hypotheses are never accepted as matches.
+        if self._asks_data_value_location(question):
+            from app.analysis.live_data_search import search_profiled_data_for_terms
+            if not expanded_terms:
+                search_result = {
+                    "method": "live_parameterized_text_data_search_v1",
+                    "status": "no_search_terms",
+                    "terms_used": [],
+                    "eligible_table_count": 0,
+                    "scanned_table_count": 0,
+                    "matched_table_count": 0,
+                    "failed_table_count": 0,
+                    "complete": False,
+                    "matches": [],
+                    "raw_values_disclosed": False,
+                }
+            else:
+                try:
+                    search_result = search_profiled_data_for_terms(
+                        connection, profile, expanded_terms,
+                        timeout=self.timeout, snapshot=snapshot,
+                    )
+                except Exception as exc:
+                    search_result = {
+                        "method": "live_parameterized_text_data_search_v1",
+                        "status": "unavailable",
+                        "error_type": type(exc).__name__,
+                        "terms_used": expanded_terms,
+                        "eligible_table_count": 0,
+                        "scanned_table_count": 0,
+                        "matched_table_count": 0,
+                        "failed_table_count": 1,
+                        "complete": False,
+                        "matches": [],
+                        "raw_values_disclosed": False,
+                    }
+            return self._format_live_data_search_result(search_result)
+
         dictionary_entries = []
         if self.knowledge_store and self.snapshot_id is not None:
             from app.analysis.question_dictionary import relevant_dictionary_entries
