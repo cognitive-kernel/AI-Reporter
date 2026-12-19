@@ -130,3 +130,20 @@ def test_compiler_rejects_effective_date_without_temporal_timezone_evidence():
             definition, COLUMNS,
             effective_date_range=("2026-01-01", "2027-01-01"),
         )
+
+
+
+@pytest.mark.parametrize("date_range", [
+    ("2026-02-01", "2026-01-01"),
+    ("2026-01-01T00:00:00Z", "2026-02-01T00:00:00"),
+    ("not-a-date", "2027-01-01"),
+])
+def test_compiler_rejects_invalid_or_non_increasing_effective_date_ranges(date_range):
+    definition = _definition(
+        effective_date={"column": "EffectiveAt", "timezone": "UTC"}
+    )
+
+    with pytest.raises(BusinessRuleCompileError):
+        compile_business_rule(
+            definition, COLUMNS, effective_date_range=date_range
+        )
