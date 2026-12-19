@@ -502,7 +502,7 @@ class DatabaseAssistant:
                                     lifecycle_evidence,
                                     timeout=min(int(self.timeout), 5),
                                     max_elapsed_seconds=30,
-                                    max_queries=20,
+                                    max_queries=12,
                                 )
                             )
                         except Exception as exc:
