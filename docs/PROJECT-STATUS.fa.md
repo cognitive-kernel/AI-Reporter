@@ -1,10 +1,10 @@
 # وضعیت فنی پروژه AI-Reporter
 
-آخرین به‌روزرسانی: 2026-12-16  
+آخرین به‌روزرسانی: 2026-12-19  
 شاخه: `feature/independent-sqlserver-assistant`  
 Pull Request: [#1](https://github.com/cognitive-kernel/AI-Reporter/pull/1)  
 وضعیت PR: باز و Draft؛ ادغام در `main` انجام نشده است.  
-آخرین CI برای commit کد `0565ada5e3e05ae3d27680af0ed844d09d628c43` در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 274 passed، 5 live skipped، پوشش 85.10٪ و Ruff موفق. آزمون زنده SQL Server/Ollama هنوز اجرا نشده است.
+آخرین CI کد در commit `547e6032b521a04b2371c0474b36cd586424c84a` و اجرای [50441619406](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50441619406) در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد: 296 passed، 5 live skipped، پوشش 82.64٪ و Ruff موفق. پنج تست زنده SQL Server/Ollama به دلیل نبود متغیرهای محیطی اجرا نشدند.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
@@ -504,4 +504,4 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - تست جدید برای اثر اختیاری تطبیق دقیق و حفظ نام‌استقلالی در سؤال بدون تطبیق اضافه شد.
 - commit کد: `547e6032b521a04b2371c0474b36cd586424c84a`.
 - commit سند نقشه راه: `21a6abf096a33043e1fdd0816801a50c3c4d13f6`.
-- CI برای commit کد در اجرای شماره 50441619406 در حال اجراست؛ هیچ ادعایی درباره موفقیت تست‌های زنده SQL Server/Ollama ثبت نشده است.
+- CI کد در اجرای شماره 50441619406 در هر چهار محیط موفق شد: 296 passed، 5 live skipped، پوشش 82.64٪ و Ruff موفق. پنج تست زنده به اتصال SQL Server و Ollama نیاز دارند و اجرا نشده‌اند.
