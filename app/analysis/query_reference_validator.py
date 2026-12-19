@@ -56,9 +56,6 @@ def validate_query_references(sql, snapshot):
         raise UnknownDatabaseReference("Exactly one query is required for catalog validation")
 
     objects, columns = _catalog_objects(snapshot)
-    if not objects:
-        raise UnknownDatabaseReference("The database snapshot contains no table or view identities")
-
     tree = statements[0]
     cte_names = {
         str(cte.alias_or_name).casefold()
@@ -159,8 +156,9 @@ def validate_query_references(sql, snapshot):
             continue
 
         if not referenced:
-            # Scalar expressions such as SELECT 1 have no catalog column references.
-            continue
+            raise UnknownDatabaseReference(
+                f"Unqualified column cannot be validated without a referenced catalog object: {name}"
+            )
         if not any(name.casefold() in columns.get(identity, set())
                    for identity in set(referenced)):
             raise UnknownDatabaseReference(
