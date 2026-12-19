@@ -94,3 +94,40 @@ def test_semantic_memory_preserves_case_sensitive_database_identity(tmp_path):
     store.save_semantic_correction(upper, "table", "dbo.T1", "sales_header")
 
     assert store.get_semantic_corrections(lower) == []
+
+
+
+def test_latest_snapshot_is_selected_independently_for_each_database(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first_source = {"host": "SQL01", "port": 1433, "database": "Finance"}
+    second_source = {"host": "sql02", "port": 1433, "database": "Finance"}
+    first_id = store.save_snapshot({"source": first_source, "catalog": {"version": 1}})
+    store.save_snapshot({"source": second_source, "catalog": {"version": 2}})
+    newest_first_id = store.save_snapshot(
+        {"source": {"host": "sql01", "port": 1433, "database": "Finance"},
+         "catalog": {"version": 3}}
+    )
+
+    record = store.latest_snapshot_record_for_source(first_source)
+
+    assert record["id"] == newest_first_id
+    assert record["id"] != first_id
+    assert record["snapshot"]["catalog"]["version"] == 3
+    assert store.latest_snapshot_record_for_source(second_source)["snapshot"]["catalog"] == {
+        "version": 2
+    }
+
+
+def test_latest_snapshot_for_source_does_not_match_another_database_or_case(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    store.save_snapshot({
+        "source": {"host": "sql01", "port": 1433, "database": "Finance"},
+        "catalog": {},
+    })
+
+    assert store.latest_snapshot_record_for_source({
+        "host": "sql01", "port": 1433, "database": "finance"
+    }) is None
+    assert store.latest_snapshot_record_for_source({
+        "host": "sql02", "port": 1433, "database": "Finance"
+    }) is None
