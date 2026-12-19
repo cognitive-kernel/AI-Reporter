@@ -1,0 +1,201 @@
+from app.analysis.relationship_validator import validate_sample_value_relationships
+
+
+class FakeCursor:
+    def __init__(self, counts=None, fail=False):
+        self.counts = list(counts or [3, 3, (3, 3, 3, 1, 1)])
+        self.fail = fail
+        self.calls = []
+        self.closed = False
+
+    def execute(self, sql, params):
+        if self.fail:
+            raise RuntimeError("query failed")
+        self.calls.append((sql, tuple(params)))
+
+    def fetchone(self):
+        value = self.counts.pop(0)
+        return value if isinstance(value, tuple) else (value,)
+
+    def close(self):
+        self.closed = True
+
+
+class FakeConnection:
+    def __init__(self, cursor):
+        self.value = cursor
+        self.timeout = None
+
+    def cursor(self):
+        return self.value
+
+
+def _evidence():
+    sampled = [
+        {"table_id": "T1", "schema": "s", "table": "x", "column": "A1",
+         "values": {"101", "102", "103"}, "raw_values": {
+             "101": 101, "102": 102, "103": 103,
+         }},
+        {"table_id": "T2", "schema": "s", "table": "y", "column": "B7",
+         "values": {"101", "102", "103"}, "raw_values": {
+             "101": 101, "102": 102, "103": 103,
+         }},
+    ]
+    evidence = {"relationships": [{
+        "from_table_id": "T1", "to_table_id": "T2",
+        "from_table": {"schema": "s", "table": "x", "column": "A1", "data_type": "int", "distinct_count": 3, "distinct_ratio": 1.0},
+        "to_table": {"schema": "s", "table": "y", "column": "B7", "data_type": "int", "distinct_count": 3, "distinct_ratio": 1.0},
+        "evidence_type": "sampled_value_overlap",
+        "shared_distinct_value_count": 3,
+        "verified": False,
+    }]}
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "x"},
+            {"schema_name": "s", "table_name": "y"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": "x", "column_name": "A1"},
+            {"schema_name": "s", "object_name": "y", "column_name": "B7"},
+        ],
+    }}
+    return sampled, evidence, snapshot
+
+
+def test_validates_opaque_column_relationship_against_all_sampled_values():
+    sampled, evidence, snapshot = _evidence()
+    cursor = FakeCursor()
+
+    connection = FakeConnection(cursor)
+    result = validate_sample_value_relationships(
+        connection, sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is True
+    assert link["confidence"] == "medium"
+    assert link["validation_status"] == "validated_read_only_join"
+    assert link["validation"]["left_to_right_sample_coverage"] == 1.0
+    assert link["validation"]["right_to_left_sample_coverage"] == 1.0
+    assert result["validated_relationship_count"] == 1
+    assert link["validation"]["join_cardinality"] == {
+        "matched_row_pairs": 3,
+        "source_distinct_values": 3,
+        "target_distinct_values": 3,
+        "max_target_rows_per_value": 1,
+        "max_source_rows_per_value": 1,
+    }
+    assert link["validation"]["target_row_multiplication_detected"] is False
+    assert len(cursor.calls) == 3
+    assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
+    assert all("101" not in sql for sql, _ in cursor.calls)
+    assert cursor.calls[0][1] == (101, 102, 103)
+    assert cursor.calls[1][1] == (101, 102, 103)
+    assert cursor.calls[2][1] == (101, 102, 103, 101, 102, 103, 101, 102, 103)
+    assert "101" not in repr(result)
+    assert connection.timeout == 5
+    assert cursor.closed is True
+
+
+def test_detects_orphaned_values_in_one_direction():
+    sampled, evidence, snapshot = _evidence()
+    sampled[0]["values"].add("104")
+    sampled[0]["raw_values"]["104"] = 104
+    cursor = FakeCursor(counts=[3, 3, (3, 3, 3, 1, 1)])
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is False
+    assert link["validation_status"] == "probable_only_live_join_not_confirmed"
+    assert link["validation"]["left_to_right_sample_coverage"] == 0.75
+    assert link["validation"]["left_to_right_orphan_count"] == 1
+    assert link["confidence_assessment"]["contradiction_count"] == 1
+    assert link["confidence"] != "high"
+    assert cursor.calls[0][1] == (101, 102, 103, 104)
+
+
+def test_rejects_columns_not_present_in_catalog_without_running_sql():
+    sampled, evidence, snapshot = _evidence()
+    snapshot["catalog"]["columns"] = snapshot["catalog"]["columns"][:1]
+    cursor = FakeCursor()
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    assert result["relationships"][0]["validation_status"] == "rejected_catalog_identity"
+    assert cursor.calls == []
+
+
+def test_query_failure_keeps_relationship_unverified():
+    sampled, evidence, snapshot = _evidence()
+    cursor = FakeCursor(fail=True)
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    assert result["relationships"][0]["validation_status"] == "query_failed"
+    assert result["relationships"][0]["verified"] is False
+    assert result["relationships"][0]["validation_error_type"] == "RuntimeError"
+
+
+def test_high_fanout_join_match_remains_ambiguous_and_unverified():
+    sampled, evidence, snapshot = _evidence()
+    evidence["relationships"][0]["max_shared_value_fanout"] = 3
+    cursor = FakeCursor()
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["validation_status"] == "ambiguous_shared_value_fanout"
+    assert link["verified"] is False
+    assert link["confidence"] == "low"
+    assert link["confidence_assessment"]["contradiction_count"] == 1
+    assert result["validated_relationship_count"] == 0
+
+
+
+def test_reports_target_side_row_multiplication_for_sampled_join_values():
+    sampled, evidence, snapshot = _evidence()
+    cursor = FakeCursor(counts=[3, 3, (7, 3, 3, 4, 1)])
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is True
+    assert link["validation"]["target_row_multiplication_detected"] is True
+    assert link["validation"]["sampled_join_shape"] == "one_to_many"
+    assert link["validation"]["join_cardinality"]["matched_row_pairs"] == 7
+    assert link["validation"]["join_cardinality"]["max_target_rows_per_value"] == 4
+    assert link["validation"]["join_cardinality"]["max_source_rows_per_value"] == 1
+    assert link["validation"]["cardinality_scope"] == "sampled_source_values_only"
+    assert len(cursor.calls) == 3
+    assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
+    assert cursor.calls[2][1] == (
+        101, 102, 103, 101, 102, 103, 101, 102, 103
+    )
+    assert "101" not in repr(result)
+
+
+
+def test_reports_source_side_row_multiplication_for_sampled_join_values():
+    sampled, evidence, snapshot = _evidence()
+    cursor = FakeCursor(counts=[3, 3, (7, 3, 3, 1, 4)])
+
+    result = validate_sample_value_relationships(
+        FakeConnection(cursor), sampled, evidence, snapshot,
+    )
+
+    validation = result["relationships"][0]["validation"]
+    assert validation["target_row_multiplication_detected"] is False
+    assert validation["source_row_multiplication_detected"] is True
+    assert validation["sampled_join_shape"] == "many_to_one"
+    assert validation["join_cardinality"]["max_source_rows_per_value"] == 4

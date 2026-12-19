@@ -45,3 +45,46 @@ AI-Reporter با هدف شناخت دیتابیس‌های ناشناخته SQL 
 ## وضعیت
 
 این مخزن در حال توسعه است. سند معماری، هدف و معیارهای پذیرش را مشخص می‌کند و به‌تنهایی به معنی پیاده‌سازی یا تکمیل همه قابلیت‌ها نیست. وضعیت واقعی هر قابلیت باید با کد، تست و پذیرش عملی روی SQL Server سنجیده شود.
+
+## راه‌اندازی محلی در Windows
+
+پیش‌نیازها:
+- Python 3.11 یا جدیدتر
+- Microsoft ODBC Driver for SQL Server
+- Ollama محلی با حداقل یک مدل chat نصب‌شده
+- حساب SQL Server اختصاصی با مجوزهای حداقلی metadata و SELECT
+
+اجرای محیط توسعه از PowerShell:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+Copy-Item .env.example .env
+uvicorn app.main:app --host 127.0.0.1 --port 8765
+```
+
+سپس رابط کاربری را در `http://127.0.0.1:8765` باز کنید. مستندات API در مسیر `/docs` در دسترس است.
+
+## APIهای فعلی
+
+- `GET /api/health`: وضعیت Ollama، مدل‌ها، سخت‌افزار و درایورهای ODBC.
+- `GET /api/settings`, `PUT /api/settings`, `DELETE /api/settings`: تنظیمات محلی؛ رمز عبور write-only است.
+- `GET /api/sources`, `POST /api/sources`: فهرست و ثبت منابع SQL Server.
+- `POST /api/sources/{source_id}/activate`, `DELETE /api/sources/{source_id}`: فعال‌سازی و حذف منبع.
+- `POST /api/sources/{source_id}/scan`, `GET /api/sources/{source_id}/knowledge`: اسکن و بازیابی snapshot همان منبع.
+- `POST /api/sources/{source_id}/ask`: پرسش از منبع ثبت‌شده.
+- `POST /api/reports/multi-source`: اجرای مستقل یک پرسش روی ۲ تا ۱۰ منبع ثبت‌شده. حالت پیش‌فرض نتایج را جداگانه ارائه می‌کند. در صورت ارسال `aggregation_contract`، رابط/API می‌تواند برای هر منبع ستون `SUM` و ابعاد متناظر، واحد، ارز، مقیاس و دانه‌بندی را صریحاً تأیید کند؛ موتور فقط خروجی‌های `SUM` کامل و دارای provenance منطبق را، پس از تأیید عدم هم‌پوشانی داده منابع، تجمیع می‌کند. هیچ تبدیل واحد/ارز یا تجمیع `AVG`/`COUNT` در این نسخه انجام نمی‌شود و قرارداد تأییدشده فقط برای همان اجرای گزارش معتبر است.
+- `POST /api/database/scan`, `GET /api/database/knowledge`, `GET /api/database/profile`: مسیر اتصال مستقیم و snapshot عمومی آن.
+- `GET /api/database/semantic-memory`, `POST /api/database/semantic-memory`: مشاهده و ثبت اصلاح معنایی با محدوده دیتابیس.
+- `POST /api/assistant/ask`: پرسش از اتصال مستقیم و گزارش کنترل‌شده.
+
+## امنیت و محدودیت‌های اجرایی
+
+`ApplicationIntent=ReadOnly` به‌تنهایی مرز امنیتی نیست. حساب SQL Server باید در خود سرور فقط مجوزهای لازم برای مشاهده metadata و اجرای SELECT را داشته باشد؛ از حساب مدیر، `sysadmin` یا `db_owner` استفاده نکنید. کنترل AST در برنامه لایه دفاعی تکمیلی است و جایگزین مجوزهای دیتابیس نیست.
+
+رمزها فقط در مخزن امن سیستم‌عامل ذخیره می‌شوند؛ در صورت نبود backend امن، برنامه ذخیره‌سازی را رد می‌کند و به متن ساده fallback نمی‌کند. از API بدون احراز هویت در شبکه غیرقابل‌اعتماد استفاده نکنید. داده‌ای که برای خلاصه‌سازی به Ollama ارسال می‌شود باید با سیاست محرمانگی محیط سازگار باشد؛ برای داده حساس از Ollama محلی استفاده کنید.
+
+## پیگیری وضعیت و پذیرش
+
+وضعیت واقعی پیاده‌سازی، تست‌ها، محدودیت‌ها و کارهای باقی‌مانده در [سند وضعیت فنی پروژه](docs/PROJECT-STATUS.fa.md) ثبت می‌شود. اجرای موفق تست‌های خودکار به معنی پذیرش زنده روی SQL Server و Ollama مقصد نیست؛ راهنمای [آزمون پذیرش زنده](docs/LIVE-ACCEPTANCE.fa.md) را اجرا کنید.

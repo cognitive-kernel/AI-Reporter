@@ -1,0 +1,269 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app.knowledge import KnowledgeStore
+from app.settings_store import SettingsStore
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "store", KnowledgeStore(tmp_path / "test.sqlite3"))
+    return TestClient(main.app)
+
+
+def test_home_serves_local_ui(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "AI-Reporter" in response.text
+    assert "حافظه معنایی و اصلاح تشخیص‌ها" in response.text
+    assert "saveSemanticCorrection" in response.text
+    assert "پروفایل و شناخت معنایی" in response.text
+    assert "/api/database/profile" in response.text
+
+
+def test_knowledge_requires_a_completed_scan(client):
+    response = client.get("/api/database/knowledge")
+    assert response.status_code == 404
+
+
+def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
+    class FakeConnection:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    fake = FakeConnection()
+    monkeypatch.setattr(main, "connect", lambda credentials: fake)
+    monkeypatch.setattr(main, "inspect_database", lambda connection: {
+        "catalog": {"objects": [{"name": "Orders"}]},
+        "coverage": {"unavailable_count": 0}
+    })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda connection, snapshot, timeout: {
+        "method": "test", "results": [], "raw_values_disclosed": False
+    })
+    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot: {
+        "method": main.DataProfiler.VERSION, "indexed_table_count": 0,
+        "profiled_table_count": 0, "failed_table_count": 0,
+        "truncated": False, "raw_values_disclosed": False, "tables": [],
+    })
+    import app.analysis.semantic_map as semantic_map_module
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot: {
+        "method": semantic_map_module.VERSION, "table_count": 0,
+        "business_concept_hypothesis_count": 0,
+        "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
+    })
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "not-persisted"
+    })
+    assert response.status_code == 200
+    snapshot = main.store.latest_snapshot()
+    assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
+    assert "password" not in snapshot
+    assert snapshot["constraint_validation"]["method"] == "test"
+    assert main.store.get_cached_analysis(
+        response.json()["snapshot_id"], "table_profile", main.DataProfiler.VERSION
+    )["method"] == main.DataProfiler.VERSION
+    assert main.store.get_cached_analysis(
+        response.json()["snapshot_id"], "semantic_map",
+        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
+    )["table_count"] == 0
+    assert response.json()["profile_summary"]["semantic_map_version"] == (
+        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
+    )
+    profile_response = client.get("/api/database/profile")
+    assert profile_response.status_code == 200
+    assert profile_response.json()["profile_summary"]["indexed_table_count"] == 0
+    assert fake.closed is True
+
+
+def test_question_rejects_snapshot_for_another_database(client):
+    main.store.save_snapshot({"source": {
+        "host": "sql01", "port": 1433, "database": "Reporting"
+    }, "catalog": {}})
+    response = client.post("/api/assistant/ask", json={
+        "host": "sql02", "port": 1433, "database": "Other",
+        "username": "reader", "password": "secret",
+        "model": "installed-model", "question": "تعداد سفارش‌ها"
+    })
+    assert response.status_code == 409
+
+
+def test_question_rejects_uninstalled_model(client, monkeypatch):
+    main.store.save_snapshot({"source": {
+        "host": "sql01", "port": 1433, "database": "Reporting"
+    }, "catalog": {}})
+    monkeypatch.setattr(main.ollama, "health", lambda: {
+        "available": True, "models": [{"name": "known-model"}]
+    })
+    response = client.post("/api/assistant/ask", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "secret",
+        "model": "missing-model", "question": "تعداد سفارش‌ها"
+    })
+    assert response.status_code == 400
+
+
+
+def test_scan_returns_bad_request_when_sql_connection_fails(client, monkeypatch):
+    monkeypatch.setattr(
+        main, "connect",
+        lambda credentials: (_ for _ in ()).throw(main.SqlServerError("connection failed"))
+    )
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password"
+    })
+    assert response.status_code == 400
+    assert response.json()["detail"] == "connection failed"
+
+
+def test_saved_preferences_keep_password_only_in_os_credential_vault(
+    client, tmp_path, monkeypatch,
+):
+    class FakeVault:
+        password = None
+
+        def set_password(self, service, username, password):
+            self.password = password
+
+        def get_password(self, service, username):
+            return self.password
+
+    vault = FakeVault()
+    monkeypatch.setattr(main, "preferences", SettingsStore(tmp_path / "prefs.sqlite3"))
+    monkeypatch.setattr(main, "_vault", lambda: vault)
+    monkeypatch.setattr(main, "ollama", object())
+
+    response = client.put("/api/settings", json={
+        "host": "sql01",
+        "database": "Reporting",
+        "username": "reader",
+        "password": "do-not-store-in-sqlite",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["has_password"] is True
+    assert vault.password == "do-not-store-in-sqlite"
+    saved = main.preferences.load()
+    assert "password" not in saved
+    assert "do-not-store-in-sqlite" not in repr(saved)
+
+
+def test_semantic_correction_api_is_database_scoped_and_persistent(client):
+    payload = {
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "object_type": "table", "object_key": "dbo.T041",
+        "confirmed_role": "sales_header", "note": "confirmed by data owner",
+    }
+
+    saved = client.post("/api/database/semantic-memory", json=payload)
+
+    assert saved.status_code == 200
+    assert saved.json()["saved"] is True
+    assert saved.json()["corrections"][0]["confirmed_role"] == "sales_header"
+
+    loaded = client.get(
+        "/api/database/semantic-memory",
+        params={"host": "sql01", "port": 1433, "database": "Reporting"},
+    )
+
+    assert loaded.status_code == 200
+    assert loaded.json()["corrections"][0]["object_key"] == "dbo.T041"
+
+    isolated = client.get(
+        "/api/database/semantic-memory",
+        params={"host": "sql02", "port": 1433, "database": "Reporting"},
+    )
+    assert isolated.json()["corrections"] == []
+
+
+def test_semantic_correction_api_rejects_unknown_object_type(client):
+    response = client.post("/api/database/semantic-memory", json={
+        "host": "sql01", "database": "Reporting",
+        "object_type": "database", "object_key": "Reporting",
+        "confirmed_role": "sales",
+    })
+    assert response.status_code == 422
+
+
+def test_scan_does_not_publish_snapshot_when_profiling_fails(client, monkeypatch):
+    class FakeConnection:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+    monkeypatch.setattr(main, "connect", lambda credentials: connection)
+    monkeypatch.setattr(main, "inspect_database", lambda conn: {
+        "catalog": {"table_details": [], "columns": [], "foreign_keys": []},
+        "coverage": {"unavailable_count": 0},
+    })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        main.DataProfiler, "profile",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("profile failed")),
+    )
+
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password",
+    })
+
+    assert response.status_code == 400
+    assert main.store.latest_snapshot() is None
+    assert connection.closed is True
+
+
+def test_business_formula_api_requires_current_catalog_and_persists_confirmed_definition(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+            ],
+        },
+    })
+    payload = {
+        **source, "schema_name": "dbo", "table_name": "OrderLine",
+        "formula_name": "line_total",
+        "expression": "[UnitPrice] * [Quantity]",
+        "note": "تأییدشده توسط مالک داده",
+    }
+
+    saved = client.post("/api/database/business-formulas", json=payload)
+
+    assert saved.status_code == 201
+    assert saved.json()["saved"] is True
+    assert saved.json()["formula"]["status"] == "user_confirmed"
+    assert saved.json()["formula"]["referenced_columns"] == ["Quantity", "UnitPrice"]
+
+    loaded = client.get("/api/database/business-formulas", params=source)
+
+    assert loaded.status_code == 200
+    assert len(loaded.json()["formulas"]) == 1
+    assert loaded.json()["formulas"][0]["formula_name"] == "line_total"
+
+
+def test_business_formula_api_rejects_columns_outside_current_catalog(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [{"schema_name": "dbo", "object_name": "OrderLine",
+                         "column_name": "Amount", "data_type": "decimal"}],
+        },
+    })
+    response = client.post("/api/database/business-formulas", json={
+        **source, "schema_name": "dbo", "table_name": "OrderLine",
+        "formula_name": "invalid", "expression": "Amount * Missing",
+    })
+
+    assert response.status_code == 422
