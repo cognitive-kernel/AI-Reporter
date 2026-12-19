@@ -358,15 +358,18 @@ class KnowledgeStore:
             return []
         placeholders = ",".join("?" for _ in allowed_statuses)
         query = (
-            "SELECT id,schema_fingerprint,schema_name,table_name,candidate_name,definition,"
-            "evidence,version,status,proposed_by,approved_by,created_at,updated_at "
-            f"FROM business_rule_candidates WHERE database_key=? AND status IN ({placeholders})"
+            "SELECT f.id,f.schema_fingerprint,f.schema_name,f.table_name,f.candidate_name,f.definition,"
+            "f.evidence,f.version,f.status,f.proposed_by,f.approved_by,f.created_at,f.updated_at "
+            f"FROM business_rule_candidates f WHERE f.database_key=? AND f.status IN ({placeholders}) "
+            "AND f.id=(SELECT MAX(latest.id) FROM business_rule_candidates latest "
+            "WHERE latest.database_key=f.database_key AND latest.schema_name=f.schema_name "
+            "AND latest.table_name=f.table_name AND latest.candidate_name=f.candidate_name)"
         )
         params = [database_key, *allowed_statuses]
         if schema_fingerprint is not None:
-            query += " AND schema_fingerprint=?"
+            query += " AND f.schema_fingerprint=?"
             params.append(schema_fingerprint)
-        query += " ORDER BY id DESC LIMIT ?"
+        query += " ORDER BY f.id DESC LIMIT ?"
         params.append(max(1, min(int(limit), 500)))
         with self._connect() as db:
             rows = db.execute(query, params).fetchall()
