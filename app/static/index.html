@@ -72,6 +72,18 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 </div>
 <div class="actions"><button id="saveSemanticCorrection">ثبت اصلاح معنایی</button><button id="loadSemanticCorrections" class="secondary">نمایش اصلاحات ذخیره‌شده</button></div>
 <div id="semanticMemoryResult" class="muted"></div>
+<hr>
+<h3>تعریف و تأیید فرمول تجاری</h3>
+<p class="muted">فرمول فقط برای جدول و ستون‌های موجود در آخرین اسکن ثبت می‌شود. تأیید به معنی تعریف رسمی کاربر است؛ با تغییر ساختار دیتابیس، فرمول قدیمی خودکار معتبر تلقی نمی‌شود.</p>
+<div class="grid">
+<div><label>Schema</label><input id="formula_schema" value="dbo"></div>
+<div><label>نام جدول</label><input id="formula_table"></div>
+<div><label>نام معیار</label><input id="formula_name" placeholder="line_total"></div>
+<div><label>عبارت ریاضی با نام ستون‌ها</label><input id="formula_expression" placeholder="[UnitPrice] * [Quantity]"></div>
+<div><label>مستند تأیید (اختیاری)</label><input id="formula_note" maxlength="2000"></div>
+</div>
+<div class="actions"><button id="saveBusinessFormula">ثبت فرمول تأییدشده</button><button id="loadBusinessFormulas" class="secondary">نمایش فرمول‌های فعال</button></div>
+<div id="businessFormulaResult" class="muted"></div>
 </details>
 </section>
 <script>
@@ -278,6 +290,8 @@ $('ask').onclick=async()=>{try{
 function semanticSourceIdentity(){const source=selectedSource();return source?{host:source.host,port:source.port,database:source.database}:{host:credentials().host,port:credentials().port,database:credentials().database}}
 $('saveSemanticCorrection').onclick=async()=>{try{const identity=semanticSourceIdentity();const r=await api('/api/database/semantic-memory',{...identity,object_type:$('semantic_object_type').value,object_key:$('semantic_object_key').value,confirmed_role:$('semantic_confirmed_role').value,note:$('semantic_note').value});$('semanticMemoryResult').textContent='اصلاح ذخیره شد؛ تعداد اصلاحات فعال: '+r.corrections.length;$('loadSemanticCorrections').click()}catch(e){$('semanticMemoryResult').textContent=e.message}};
 $('loadSemanticCorrections').onclick=async()=>{try{const identity=semanticSourceIdentity(),q=new URLSearchParams({host:identity.host,port:String(identity.port),database:identity.database});const r=await api('/api/database/semantic-memory?'+q.toString());const lines=r.corrections.map(x=>x.object_type+' | '+x.object_key+' → '+x.confirmed_role+(x.note?' ('+x.note+')':''));$('semanticMemoryResult').textContent=lines.length?lines.join('\n'):'اصلاح ذخیره‌شده‌ای برای این دیتابیس وجود ندارد.'}catch(e){$('semanticMemoryResult').textContent=e.message}};
+$('saveBusinessFormula').onclick=async()=>{try{const identity=semanticSourceIdentity();const r=await api('/api/database/business-formulas',{...identity,schema_name:$('formula_schema').value,table_name:$('formula_table').value,formula_name:$('formula_name').value,expression:$('formula_expression').value,note:$('formula_note').value});$('businessFormulaResult').textContent='فرمول با نسخه '+r.formula.version+' ثبت شد و فقط برای همین جدول و ساختار دیتابیس معتبر است.';$('loadBusinessFormulas').click()}catch(e){$('businessFormulaResult').textContent=e.message}};
+$('loadBusinessFormulas').onclick=async()=>{try{const identity=semanticSourceIdentity(),q=new URLSearchParams({host:identity.host,port:String(identity.port),database:identity.database});const r=await api('/api/database/business-formulas?'+q.toString());const lines=r.formulas.map(x=>x.schema_name+'.'+x.table_name+' | '+x.formula_name+' = '+x.expression+' | v'+x.version);$('businessFormulaResult').textContent=lines.length?lines.join('\n'):'فرمول تأییدشده‌ای برای ساختار فعلی وجود ندارد.'}catch(e){$('businessFormulaResult').textContent=e.message}};
 $('source_select').addEventListener('change',()=>{$('loadSemanticCorrections').click();loadSavedScan()});
 async function initialize(){await loadSettings();await refreshHealth();await refreshSources();await loadSavedScan()}
 $('model').addEventListener('change',async()=>{if(!$('model').value)return;try{await api('/api/settings',settingsPayload(),'PUT');$('settingsResult').textContent='مدل انتخاب‌شده ذخیره شد.'}catch(e){$('settingsResult').textContent=e.message}});
