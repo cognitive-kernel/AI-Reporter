@@ -968,7 +968,7 @@ def test_discovery_query_evidence_preserves_sampled_join_cardinality():
         analysis, profile, {"catalog": {"foreign_keys": []}}
     )
 
-    sampled = evidence["sampled_value_relationships"][0]
+    sampled = evidence["sampled_relationship_hypotheses"][0]
     assert sampled["validation"]["target_row_multiplication_detected"] is True
     assert sampled["validation"]["sampled_join_shape"] == "one_to_many"
     assert sampled["validation"]["join_cardinality"]["max_target_rows_per_value"] == 4
