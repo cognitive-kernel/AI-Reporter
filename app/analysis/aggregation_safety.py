@@ -87,6 +87,7 @@ def _fk_matches_join(rows, equalities, alias_to_identity, target_alias):
             return False
     return True
 
+
 def validate_aggregate_join_safety(sql, snapshot):
     """Reject aggregate joins whose cardinality or measure grain is not proven.
 
