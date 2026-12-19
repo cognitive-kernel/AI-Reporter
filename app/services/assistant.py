@@ -760,7 +760,9 @@ class DatabaseAssistant:
                         "Generate exactly one read-only T-SQL SELECT. Never use DML, DDL, "
                         "EXEC, dynamic SQL, linked servers, or side effects. Do not invent "
                         "joins, measures, units, statuses, or business formulas. A role or "
-                        "formula marked as a hypothesis is not a verified fact. If the "
+                        "formula marked as a hypothesis is not a verified fact. Prefer a database view only "
+                "when its live_validation.status is validated; that check proves binding and permissions, "
+                "not business meaning. If the "
                         "requested calculation (for example profit) cannot be derived from "
                         "independent evidence, return sql:null and explain the precise missing "
                         "business definition or evidence. Use parameter placeholders for "
@@ -1642,6 +1644,16 @@ class DatabaseAssistant:
         analysis = analysis if isinstance(analysis, dict) else {}
         profile = profile if isinstance(profile, dict) else {}
         catalog = (snapshot or {}).get("catalog", {})
+        live_results = ((snapshot or {}).get("module_live_validation") or {}).get("results", [])
+        live_validation = {
+            (str(item.get("schema") or "").casefold(),
+             str(item.get("name") or "").casefold()): {
+                "status": item.get("status"),
+                "method": item.get("method"),
+                "error_type": item.get("error_type"),
+            }
+            for item in live_results if isinstance(item, dict)
+        }
         identities = profile.get("table_identity_map", {})
         profiles = {
             str(item.get("table_id")): item
@@ -1803,7 +1815,12 @@ class DatabaseAssistant:
             } | {
                 "projections": (module.get("projections") or [])[:40],
                 "catalog_dependencies": dependencies[:40],
-                "evidence_status": "static_definition_analysis_not_runtime_validation",
+                "live_validation": live_validation.get(
+                    (str(module.get("schema") or "").casefold(),
+                     str(module.get("name") or "").casefold()),
+                    {"status": "not_checked"},
+                ),
+                "evidence_status": "live_binding_check_is_not_business_semantic_validation",
             })
             if len(module_logic_evidence) >= 20:
                 break
