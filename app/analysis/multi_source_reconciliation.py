@@ -126,7 +126,10 @@ def _dimension_value(value):
 
 
 def _select_projection_map(sql):
-    tree = sqlglot.parse_one(sql, read="tsql")
+    from app.security import validate_read_only_query
+
+    safe_sql = validate_read_only_query(sql)
+    tree = sqlglot.parse_one(safe_sql, read="tsql")
     if not isinstance(tree, exp.Select):
         raise ValueError("Each source query must be one SELECT statement.")
     projections = {}
@@ -257,11 +260,15 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
     if len(source_ids) < 2 or len(set(source_ids)) != len(source_ids):
         return {**blocked, "reason": "At least two unique source IDs are required."}
 
+    result_items = list(results or [])
     result_by_id = {
         str(item.get("source_id")): item
-        for item in results or [] if isinstance(item, dict)
+        for item in result_items if isinstance(item, dict)
     }
-    if set(result_by_id) != set(source_ids):
+    if (
+        len(result_by_id) != len(result_items)
+        or set(result_by_id) != set(source_ids)
+    ):
         return {**blocked, "reason": "The result set does not match the requested sources."}
     if any(result_by_id[source_id].get("status") != "success" for source_id in source_ids):
         return {**blocked, "reason": "Every selected source must complete successfully."}
@@ -343,8 +350,9 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
             return {**blocked, "reason": "Every source must map identical semantic dimensions."}
         mapped_columns = [str(value or "").strip() for value in dimensions.values()]
         measure_column = str(mapping.get("measure_column") or "").strip()
+        raw_dimension_columns = [str(value or "") for value in dimensions.values()]
         if (
-            any(not value for value in mapped_columns)
+            any(not value or value != value.strip() for value in raw_dimension_columns)
             or len({value.casefold() for value in mapped_columns}) != len(mapped_columns)
             or measure_column.casefold() in {value.casefold() for value in mapped_columns}
         ):
