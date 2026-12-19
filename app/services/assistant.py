@@ -1290,6 +1290,31 @@ class DatabaseAssistant:
             "sampled_relationship_hypotheses": sampled_hypotheses,
             "module_logic_evidence": module_logic_evidence,
             "module_logic_evidence_count": len(module_logic_evidence),
+            "business_concept_live_validation": {
+                "method": (
+                    analysis.get("business_concept_live_validation") or {}
+                ).get("method"),
+                "results": [
+                    {
+                        key: item.get(key)
+                        for key in (
+                            "concept", "table_id", "schema", "table", "status",
+                            "row_count", "column_evidence", "validation_scope",
+                            "validated", "reason",
+                        )
+                        if item.get(key) is not None
+                    }
+                    for item in (
+                        (analysis.get("business_concept_live_validation") or {}).get(
+                            "results", []
+                        )
+                    )
+                    if isinstance(item, dict)
+                    and str(item.get("table_id") or "") in included_ids
+                ][:50],
+                "business_meaning_validated": False,
+                "raw_values_disclosed": False,
+            },
             "module_logic_limitations": (
                 module_analysis.get("limitations", [])
                 if module_logic_evidence else []
