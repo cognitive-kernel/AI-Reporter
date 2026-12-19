@@ -3,7 +3,7 @@ from app.analysis.relationship_validator import validate_sample_value_relationsh
 
 class FakeCursor:
     def __init__(self, counts=None, fail=False):
-        self.counts = list(counts or [3, 3, (3, 3, 3, 1)])
+        self.counts = list(counts or [3, 3, (3, 3, 3, 1, 1)])
         self.fail = fail
         self.calls = []
         self.closed = False
@@ -83,6 +83,7 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
         "source_distinct_values": 3,
         "target_distinct_values": 3,
         "max_target_rows_per_value": 1,
+        "max_source_rows_per_value": 1,
     }
     assert link["validation"]["target_row_multiplication_detected"] is False
     assert len(cursor.calls) == 3
@@ -90,7 +91,7 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
     assert all("101" not in sql for sql, _ in cursor.calls)
     assert cursor.calls[0][1] == (101, 102, 103)
     assert cursor.calls[1][1] == (101, 102, 103)
-    assert cursor.calls[2][1] == (101, 102, 103, 101, 102, 103)
+    assert cursor.calls[2][1] == (101, 102, 103, 101, 102, 103, 101, 102, 103)
     assert "101" not in repr(result)
     assert connection.timeout == 5
     assert cursor.closed is True
@@ -100,7 +101,7 @@ def test_detects_orphaned_values_in_one_direction():
     sampled, evidence, snapshot = _evidence()
     sampled[0]["values"].add("104")
     sampled[0]["raw_values"]["104"] = 104
-    cursor = FakeCursor(counts=[3, 3, (3, 3, 3, 1)])
+    cursor = FakeCursor(counts=[3, 3, (3, 3, 3, 1, 1)])
 
     result = validate_sample_value_relationships(
         FakeConnection(cursor), sampled, evidence, snapshot,
@@ -162,7 +163,7 @@ def test_high_fanout_join_match_remains_ambiguous_and_unverified():
 
 def test_reports_target_side_row_multiplication_for_sampled_join_values():
     sampled, evidence, snapshot = _evidence()
-    cursor = FakeCursor(counts=[3, 3, (7, 3, 3, 4)])
+    cursor = FakeCursor(counts=[3, 3, (7, 3, 3, 4, 1)])
 
     result = validate_sample_value_relationships(
         FakeConnection(cursor), sampled, evidence, snapshot,
@@ -174,6 +175,7 @@ def test_reports_target_side_row_multiplication_for_sampled_join_values():
     assert link["validation"]["sampled_join_shape"] == "one_to_many"
     assert link["validation"]["join_cardinality"]["matched_row_pairs"] == 7
     assert link["validation"]["join_cardinality"]["max_target_rows_per_value"] == 4
+    assert link["validation"]["join_cardinality"]["max_source_rows_per_value"] == 1
     assert link["validation"]["cardinality_scope"] == "sampled_source_values_only"
     assert len(cursor.calls) == 3
     assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
