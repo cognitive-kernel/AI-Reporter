@@ -84,10 +84,18 @@ def inspect_database(connection):
     result["catalog_reconciliation"] = reconcile_catalog_object_counts(
         objects, result["catalog"].get("catalog_object_counts", [])
     )
+    module_rows = result["catalog"].get("modules", [])
     result["module_analysis"] = analyze_module_definitions(
-        result["catalog"].get("modules", []),
+        module_rows,
         result["catalog"].get("dependencies", []),
     )
+    # Module definitions may contain embedded literals or confidential business
+    # logic. Keep only the bounded, redacted AST evidence in the snapshot; never
+    # persist the full source text in the local knowledge store or API response.
+    for module in module_rows:
+        if isinstance(module, dict) and "definition" in module:
+            module["definition"] = None
+            module["definition_status"] = "analyzed_and_redacted"
     from app.analysis.coverage_diagnostics import build_coverage_diagnostics
 
     result["coverage"] = {
