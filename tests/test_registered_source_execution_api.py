@@ -5,7 +5,34 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app.knowledge import KnowledgeStore
 from app.sources import SourceRegistry
-from tests.test_source_api import FakeCredentialStore, source_payload
+
+
+class FakeCredentialStore:
+    def __init__(self):
+        self.values = {}
+
+    def set(self, source_id, password):
+        self.values[source_id] = password
+
+    def get(self, source_id):
+        return self.values.get(source_id)
+
+    def delete(self, source_id):
+        return self.values.pop(source_id, None) is not None
+
+
+def source_payload():
+    return {
+        "display_name": "sql01/Finance",
+        "host": "sql01",
+        "port": 1433,
+        "database": "Finance",
+        "username": "readonly",
+        "password": "secret",
+        "driver": "ODBC Driver 18 for SQL Server",
+        "encrypt": True,
+        "trust_server_certificate": False,
+    }
 
 
 class FakeConnection:
@@ -42,7 +69,11 @@ def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity
     connection = FakeConnection()
     seen = {}
 
-    monkeypatch.setattr(main, "connect", lambda credentials: seen.setdefault("credentials", credentials) or connection)
+    def fake_connect(credentials):
+        seen["credentials"] = credentials
+        return connection
+
+    monkeypatch.setattr(main, "connect", fake_connect)
     monkeypatch.setattr(main, "inspect_database", lambda conn: {
         "catalog": {"objects": [], "table_details": []},
         "coverage": {"unavailable_count": 0, "limitations": []},
