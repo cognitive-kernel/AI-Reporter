@@ -17,6 +17,7 @@ def normalize_terms(values):
     for value in values or []:
         if not isinstance(value, str):
             continue
+        value = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", value)
         normalized = value.replace("ي", "ی").replace("ك", "ک").casefold().strip()
         normalized = re.sub(r"[^\w]+", " ", normalized, flags=re.UNICODE).strip()
         if not normalized or len(normalized) < 2 or normalized in seen:
