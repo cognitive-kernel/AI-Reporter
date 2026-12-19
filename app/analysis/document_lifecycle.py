@@ -486,8 +486,8 @@ def collect_live_status_frequencies(
         if item["date_column"]:
             date_expression = "status_data." + _quote_identifier(item["date_column"])
             projections.extend([
-                "MIN(" + date_expression + ") AS [first_seen]",
-                "MAX(" + date_expression + ") AS [last_seen]",
+                "MIN(" + date_expression + ") AS [min_observed_date]",
+                "MAX(" + date_expression + ") AS [max_observed_date]",
             ])
         sql = (
             "SELECT TOP (14) " + ", ".join(projections)
@@ -517,15 +517,15 @@ def collect_live_status_frequencies(
                 safe_rows.append({
                     "status_value": label,
                     "row_count": int(row.get("row_count") or 0),
-                    "first_seen": (
-                        row.get("first_seen").isoformat()
-                        if hasattr(row.get("first_seen"), "isoformat")
-                        else row.get("first_seen")
+                    "min_observed_date": (
+                        row.get("min_observed_date").isoformat()
+                        if hasattr(row.get("min_observed_date"), "isoformat")
+                        else row.get("min_observed_date")
                     ),
-                    "last_seen": (
-                        row.get("last_seen").isoformat()
-                        if hasattr(row.get("last_seen"), "isoformat")
-                        else row.get("last_seen")
+                    "max_observed_date": (
+                        row.get("max_observed_date").isoformat()
+                        if hasattr(row.get("max_observed_date"), "isoformat")
+                        else row.get("max_observed_date")
                     ),
                 })
             results.append({
@@ -549,7 +549,9 @@ def collect_live_status_frequencies(
         budget_exhausted = True
     scanned = len(results)
     complete = (
-        not budget_exhausted
+        bool(planned)
+        and not skipped_sensitive
+        and not budget_exhausted
         and not failures
         and scanned == len(planned)
         and not planning_truncated
@@ -557,7 +559,11 @@ def collect_live_status_frequencies(
     )
     return {
         "method": "live_grouped_document_status_scan_v1",
-        "status": "complete" if complete else "partial",
+        "status": (
+            "complete" if complete
+            else "no_eligible_status_columns" if not planned
+            else "partial"
+        ),
         "candidate_count": len((lifecycle_evidence or {}).get("candidates") or []),
         "eligible_status_column_count": len(planned),
         "scanned_status_column_count": scanned,
