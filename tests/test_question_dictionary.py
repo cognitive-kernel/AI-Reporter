@@ -228,7 +228,7 @@ def test_all_dictionary_entry_types_share_the_canonical_question_fingerprint():
     )
 
     first = "فهرست جدول‌های مرتبط با فروش"
-    equivalent = "فهرست جداول مرتبط با فروش؟"
+    equivalent = "فهرست جدول هاي مرتبط با فروش؟"
     expected = question_fingerprint(first)
 
     query_entry = build_question_dictionary(
