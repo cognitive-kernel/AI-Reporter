@@ -10,7 +10,7 @@ class FakeOllama:
         self.replies = list(replies)
         self.messages = []
 
-    def chat(self, model, messages, response_format=None):
+    def chat(self, model, messages, response_format=None, **kwargs):
         self.messages.append(messages)
         return self.replies.pop(0)
 
