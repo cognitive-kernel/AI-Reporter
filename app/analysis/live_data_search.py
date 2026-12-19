@@ -3,7 +3,6 @@
 Only query terms and catalog-derived identifiers enter SQL. Raw database values
 never leave SQL Server; results contain match flags and object identities only.
 """
-import re
 import time
 
 from app.analysis.data_profiler import SENSITIVE_NAME, TEXT_TYPES
@@ -48,6 +47,7 @@ def search_profiled_data_for_terms(
     terms,
     timeout=DEFAULT_QUERY_TIMEOUT_SECONDS,
     max_elapsed_seconds=DEFAULT_SCAN_BUDGET_SECONDS,
+    snapshot=None,
 ):
     """Search every eligible profiled text column using live, read-only SQL.
 
@@ -82,12 +82,39 @@ def search_profiled_data_for_terms(
             "raw_values_disclosed": False,
         }
 
-    tables = [
-        item for item in (profile or {}).get("tables", [])
-        if isinstance(item, dict) and item.get("table_id")
-        and item.get("schema") and item.get("table")
-        and _eligible_text_columns(item)
-    ]
+    catalog_columns = (snapshot or {}).get("catalog", {}).get("columns", [])
+    identity_map = (profile or {}).get("table_identity_map", {})
+    catalog_by_table = {}
+    for column in catalog_columns:
+        key = (
+            str(column.get("schema_name") or "").casefold(),
+            str(column.get("object_name") or "").casefold(),
+        )
+        catalog_by_table.setdefault(key, []).append({
+            "column": column.get("column_name"),
+            "data_type": column.get("data_type"),
+        })
+
+    tables = []
+    incomplete_profile_tables = 0
+    for item in (profile or {}).get("tables", []):
+        if not isinstance(item, dict) or not item.get("table_id"):
+            continue
+        identity = identity_map.get(str(item["table_id"])) or {}
+        schema = str(item.get("schema") or identity.get("schema") or "")
+        table_name = str(item.get("table") or identity.get("table") or "")
+        if not schema or not table_name:
+            continue
+        complete_columns = catalog_by_table.get(
+            (schema.casefold(), table_name.casefold())
+        )
+        scan_item = {**item, "schema": schema, "table": table_name}
+        if complete_columns is not None:
+            scan_item["columns"] = complete_columns
+        elif item.get("column_profile_truncated"):
+            incomplete_profile_tables += 1
+        if _eligible_text_columns(scan_item):
+            tables.append(scan_item)
     started = time.monotonic()
     matches, failures = [], []
     scanned = 0
@@ -157,7 +184,10 @@ def search_profiled_data_for_terms(
             })
 
     elapsed = time.monotonic() - started
-    complete = not budget_exhausted and not failures and scanned == len(tables)
+    complete = (
+        not budget_exhausted and not failures and scanned == len(tables)
+        and incomplete_profile_tables == 0
+    )
     return {
         "method": "live_parameterized_text_data_search_v1",
         "status": "complete" if complete else "partial",
@@ -166,6 +196,7 @@ def search_profiled_data_for_terms(
         "scanned_table_count": scanned,
         "matched_table_count": len(matches),
         "failed_table_count": len(failures),
+        "incomplete_profile_table_count": incomplete_profile_tables,
         "failures": failures[:100],
         "budget_exhausted": budget_exhausted,
         "elapsed_seconds": round(elapsed, 3),
