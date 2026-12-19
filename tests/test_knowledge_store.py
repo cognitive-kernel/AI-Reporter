@@ -131,3 +131,40 @@ def test_latest_snapshot_for_source_does_not_match_another_database_or_case(tmp_
     assert store.latest_snapshot_record_for_source({
         "host": "sql02", "port": 1433, "database": "Finance"
     }) is None
+
+
+def test_business_formulas_are_versioned_and_scoped_to_catalog_fingerprint(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    first = store.save_business_formula(
+        source, "a" * 64, "dbo", "OrderLine", "line_total",
+        "[UnitPrice] * [Quantity]", ["UnitPrice", "Quantity"],
+        note="Confirmed by the finance owner",
+    )
+    second = store.save_business_formula(
+        source, "a" * 64, "dbo", "OrderLine", "line_total",
+        "[UnitPrice] * [Quantity]", ["UnitPrice", "Quantity"],
+        note="Reconfirmed",
+    )
+
+    current = store.get_business_formulas(source, "a" * 64)
+    stale = store.get_business_formulas(source, "b" * 64)
+
+    assert first < second
+    assert len(current) == 1
+    assert current[0]["version"] == 2
+    assert current[0]["status"] == "user_confirmed"
+    assert current[0]["referenced_columns"] == ["Quantity", "UnitPrice"]
+    assert stale == []
+
+
+def test_business_formula_memory_is_isolated_by_database_identity(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first = {"host": "sql01", "port": 1433, "database": "Sales"}
+    second = {"host": "sql02", "port": 1433, "database": "Sales"}
+    store.save_business_formula(
+        first, "a" * 64, "dbo", "OrderLine", "line_total",
+        "[UnitPrice] * [Quantity]", ["UnitPrice", "Quantity"],
+    )
+
+    assert store.get_business_formulas(second, "a" * 64) == []
