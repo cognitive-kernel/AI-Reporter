@@ -185,6 +185,16 @@ class DatabaseAssistant:
                 schemas_by_name.setdefault(name, set()).add(schema)
 
         modules = ((snapshot or {}).get("module_analysis") or {}).get("modules", [])
+        live_results = ((snapshot or {}).get("module_live_validation") or {}).get("results", [])
+        live_validation = {
+            (str(item.get("schema") or "").casefold(),
+             str(item.get("name") or "").casefold()): {
+                "status": item.get("status"),
+                "method": item.get("method"),
+                "error_type": item.get("error_type"),
+            }
+            for item in live_results if isinstance(item, dict)
+        }
         relevant = []
         for module in modules:
             if not isinstance(module, dict) or module.get("parse_status") != "parsed":
@@ -222,7 +232,12 @@ class DatabaseAssistant:
             } | {
                 "projections": (module.get("projections") or [])[:20],
                 "catalog_dependencies": dependencies[:20],
-                "evidence_status": "static_definition_analysis_not_runtime_validation",
+                "live_validation": live_validation.get(
+                    (str(module.get("schema") or "").casefold(),
+                     str(module.get("name") or "").casefold()),
+                    {"status": "not_checked"},
+                ),
+                "evidence_status": "live_binding_check_is_not_business_semantic_validation",
             })
             if len(relevant) >= max(1, min(int(limit), 20)):
                 break
@@ -625,7 +640,7 @@ class DatabaseAssistant:
                 "State the scan coverage and disclose omitted/redacted categories or truncation. Never turn partial coverage into a negative claim. "
                 "Only claim transition order when a stable document key and event-time ordering are independently supported; otherwise report that transition order is unverified. "
                 "The on-demand status-label evidence is transient for this answer and must not be copied into persistent semantic memory. "
-                "Use static_sql_module_evidence to inspect visible View/Procedure projections, aliases, calculations, CASE logic, and joins that may already encode the requested metric. Prefer a relevant database-defined view expression over inventing a new formula, but treat static definitions as evidence only; verify referenced objects against the catalog and never claim runtime or business meaning from AST structure alone. Hidden definitions and dynamic SQL are explicit coverage limitations. " 
+                "Use static_sql_module_evidence to inspect visible View/Procedure projections, aliases, calculations, CASE logic, and joins that may already encode the requested metric. Prefer a relevant database-defined view only when its live_validation.status is validated; a failed or unchecked view is not a verified source. The live check uses SELECT TOP (0) and proves SQL Server binding/permissions only, not returned data or business meaning. Treat static AST and live binding as evidence, not proof of business semantics. Hidden definitions and dynamic SQL are explicit coverage limitations. " 
                 "Compare their evidence with the actual candidate profiles and relationship paths; do not copy a "
                 "role label as the answer without independent support. " 
                 "Use it to identify likely business tables and measure columns. Treat sampled-value links as "
