@@ -1,3 +1,22 @@
+import sqlglot
+from sqlglot import exp
+
+
+def _redact_sql_expression(value):
+    """Preserve parseable SQL expression structure while masking string literals."""
+    if not isinstance(value, str) or not value.strip():
+        return value
+    try:
+        expression = sqlglot.parse_one(value, read="tsql")
+        for literal in expression.find_all(exp.Literal):
+            if literal.is_string:
+                literal.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
+        return expression.sql(dialect="tsql")[:2000]
+    except (sqlglot.errors.ParseError, ValueError):
+        # Never persist an unparseable expression that may contain private literals.
+        return "[REDACTED_UNPARSEABLE_SQL_EXPRESSION]"
+
+
 CATALOG_QUERIES = {
 "database": "SELECT name, compatibility_level, collation_name, recovery_model_desc, is_read_only FROM sys.databases WHERE database_id=DB_ID()",
 "server_info": "SELECT CONVERT(nvarchar(128),SERVERPROPERTY('ProductVersion')) AS product_version,CONVERT(nvarchar(128),SERVERPROPERTY('ProductLevel')) AS product_level,CONVERT(nvarchar(128),SERVERPROPERTY('Edition')) AS edition,CONVERT(int,SERVERPROPERTY('EngineEdition')) AS engine_edition,DB_NAME() AS database_name",
@@ -96,6 +115,19 @@ def inspect_database(connection):
         if isinstance(module, dict) and "definition" in module:
             module["definition"] = None
             module["definition_status"] = "analyzed_and_redacted"
+    # Constraint and filtered-index expressions can also embed private string
+    # literals. Retain their parseable structure for reasoning, but never keep
+    # literal text in the persisted catalog snapshot.
+    for area, fields in (
+        ("check_constraints", ("definition",)),
+        ("default_constraints", ("definition",)),
+        ("indexes", ("filter_definition",)),
+    ):
+        for item in result["catalog"].get(area, []):
+            if isinstance(item, dict):
+                for field in fields:
+                    if item.get(field):
+                        item[field] = _redact_sql_expression(item[field])
     from app.analysis.coverage_diagnostics import build_coverage_diagnostics
 
     result["coverage"] = {
