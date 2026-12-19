@@ -185,11 +185,26 @@ def search_profiled_data_for_terms(
             "raw_values_disclosed": False,
         }
 
-    catalog = (snapshot or {}).get("catalog", {})
+    snapshot_data = snapshot if isinstance(snapshot, dict) else {}
+    catalog = snapshot_data.get("catalog", {})
     catalog_columns = catalog.get("columns", [])
     catalog_tables = catalog.get("table_details", [])
-    catalog_column_metadata_available = bool(catalog_columns)
-    catalog_table_metadata_available = bool(catalog_tables)
+    coverage = snapshot_data.get("coverage") or {}
+    unavailable_areas = {
+        str(item.get("area"))
+        for item in (snapshot_data.get("unavailable") or [])
+        if isinstance(item, dict) and item.get("area")
+    }
+    unavailable_areas.update(
+        str(value) for value in (coverage.get("unavailable_areas") or [])
+    )
+    catalog_column_metadata_available = (
+        "columns" in catalog and "columns" not in unavailable_areas
+    )
+    catalog_table_metadata_available = (
+        "table_details" in catalog and "table_details" not in unavailable_areas
+    )
+    catalog_coverage_complete = coverage.get("complete") is True
     identity_map = (profile or {}).get("table_identity_map", {})
     id_by_identity = {
         (str(value.get("schema") or "").casefold(),
@@ -211,12 +226,13 @@ def search_profiled_data_for_terms(
     tables = []
     incomplete_profile_tables = 0
     column_scan_truncated_tables = 0
-    if catalog_tables:
+    if catalog_table_metadata_available:
         table_sources = []
         for item in catalog_tables:
             schema = str(item.get("schema_name") or "")
             table_name = str(item.get("table_name") or "")
             if not schema or not table_name:
+                incomplete_profile_tables += 1
                 continue
             key = (schema.casefold(), table_name.casefold())
             columns = catalog_by_table.get(key)
@@ -403,6 +419,7 @@ def search_profiled_data_for_terms(
         not budget_exhausted and not failures and scanned == len(tables)
         and incomplete_profile_tables == 0 and column_scan_truncated_tables == 0
         and catalog_column_metadata_available and catalog_table_metadata_available
+        and catalog_coverage_complete
     )
     return {
         "method": "live_parameterized_text_data_search_v1",
@@ -417,6 +434,7 @@ def search_profiled_data_for_terms(
         "incomplete_profile_table_count": incomplete_profile_tables,
         "catalog_column_metadata_available": catalog_column_metadata_available,
         "catalog_table_metadata_available": catalog_table_metadata_available,
+        "catalog_coverage_complete": catalog_coverage_complete,
         "column_scan_truncated_table_count": column_scan_truncated_tables,
         "failures": failures[:100],
         "budget_exhausted": budget_exhausted,
