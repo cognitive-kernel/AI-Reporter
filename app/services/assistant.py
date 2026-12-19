@@ -628,7 +628,7 @@ class DatabaseAssistant:
             )},
             {"role": "user", "content": (
                 f"Database catalog JSON:\n{schema_context}\n\n"
-                f"Document lifecycle candidate evidence JSON (unverified hypotheses): "
+                f"document_lifecycle_hypotheses JSON (unverified hypotheses): "
                 f"{json.dumps(lifecycle_hypotheses_context, ensure_ascii=False, default=str)}\n\n"
                 f"Live grouped lifecycle status evidence JSON (transient; not transition history): "
                 f"{json.dumps(live_status_context, ensure_ascii=False, default=str)}\n\n"
