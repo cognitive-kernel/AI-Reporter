@@ -81,6 +81,55 @@ def test_prompt_defaults_are_bounded_for_local_eight_billion_model():
     assert len(payload["relevant_columns"]) <= 100
 
 
+def test_prompt_budget_preserves_relevant_static_module_formula_evidence():
+    result = SchemaRetriever.to_prompt_json({
+        "relevant_objects": [{"name": "X123"}],
+        "static_sql_module_evidence": {
+            "module_count": 1,
+            "modules": [{
+                "name": "vw_metric",
+                "projections": [{
+                    "alias": "metric_total",
+                    "expression": "SUM(X123.A1 - X123.B7)",
+                    "expression_facts": {"arithmetic_operators": ["subtract"]},
+                }],
+            }],
+            "limitations": ["static only"],
+        },
+    })
+
+    payload = json.loads(result)
+    module = payload["static_sql_module_evidence"]["modules"][0]
+    assert module["name"] == "vw_metric"
+    assert module["projections"][0]["alias"] == "metric_total"
+    assert module["projections"][0]["expression_facts"]["arithmetic_operators"] == [
+        "subtract"
+    ]
+
+
+def test_prompt_budget_compacts_static_module_evidence_without_dropping_all_context():
+    result = SchemaRetriever.to_prompt_json({
+        "relevant_objects": [{"name": "X123"}],
+        "static_sql_module_evidence": {
+            "module_count": 8,
+            "modules": [{
+                "name": f"vw_{index}",
+                "projections": [
+                    {"alias": f"metric_{projection}", "expression": "X" * 800}
+                    for projection in range(20)
+                ],
+                "columns": [{"name": f"C{column}"} for column in range(40)],
+            } for index in range(8)],
+            "limitations": ["static only"],
+        },
+    }, max_chars=5000)
+
+    payload = json.loads(result)
+    assert len(result) <= 5000
+    assert payload["relevant_objects"]
+    assert payload["static_sql_module_evidence"]["modules"]
+
+
 def test_prompt_budget_also_compacts_attached_data_profile():
     result = SchemaRetriever.to_prompt_json({
         "relevant_objects": [{"name": "T"}],
