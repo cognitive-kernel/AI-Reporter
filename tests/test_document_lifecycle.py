@@ -414,3 +414,12 @@ def test_live_lifecycle_scan_does_not_claim_complete_when_no_safe_state_column_e
 def test_live_lifecycle_scan_redacts_unbounded_category_labels():
     assert document_lifecycle._safe_status_label("x" * 49) is None
     assert document_lifecycle._safe_status_label("state_01") == "state_01"
+
+
+
+def test_lifecycle_sql_identifier_accepts_ordinary_names_and_rejects_controls():
+    assert document_lifecycle._quote_identifier("EventDate") == "[EventDate]"
+    assert document_lifecycle._quote_identifier("Odd]Name") == "[Odd]]Name]"
+    import pytest
+    with pytest.raises(ValueError):
+        document_lifecycle._quote_identifier("bad\nname")
