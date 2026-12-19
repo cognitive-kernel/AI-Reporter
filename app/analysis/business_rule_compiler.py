@@ -133,15 +133,25 @@ def compile_business_rule(
 
     scope = normalized["scope"]
     if catalog_objects is not None:
-        matches = [
-            item for item in catalog_objects
+        matches = {
+            (
+                str(item.get("schema_name") or "").casefold(),
+                str(item.get("name") or item.get("table_name") or "").casefold(),
+                str(
+                    item.get("type") or item.get("object_type")
+                    or item.get("type_desc") or "table"
+                ).casefold(),
+            )
+            for item in catalog_objects
             if isinstance(item, dict)
             and str(item.get("schema_name") or "").casefold() == scope["schema"].casefold()
             and str(item.get("name") or item.get("table_name") or "").casefold()
                 == scope["table"].casefold()
-            and str(item.get("type") or item.get("object_type") or "table").casefold()
-                in {"u", "user_table", "table"}
-        ]
+            and str(
+                item.get("type") or item.get("object_type")
+                or item.get("type_desc") or "table"
+            ).casefold() in {"u", "user_table", "table"}
+        }
         if len(matches) != 1:
             raise BusinessRuleCompileError("business_rule_scope_not_a_unique_catalog_table")
 
