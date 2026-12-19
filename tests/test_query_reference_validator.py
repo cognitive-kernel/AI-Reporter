@@ -62,9 +62,17 @@ def test_query_reference_validator_allows_scalar_select_without_table():
     assert validate_query_references(sql, _snapshot()) == sql
 
 
-def test_query_reference_validator_fails_closed_without_catalog_identity():
-    with pytest.raises(UnknownDatabaseReference, match="no table or view"):
-        validate_query_references("SELECT 1", {"catalog": {"columns": []}})
+def test_query_reference_validator_allows_scalar_select_without_catalog_identity():
+    sql = "SELECT 1 AS health_check"
+
+    assert validate_query_references(sql, {"catalog": {"columns": []}}) == sql
+
+
+def test_query_reference_validator_rejects_unqualified_column_without_catalog_identity():
+    with pytest.raises(UnknownDatabaseReference, match="without a referenced catalog object"):
+        validate_query_references(
+            "SELECT health_check", {"catalog": {"columns": []}}
+        )
 
 
 def test_query_reference_validator_rejects_unknown_unqualified_column():
