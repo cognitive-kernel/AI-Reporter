@@ -107,12 +107,14 @@ def test_rejects_non_finite_numeric_literals():
 
 def test_node_budget_is_shared_across_measure_and_all_conditions():
     definition = _definition()
+    # 32 conditions are individually within MAX_CONDITIONS, but together
+    # with the measure they must exceed the shared MAX_NODES budget.
     definition["conditions"] = [
         {"op": "and", "items": [
             {"op": "eq", "left": {"op": "column", "name": "Quantity"}, "right": index},
             {"op": "eq", "left": {"op": "column", "name": "IsDeleted"}, "right": 0},
         ]}
-        for index in range(19)
+        for index in range(32)
     ]
     with pytest.raises(BusinessRuleDslError, match="complexity_limit"):
         validate_business_rule_dsl(definition, _columns())
