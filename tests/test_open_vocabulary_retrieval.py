@@ -41,6 +41,19 @@ def test_open_vocabulary_retrieval_finds_english_object_for_persian_question():
     assert evidence["model_output_used_as_vocabulary_only"] is True
 
 
+def test_open_vocabulary_retrieval_splits_camel_case_object_names():
+    profile = {"tables": [{
+        "table_id": "T00004",
+        "schema": "dbo",
+        "table": "PipeRegister",
+        "columns": [],
+    }]}
+
+    result = rank_profile_tables_by_terms(profile, ["pipe"])
+
+    assert [item["table_id"] for item in result] == ["T00004"]
+
+
 def test_open_vocabulary_retrieval_uses_allowlisted_sample_semantics():
     profile = {
         "tables": [{
