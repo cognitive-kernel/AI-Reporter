@@ -532,6 +532,13 @@ class DatabaseAssistant:
         numeric_types = {"tinyint", "smallint", "int", "bigint", "decimal", "numeric",
                          "money", "smallmoney", "float", "real"}
         text_types = {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}
+        # Exact lexical overlap is a small, optional signal. It never expands
+        # synonyms or gates a table; opaque schemas remain ranked by data evidence.
+        question_tokens = {
+            token for token in re.findall(
+                r"[\\w]+", str(question or "").replace("ي", "ی").replace("ك", "ک").casefold()
+            ) if len(token) >= 3
+        }
         ranked, by_id = [], {}
         for table in profile.get("tables", []):
             table_id = table.get("table_id")
@@ -539,6 +546,17 @@ class DatabaseAssistant:
                 continue
             by_id[table_id] = table
             columns = table.get("columns", [])
+            object_tokens = set(table.get("semantic_tokens") or [])
+            object_tokens.update(re.findall(
+                r"[\\w]+", str(table.get("table") or "").casefold()
+            ))
+            for column in columns:
+                object_tokens.update(column.get("semantic_tokens") or [])
+                object_tokens.update(re.findall(
+                    r"[\\w]+", str(column.get("column") or "").casefold()
+                ))
+            lexical_hits = sorted(question_tokens & object_tokens)
+            lexical_score = min(len(lexical_hits), 2)
             date_count = sum(
                 str(c.get("data_type") or "").casefold() in date_types
                 or bool({"date", "date_like"} & set((c.get("sample_value_kinds") or {}).keys()))
@@ -564,6 +582,8 @@ class DatabaseAssistant:
                 "declared_relationships": declared_links,
                 "sampled_rows": int(table.get("sampled_rows") or 0),
                 "profiling_error": bool(table.get("profiling_error")),
+                "optional_exact_name_matches": lexical_hits,
+                "optional_exact_name_score": lexical_score,
             }
             score = (
                 min(date_count, 4) * 3 + min(numeric_count, 8) * 3
@@ -571,6 +591,7 @@ class DatabaseAssistant:
                 + min(populated, 12) + min(sampled_links, 8) * 4
                 + min(declared_links, 8) * 3
                 + min(int(table.get("sampled_rows") or 0), 8)
+                + lexical_score
             )
             if table.get("profiling_error"):
                 score = 0
