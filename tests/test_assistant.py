@@ -1651,5 +1651,5 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     assert executed[0] == (sql, ["Approved"])
     assert result["data"]["business_rule_validation"][0]["id"] == rule_id
     assert result["data"]["business_rule_validation"][0]["conformance"]["valid"] is True
-    assert any("compiled business-rule" in message["content"]
+    assert any("Approved business-rule definitions" in message["content"]
                for message in ollama.messages[0] if message["role"] == "user")
