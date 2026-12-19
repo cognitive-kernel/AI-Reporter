@@ -83,10 +83,13 @@ def discover_document_lifecycle(profile, snapshot=None):
             "status_columns": [item.get("column") for item in status_columns],
             "document_columns": [item.get("column") for item in document_columns],
             "date_columns": [item.get("column") for item in date_columns],
+            "observed_status_semantics": observed_status_semantics,
             "foreign_key_neighbors": neighbors,
             "evidence": [
                 "document_semantic_column_role",
                 "status_semantic_column_role",
+                *(["sampled_allowlisted_status_value_semantics"]
+                  if observed_status_semantics else []),
                 *(["date_semantic_column_role"] if date_columns else []),
                 *(["catalog_foreign_key_neighbors"] if neighbors else []),
             ],
