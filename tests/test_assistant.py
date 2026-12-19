@@ -972,3 +972,46 @@ def test_discovery_query_evidence_preserves_sampled_join_cardinality():
     assert sampled["validation"]["target_row_multiplication_detected"] is True
     assert sampled["validation"]["sampled_join_shape"] == "one_to_many"
     assert sampled["validation"]["join_cardinality"]["max_target_rows_per_value"] == 4
+
+def test_discovery_query_evidence_preserves_sql_server_foreign_key_identity():
+    profile = {
+        "table_identity_map": {
+            "T1": {"schema": "dbo", "table": "OrderLine"},
+            "T2": {"schema": "dbo", "table": "OrderHeader"},
+        },
+        "tables": [
+            {"table_id": "T1", "columns": []},
+            {"table_id": "T2", "columns": []},
+        ],
+    }
+    snapshot = {"catalog": {"foreign_keys": [{
+        "parent_schema": "dbo",
+        "parent_table": "OrderLine",
+        "parent_column": "OrderId",
+        "referenced_schema": "dbo",
+        "referenced_table": "OrderHeader",
+        "referenced_column": "Id",
+        "foreign_key_name": "FK_OrderLine_OrderHeader",
+        "constraint_column_id": 1,
+        "is_disabled": False,
+        "is_not_trusted": False,
+    }]}}
+    analysis = {"tables": [{"table_id": "T1", "validation": "live_row_count_checked"}]}
+
+    evidence = DatabaseAssistant._build_discovery_query_evidence(
+        analysis, profile, snapshot
+    )
+
+    assert evidence["declared_foreign_keys"] == [{
+        "parent_schema": "dbo",
+        "parent_table": "OrderLine",
+        "parent_column": "OrderId",
+        "referenced_schema": "dbo",
+        "referenced_table": "OrderHeader",
+        "referenced_column": "Id",
+        "foreign_key_name": "FK_OrderLine_OrderHeader",
+        "constraint_column_id": 1,
+        "is_disabled": False,
+        "is_not_trusted": False,
+    }]
+
