@@ -255,9 +255,25 @@ class DatabaseAssistant:
         try:
             from app.analysis.formula_registry import formula_fingerprint
             fingerprint = formula_fingerprint(snapshot)
-            return self.knowledge_store.get_business_rule_candidates(
-                source, fingerprint, statuses=("approved",), limit=100
+            candidates = self.knowledge_store.get_business_rule_candidates(
+                source, fingerprint, statuses=("approved",), limit=20
             )
+            return [{
+                "id": item["id"],
+                "candidate_name": item["candidate_name"],
+                "schema_name": item["schema_name"],
+                "table_name": item["table_name"],
+                "definition": item["definition"],
+                "version": item["version"],
+                "status": item["status"],
+                "approved_by": item["approved_by"],
+                "evidence": {
+                    "method": (item.get("evidence") or {}).get("method"),
+                    "sources": (item.get("evidence") or {}).get("sources", []),
+                    "referenced_columns": (item.get("evidence") or {}).get("referenced_columns", []),
+                    "limitations": (item.get("evidence") or {}).get("limitations", []),
+                },
+            } for item in candidates]
         except (TypeError, ValueError):
             return []
 
