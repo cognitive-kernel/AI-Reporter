@@ -300,7 +300,7 @@ def discover_document_lifecycle(profile, snapshot=None):
 
 def _quote_identifier(value):
     text = str(value or "")
-    if not text or any(char in text for char in "\\x00\\r\\n"):
+    if not text or any(char in text for char in "\x00\r\n"):
         raise ValueError("Invalid SQL identifier")
     return "[" + text.replace("]", "]]") + "]"
 
@@ -314,11 +314,11 @@ def _safe_status_label(value):
         return None
     if any(ord(char) < 32 for char in text):
         return None
-    if re.search(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", text):
+    if re.search(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", text):
         return None
-    if re.fullmatch(r"\\+?[\\d ()-]{7,}", text):
+    if re.fullmatch(r"\+?[\d ()-]{7,}", text):
         return None
-    if re.search(r"\\d{9,}", text):
+    if re.search(r"\d{9,}", text):
         return None
     if re.fullmatch(
         r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}",
