@@ -99,6 +99,18 @@ class DatabaseAssistant:
             "status": "user_confirmed",
         } for item in corrections]
 
+    def _approved_business_formula_context(self, snapshot):
+        """Load only explicitly confirmed formulas matching the current catalog."""
+        source = (snapshot or {}).get("source")
+        if not self.knowledge_store or not source:
+            return []
+        try:
+            from app.analysis.formula_registry import formula_fingerprint
+            fingerprint = formula_fingerprint(snapshot)
+            return self.knowledge_store.get_business_formulas(source, fingerprint, limit=100)
+        except (TypeError, ValueError):
+            return []
+
     def _persist_question_dictionary_entry(self, entry):
         """Persist one bounded, snapshot-scoped semantic entry."""
         if not self.knowledge_store or self.snapshot_id is None or not isinstance(entry, dict):
@@ -194,6 +206,9 @@ class DatabaseAssistant:
         if profile:
             try:
                 context_payload = json.loads(schema_context)
+                context_payload["user_confirmed_business_formulas"] = (
+                    self._approved_business_formula_context(schema_snapshot)
+                )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
                 semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
@@ -537,7 +552,9 @@ class DatabaseAssistant:
                 )
                 try:
                     validate_aggregate_join_safety(sql, schema_snapshot)
-                    validate_aggregate_formula_safety(sql)
+                    validate_aggregate_formula_safety(
+                        sql, self._approved_business_formula_context(schema_snapshot)
+                    )
                 except UnsafeAggregateJoin as exc:
                     return {
                         "answer": (
