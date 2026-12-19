@@ -35,6 +35,48 @@ def _safe_projection_sql(projection):
     return safe_projection.sql(dialect="tsql")[:500]
 
 
+def _projection_facts(projection):
+    """Extract formula structure without assigning business meaning."""
+    operators = []
+    for expression_type, label in (
+        (exp.Add, "add"), (exp.Sub, "subtract"),
+        (exp.Mul, "multiply"), (exp.Div, "divide"),
+        (exp.Mod, "modulo"),
+    ):
+        if any(True for _ in projection.find_all(expression_type)):
+            operators.append(label)
+
+    columns = sorted({
+        _identifier(column.name)
+        for column in projection.find_all(exp.Column)
+        if _identifier(column.name)
+    }, key=str.casefold)
+    aggregate_names = sorted({
+        _identifier(function.sql_name() or function.name).upper()
+        for function in projection.find_all(exp.AggFunc)
+        if _identifier(function.sql_name() or function.name)
+    })
+    functions = sorted({
+        _identifier(function.sql_name() or function.name).upper()
+        for function in projection.find_all(exp.Func)
+        if _identifier(function.sql_name() or function.name)
+    })
+    return {
+        "referenced_columns": columns,
+        "arithmetic_operators": operators,
+        "aggregate_functions": aggregate_names,
+        "functions": functions[:30],
+        "contains_case_expression": any(
+            True for _ in projection.find_all(exp.Case)
+        ),
+        "contains_cast": any(
+            True for _ in projection.find_all(exp.Cast)
+        ),
+        "formula_candidate": bool(operators or aggregate_names),
+        "business_meaning_validated": False,
+    }
+
+
 def _dependency_index(dependencies):
     index = {}
     for item in dependencies or []:
@@ -129,6 +171,7 @@ def analyze_module_definitions(modules, dependencies=None):
                     projections.append({
                         "alias": _identifier(alias),
                         "expression": _safe_projection_sql(projection),
+                        "expression_facts": _projection_facts(projection),
                     })
 
             for table in statement.find_all(exp.Table):
