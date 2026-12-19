@@ -137,7 +137,12 @@ def validate_aggregate_join_safety(sql, snapshot):
                 matched_fks.extend(trusted)
 
             for projection in aggregates:
-                for column in projection.find_all(exp.Column):
+                aggregate_columns = list(projection.find_all(exp.Column))
+                if not aggregate_columns:
+                    raise UnsafeAggregateJoin(
+                        "aggregate_measure_grain_ambiguous"
+                    )
+                for column in aggregate_columns:
                     alias = str(column.table or "").casefold()
                     measure_table = alias_to_identity.get(alias)
                     if measure_table is None:
