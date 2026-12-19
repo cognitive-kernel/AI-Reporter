@@ -1,5 +1,8 @@
+from types import SimpleNamespace
+
 import pytest
 
+from app.credentials import CredentialStore, CredentialStoreError
 from app.sqlserver.connection import SqlServerCredentials, _odbc_value
 
 
@@ -15,11 +18,6 @@ def test_rejects_invalid_host(host):
 
 def test_odbc_values_escape_closing_braces():
     assert _odbc_value("a}b") == "{a}}b}"
-
-
-from types import SimpleNamespace
-
-from app.credentials import CredentialStore, CredentialStoreError
 
 
 class FakeKeyring:
@@ -39,8 +37,8 @@ class FakeKeyring:
     def delete_password(self, service, username):
         try:
             del self.values[(service, username)]
-        except KeyError:
-            raise self.errors.PasswordDeleteError
+        except KeyError as exc:
+            raise self.errors.PasswordDeleteError from exc
 
 
 def test_credentials_are_isolated_by_source(monkeypatch):
