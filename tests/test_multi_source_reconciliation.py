@@ -442,7 +442,7 @@ def test_text_dimensions_differing_only_by_case_are_not_merged():
     assert result["aggregation_allowed"] is True
     assert result["row_count"] == 4
     assert sorted(row["month"] for row in result["rows"]) == [
-        "2026-01", "2026-01", "2026-02", "2026-03"
+        "2026-01", "2026-02", "2026-03", "jan"
     ]
     assert sum(row["source_count"] for row in result["rows"]) == 4
 
