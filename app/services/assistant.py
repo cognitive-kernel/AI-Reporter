@@ -793,6 +793,9 @@ class DatabaseAssistant:
             cached_analysis = validate_discovery_candidates(
                 connection, cached_analysis, profile, snapshot, self.timeout
             )
+            cached_analysis = self._validate_business_concept_hypotheses(
+                connection, cached_analysis, profile, snapshot, self.timeout
+            )
             if not cached_analysis.get("tables") and not cached_analysis.get("discovery_source"):
                 from app.analysis.discovery_fallback import build_discovery_fallback
                 fallback = build_discovery_fallback(question, cached_concepts)
@@ -1002,6 +1005,9 @@ class DatabaseAssistant:
                     analysis = validate_discovery_candidates(
                         connection, analysis, profile, snapshot, self.timeout
                     )
+            analysis = self._validate_business_concept_hypotheses(
+                connection, analysis, profile, snapshot, self.timeout
+            )
             analysis = self._attach_relationship_evidence(analysis, profile, snapshot, connection, self.timeout)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
@@ -1030,6 +1036,67 @@ class DatabaseAssistant:
                              "truncated": profile["truncated"],
                              "raw_values_disclosed": False, "cache": "miss"},
                          "live_validation": True}, "chart": None}
+
+    @staticmethod
+    def _validate_business_concept_hypotheses(connection, analysis, profile, snapshot, timeout=30):
+        """Live-check row presence and semantic-column coverage for discovered hypotheses."""
+        from collections import defaultdict
+        from app.analysis.business_concept_validator import validate_business_concept_candidates
+
+        analysis = analysis if isinstance(analysis, dict) else {}
+        evidence = analysis.get("business_concept_evidence") or {}
+        hypotheses = evidence.get("hypotheses", [])
+        live_table_ids = {
+            str(item.get("table_id"))
+            for item in analysis.get("tables", [])
+            if isinstance(item, dict)
+            and item.get("table_id")
+            and item.get("validation") == "live_row_count_checked"
+        }
+        candidates = defaultdict(list)
+        for item in hypotheses:
+            if not isinstance(item, dict):
+                continue
+            concept = str(item.get("concept") or "")
+            table_id = str(item.get("table_id") or "")
+            if concept and table_id in live_table_ids:
+                candidates[concept].append({"table_id": table_id})
+
+        if not candidates:
+            analysis["business_concept_live_validation"] = {
+                "method": "business_concept_read_only_aggregate_validation_v1",
+                "candidate_count": 0,
+                "validated_concept_count": 0,
+                "results": [],
+                "raw_values_disclosed": False,
+            }
+            return analysis
+
+        validation = validate_business_concept_candidates(
+            connection, {"concepts": dict(candidates)}, profile, snapshot,
+            timeout=timeout, max_candidates=50,
+        )
+        analysis["business_concept_live_validation"] = validation
+        by_identity = {
+            (str(item.get("concept") or ""), str(item.get("table_id") or "")): item
+            for item in validation.get("results", [])
+        }
+        for hypothesis in hypotheses:
+            if not isinstance(hypothesis, dict):
+                continue
+            result = by_identity.get((
+                str(hypothesis.get("concept") or ""),
+                str(hypothesis.get("table_id") or ""),
+            ))
+            if result:
+                hypothesis["live_data_validation"] = {
+                    "status": result.get("status"),
+                    "row_count": result.get("row_count"),
+                    "column_evidence": result.get("column_evidence", []),
+                    "validation_scope": result.get("validation_scope"),
+                    "validated_business_meaning": False,
+                }
+        return analysis
 
     @staticmethod
     def _attach_relationship_evidence(analysis, profile, snapshot, connection=None, timeout=30):
