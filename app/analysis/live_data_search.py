@@ -13,6 +13,7 @@ MAX_DATA_SEARCH_TERMS = 6
 MAX_COLUMNS_PER_TABLE = 200
 DEFAULT_SCAN_BUDGET_SECONDS = 180
 DEFAULT_QUERY_TIMEOUT_SECONDS = 5
+MAX_SEARCH_QUERY_LENGTH = 18_000
 
 
 def _quote_identifier(value):
@@ -39,6 +40,54 @@ def _eligible_text_columns(table, apply_limit=True):
             continue
         columns.append(column)
     return columns[:MAX_COLUMNS_PER_TABLE] if apply_limit else columns
+
+
+def _build_search_query(table, columns, terms):
+    """Build one bounded aggregate query; each search term is bound only once."""
+    expressions, aliases = [], []
+    for column_index, column in enumerate(columns):
+        column_sql = "search_data." + _quote_identifier(column["column"])
+        normalized_column = (
+            "REPLACE(REPLACE(LOWER(TRY_CONVERT(nvarchar(max), "
+            + column_sql + ")), N'ي', N'ی'), N'ك', N'ک')"
+        )
+        alias = f"m{column_index:03d}"
+        expressions.append(
+            "MAX(CASE WHEN CHARINDEX(search_terms.[term], "
+            + normalized_column
+            + ") > 0 THEN search_terms.[term] END) AS ["
+            + alias + "]"
+        )
+        aliases.append((alias, column["column"]))
+
+    sql = (
+        "SELECT " + ", ".join(expressions)
+        + " FROM " + _quote_identifier(table["schema"])
+        + "." + _quote_identifier(table["table"]) + " AS search_data"
+        + " CROSS JOIN (VALUES "
+        + ", ".join("(?)" for _ in terms)
+        + ") AS search_terms([term])"
+    )
+    return sql, aliases
+
+
+def _search_column_chunks(table, columns, terms):
+    """Split wide tables before a generated SELECT reaches the SQL guard limit."""
+    chunks, current = [], []
+    for column in columns:
+        candidate = [*current, column]
+        sql, _ = _build_search_query(table, candidate, terms)
+        if len(sql) > MAX_SEARCH_QUERY_LENGTH and current:
+            chunks.append(current)
+            current = [column]
+            single_sql, _ = _build_search_query(table, current, terms)
+            if len(single_sql) > MAX_SEARCH_QUERY_LENGTH:
+                raise ValueError("A single generated data-search expression exceeds the SQL limit")
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 def search_profiled_data_for_terms(
@@ -155,67 +204,84 @@ def search_profiled_data_for_terms(
     budget_exhausted = False
     connection.timeout = max(1, min(int(timeout), DEFAULT_QUERY_TIMEOUT_SECONDS))
 
+    query_count = 0
+    partial_table_count = 0
     for table in tables:
         if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
             budget_exhausted = True
             break
-        columns = _eligible_text_columns(table)
-        expressions, parameters, aliases = [], [], []
-        for column_index, column in enumerate(columns):
-            column_sql = _quote_identifier(column["column"])
-            normalized_column = (
-                "REPLACE(REPLACE(LOWER(TRY_CONVERT(nvarchar(max), "
-                + column_sql + ")), N'ي', N'ی'), N'ك', N'ک')"
-            )
-            for term_index, term in enumerate(normalized_terms):
-                alias = f"m{column_index:03d}_{term_index:02d}"
-                expressions.append(
-                    "MAX(CASE WHEN CHARINDEX(?, " + normalized_column
-                    + ") > 0 THEN 1 ELSE 0 END) AS [" + alias + "]"
-                )
-                parameters.append(term)
-                aliases.append((alias, column["column"], term))
 
-        if not expressions:
+        columns = _eligible_text_columns(table)
+        if not columns:
             continue
-        sql = (
-            "SELECT " + ", ".join(expressions)
-            + " FROM " + _quote_identifier(table["schema"])
-            + "." + _quote_identifier(table["table"])
-        )
-        scanned += 1
+
+        table_matches = {}
+        table_complete = True
         try:
-            result = execute_select(
-                connection, sql, max_rows=1,
-                timeout=connection.timeout, parameters=parameters,
-            )
-            row = result["rows"][0] if result.get("rows") else {}
+            column_chunks = _search_column_chunks(table, columns, normalized_terms)
         except Exception as exc:
             failures.append({
                 "table_id": str(table["table_id"]),
                 "error_type": type(exc).__name__,
             })
+            partial_table_count += 1
             continue
 
-        by_column = {}
-        for alias, column_name, term in aliases:
-            if row.get(alias):
-                by_column.setdefault(column_name, []).append(term)
-        if by_column:
+        for column_chunk in column_chunks:
+            if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
+                budget_exhausted = True
+                table_complete = False
+                break
+            sql, aliases = _build_search_query(
+                table, column_chunk, normalized_terms
+            )
+            query_count += 1
+            try:
+                result = execute_select(
+                    connection, sql, max_rows=1,
+                    timeout=connection.timeout, parameters=normalized_terms,
+                )
+                row = result["rows"][0] if result.get("rows") else {}
+            except Exception as exc:
+                failures.append({
+                    "table_id": str(table["table_id"]),
+                    "error_type": type(exc).__name__,
+                })
+                table_complete = False
+                break
+
+            for alias, column_name in aliases:
+                matched_term = row.get(alias)
+                if matched_term:
+                    table_matches.setdefault(column_name, set()).add(
+                        str(matched_term)
+                    )
+
+        if table_complete:
+            scanned += 1
+        else:
+            partial_table_count += 1
+
+        if table_matches:
             matches.append({
                 "table_id": str(table["table_id"]),
                 "schema": str(table["schema"]),
                 "table": str(table["table"]),
                 "matched_columns": [
-                    {"column": name, "matched_terms": sorted(set(found_terms))}
-                    for name, found_terms in sorted(by_column.items())
+                    {"column": name, "matched_terms": sorted(found_terms)}
+                    for name, found_terms in sorted(table_matches.items())
                 ],
                 "matched_terms": sorted({
-                    term for found_terms in by_column.values() for term in found_terms
+                    term for found_terms in table_matches.values()
+                    for term in found_terms
                 }),
                 "evidence": "live_sql_text_value_match",
+                "table_scan_complete": table_complete,
                 "raw_values_disclosed": False,
             })
+
+        if budget_exhausted:
+            break
 
     elapsed = time.monotonic() - started
     complete = (
@@ -229,6 +295,8 @@ def search_profiled_data_for_terms(
         "terms_used": normalized_terms,
         "eligible_table_count": len(tables),
         "scanned_table_count": scanned,
+        "scanned_query_count": query_count,
+        "partial_table_count": partial_table_count,
         "matched_table_count": len(matches),
         "failed_table_count": len(failures),
         "incomplete_profile_table_count": incomplete_profile_tables,
@@ -246,6 +314,8 @@ def search_profiled_data_for_terms(
             "sensitive_name_columns_excluded": True,
             "max_terms": MAX_DATA_SEARCH_TERMS,
             "max_columns_per_table": MAX_COLUMNS_PER_TABLE,
+            "max_generated_query_length": MAX_SEARCH_QUERY_LENGTH,
+            "terms_parameterized_once_per_query": True,
             "parameterized_terms": True,
             "raw_values_returned": False,
         },
