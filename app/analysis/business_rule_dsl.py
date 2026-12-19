@@ -53,6 +53,15 @@ def _walk_expression(node: Any, columns: dict[str, str], depth: int, budget: lis
         if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             _fail("business_rule_numeric_literal_required")
         return {"op": "number", "value": value}
+    if op == "literal":
+        value = node.get("value")
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            _fail("business_rule_literal_value_invalid")
+        if isinstance(value, float) and not math.isfinite(value):
+            _fail("business_rule_numeric_literal_must_be_finite")
+        if isinstance(value, str) and len(value) > 256:
+            _fail("business_rule_text_literal_too_long")
+        return {"op": "literal", "value": value}
     if op in _ALLOWED_EXPR_OPS:
         return {
             "op": op,
