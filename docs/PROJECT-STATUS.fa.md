@@ -800,3 +800,15 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - تست‌های واحد برای کشف جدول opaque با شناسه‌های A1/B7/C4، رد کاردینالیتی بالا/فیلد حساس، سقف نامزدها، اتصال semantic map و انتقال شواهد به prompt اضافه شدند.
 - هنگام پرسش صریح درباره چرخه وضعیت، `collect_live_status_frequencies` برای ستون‌های نامزد query زنده گروه‌بندی‌شده با `COUNT_BIG` اجرا می‌کند و کمینه/بیشینه ستون تاریخ انتخاب‌شده را فقط به‌عنوان bounds گزارش می‌دهد؛ این تاریخ‌ها event-time فرض نمی‌شوند. سقف ۱۲ ستون و ۸ مقدار برای هر ستون، redaction برچسب‌های آشکارا حساس و عدم ذخیره در semantic memory اعمال شده است. برچسب‌ها فقط به Ollama loopback داده می‌شوند؛ endpoint غیرمحلی/نامشخص، مقادیر را دریافت نمی‌کند.
 - CI چهارمحیطی commit `59c9f0e8146ecfa62c328e17e8750d89c1de337b` برای نسخه قبلی کشف نامزد و planner موفق شد: ۴۵۹ passed، ۶ skipped، پوشش ۸۵٫۲۵٪ و Ruff موفق. [CI](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50486304062). live grouped status query جدیدتر هنوز CI و پذیرش زنده نشده است. تعداد transition تأییدشده همچنان صفر است؛ اثبات کلید سند/ترتیب رخداد و تأیید قواعد تجاری برای ادعای چرخه واقعی باز هستند.
+
+
+### کامپایل و کنترل اجرای قواعد تجاری — 2026-12-19
+
+- ماژول `app/analysis/business_rule_compiler.py` DSL نسخه ۱ را به fragmentهای T-SQL با شناسه‌های quote‌شده و پارامترهای bind‌شده تبدیل می‌کند؛ فقط عملگرها و predicateهای مجاز DSL پذیرفته می‌شوند.
+- scope جدول در کاتالوگ فعلی کنترل می‌شود؛ metadata تکراری یک شیء deduplicate و scope نامعتبر یا مبهم رد می‌شود.
+- قواعد تأییدشده با fingerprint جاری به planner داده می‌شوند. planner برای هر قاعده استفاده‌شده باید شناسه آن را برگرداند.
+- پیش از اجرای SQL، AST خروجی از نظر ارجاع به جدول دقیق، حضور measure تعریف‌شده در SELECT/aggregate و حفظ تمام predicateهای الزامی کنترل می‌شود؛ پارامترهای query در ترتیب متن SQL bind و با مقادیر مورد انتظار قاعده مقایسه می‌شوند.
+- measure DSL تأییدشده فقط برای همان query منطبق به دروازه aggregate formula safety معرفی می‌شود؛ فرمول‌های دیگر همچنان نیازمند تأیید مستقل هستند.
+- برای effective-date، تنها یک بازه ماه شمسیِ صریح و یکتا به صورت نیمه‌باز [start, end) وارد compiler می‌شود. در نبود بازه، timezone نامشخص، واحد/ارز نامشخص یا mismatch در SQL، اجرا fail-closed متوقف می‌شود.
+- کامپایل fragment به‌تنهایی مجوز اجرا نیست و `execution_ready=false` باقی می‌ماند؛ مجوز query فقط پس از conformance check در مسیر دستیار صادر می‌شود.
+- تست‌های واحد و مسیر انتها‌به‌انتها برای compile، parameter binding، scope، measure و filter conformance اضافه شده‌اند. CI آخرین commit و پذیرش زنده SQL Server/Ollama باید پیش از اعلام تکمیل تأیید شوند.
