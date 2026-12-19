@@ -82,9 +82,18 @@ def search_profiled_data_for_terms(
             "raw_values_disclosed": False,
         }
 
-    catalog_columns = (snapshot or {}).get("catalog", {}).get("columns", [])
+    catalog = (snapshot or {}).get("catalog", {})
+    catalog_columns = catalog.get("columns", [])
+    catalog_tables = catalog.get("table_details", [])
     catalog_column_metadata_available = bool(catalog_columns)
+    catalog_table_metadata_available = bool(catalog_tables)
     identity_map = (profile or {}).get("table_identity_map", {})
+    id_by_identity = {
+        (str(value.get("schema") or "").casefold(),
+         str(value.get("table") or "").casefold()): str(table_id)
+        for table_id, value in identity_map.items()
+        if isinstance(value, dict)
+    }
     catalog_by_table = {}
     for column in catalog_columns:
         key = (
@@ -99,22 +108,42 @@ def search_profiled_data_for_terms(
     tables = []
     incomplete_profile_tables = 0
     column_scan_truncated_tables = 0
-    for item in (profile or {}).get("tables", []):
-        if not isinstance(item, dict) or not item.get("table_id"):
-            continue
-        identity = identity_map.get(str(item["table_id"])) or {}
-        schema = str(item.get("schema") or identity.get("schema") or "")
-        table_name = str(item.get("table") or identity.get("table") or "")
-        if not schema or not table_name:
-            continue
-        complete_columns = catalog_by_table.get(
-            (schema.casefold(), table_name.casefold())
-        )
-        scan_item = {**item, "schema": schema, "table": table_name}
-        if complete_columns is not None:
-            scan_item["columns"] = complete_columns
-        elif item.get("column_profile_truncated"):
-            incomplete_profile_tables += 1
+    if catalog_tables:
+        table_sources = []
+        for item in catalog_tables:
+            schema = str(item.get("schema_name") or "")
+            table_name = str(item.get("table_name") or "")
+            if not schema or not table_name:
+                continue
+            key = (schema.casefold(), table_name.casefold())
+            columns = catalog_by_table.get(key)
+            if columns is None:
+                incomplete_profile_tables += 1
+                columns = []
+            table_sources.append({
+                "table_id": id_by_identity.get(key, f"CAT:{schema}.{table_name}"),
+                "schema": schema,
+                "table": table_name,
+                "columns": columns,
+            })
+    else:
+        # Fallback is useful for unit tests/older snapshots, but cannot prove
+        # complete database-wide coverage because the full catalog is absent.
+        table_sources = []
+        for item in (profile or {}).get("tables", []):
+            if not isinstance(item, dict) or not item.get("table_id"):
+                continue
+            identity = identity_map.get(str(item["table_id"])) or {}
+            schema = str(item.get("schema") or identity.get("schema") or "")
+            table_name = str(item.get("table") or identity.get("table") or "")
+            if schema and table_name:
+                table_sources.append({
+                    **item, "schema": schema, "table": table_name,
+                })
+                if item.get("column_profile_truncated"):
+                    incomplete_profile_tables += 1
+
+    for scan_item in table_sources:
         all_eligible_columns = _eligible_text_columns(scan_item, apply_limit=False)
         if len(all_eligible_columns) > MAX_COLUMNS_PER_TABLE:
             column_scan_truncated_tables += 1
@@ -192,7 +221,7 @@ def search_profiled_data_for_terms(
     complete = (
         not budget_exhausted and not failures and scanned == len(tables)
         and incomplete_profile_tables == 0 and column_scan_truncated_tables == 0
-        and catalog_column_metadata_available
+        and catalog_column_metadata_available and catalog_table_metadata_available
     )
     return {
         "method": "live_parameterized_text_data_search_v1",
@@ -204,6 +233,7 @@ def search_profiled_data_for_terms(
         "failed_table_count": len(failures),
         "incomplete_profile_table_count": incomplete_profile_tables,
         "catalog_column_metadata_available": catalog_column_metadata_available,
+        "catalog_table_metadata_available": catalog_table_metadata_available,
         "column_scan_truncated_table_count": column_scan_truncated_tables,
         "failures": failures[:100],
         "budget_exhausted": budget_exhausted,
