@@ -301,6 +301,9 @@ def test_multi_source_api_runs_each_database_and_returns_confirmed_aggregate(
     assert report["aggregation"]["row_count"] == 3
     assert report["aggregation"]["rows"][0]["source_count"] == 2
     assert len(report["aggregation"]["source_summaries"]) == 2
+    assert report["results"][0]["result"]["aggregation_candidates"]["sum_aliases"] == ["Total"]
+    assert report["results"][0]["result"]["aggregation_candidates"]["dimension_aliases"] == ["Month"]
+    assert report["results"][1]["result"]["aggregation_candidates"]["sum_aliases"] == ["SumValue"]
     assert len(report["results"]) == 2
 
 
