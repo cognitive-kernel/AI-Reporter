@@ -227,14 +227,18 @@ def test_business_rule_candidate_approval_requires_current_fingerprint_and_pendi
 def test_pending_business_rule_candidates_are_automatically_staled_on_schema_change(tmp_path):
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     source = {"host": "sql01", "port": 1433, "database": "Sales"}
-    candidate_id = store.save_business_rule_candidate(
-        source, "a" * 64,
-        {"scope": {"schema": "dbo", "table": "OrderLine"}},
+    definition = {"scope": {"schema": "dbo", "table": "OrderLine"}}
+    candidate_id = store.save_business_rule_candidate(source, "a" * 64, definition)
+    approved_id = store.save_business_rule_candidate(
+        source, "a" * 64, definition, candidate_name="approved_rule"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, approved_id, "a" * 64, "approved", "data-owner"
     )
     changed = store.mark_stale_business_rule_candidates(source, "b" * 64)
 
-    assert changed == 1
+    assert changed == 2
     stale = store.get_business_rule_candidates(source, statuses=("stale",))
-    assert stale[0]["id"] == candidate_id
-    assert stale[0]["status"] == "stale"
+    assert {item["id"] for item in stale} == {candidate_id, approved_id}
+    assert all(item["status"] == "stale" for item in stale)
     assert store.mark_stale_business_rule_candidates(source, "b" * 64) == 0
