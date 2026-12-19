@@ -25,6 +25,16 @@ def validate_view_definitions(connection, snapshot, timeout=5, max_views=50):
         and item.get("definition_status") == "visible"
         and item.get("parse_status") == "parsed"
     ][:max(1, min(int(max_views), 200))]
+    if not candidates:
+        return {
+            "method": "sqlserver_view_live_binding_v1",
+            "checked_count": 0,
+            "validated_count": 0,
+            "failed_count": 0,
+            "results": [],
+            "raw_values_disclosed": False,
+        }
+    had_timeout = hasattr(connection, "timeout")
     results = []
     cursor = None
     original_timeout = getattr(connection, "timeout", None)
@@ -72,7 +82,7 @@ def validate_view_definitions(connection, snapshot, timeout=5, max_views=50):
     finally:
         if cursor is not None:
             cursor.close()
-        if original_timeout is not None:
+        if had_timeout:
             connection.timeout = original_timeout
 
     return {
