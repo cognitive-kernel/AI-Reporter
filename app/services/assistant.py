@@ -1057,7 +1057,7 @@ class DatabaseAssistant:
                     "Return JSON only."
                 )},
                 {"role": "user", "content": prompt_json},
-            ], response_format="json", max_output_tokens=768)
+            ], response_format="json", max_output_tokens=1024)
             analysis = self._parse_discovery(raw)
             analysis["business_concept_evidence"] = all_concept_evidence
             analysis["semantic_map_summary"] = semantic_map_summary
