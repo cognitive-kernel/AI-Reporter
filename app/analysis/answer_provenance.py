@@ -5,10 +5,15 @@ import sqlglot
 from sqlglot import exp
 
 
-def build_answer_provenance(sql, snapshot, snapshot_id=None, result=None, executed_at=None):
+def build_answer_provenance(
+    sql, snapshot, snapshot_id=None, result=None, executed_at=None,
+    parameter_count=0,
+):
     """Describe the exact database snapshot and SQL evidence behind a query result."""
     if not isinstance(sql, str) or not sql.strip():
         raise ValueError("A non-empty executed SQL statement is required")
+    if isinstance(parameter_count, bool) or not isinstance(parameter_count, int) or parameter_count < 0:
+        raise ValueError("parameter_count must be a non-negative integer")
     try:
         statements = [item for item in sqlglot.parse(sql, read="tsql") if item is not None]
     except (sqlglot.errors.ParseError, ValueError) as exc:
@@ -69,7 +74,7 @@ def build_answer_provenance(sql, snapshot, snapshot_id=None, result=None, execut
             "row_count": result.get("row_count"),
             "truncated": bool(result.get("truncated", False)),
             "returned_columns": list(result.get("columns") or []),
-            "parameter_count": 0,
+            "parameter_count": parameter_count,
         },
         "sql": sql,
         "tables": sorted(tables.values(), key=lambda item: (
