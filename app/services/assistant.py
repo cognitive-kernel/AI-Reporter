@@ -533,9 +533,7 @@ class DatabaseAssistant:
                     UnsafeAggregateJoin, validate_aggregate_join_safety,
                 )
                 try:
-                    aggregation_safety = validate_aggregate_join_safety(
-                        sql, schema_snapshot
-                    )
+                    validate_aggregate_join_safety(sql, schema_snapshot)
                 except UnsafeAggregateJoin as exc:
                     return {
                         "answer": (
