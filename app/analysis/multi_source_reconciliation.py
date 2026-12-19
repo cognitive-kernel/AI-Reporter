@@ -147,6 +147,29 @@ def _validate_source_aggregate(item, mapping, dimension_labels):
         raise ValueError("A source did not return structured query data.")
     if data.get("truncated") is not False:
         raise ValueError("A source result is truncated or its completeness is unknown.")
+
+    provenance = result.get("provenance")
+    if not isinstance(provenance, dict):
+        raise ValueError("A source result has no auditable SQL provenance.")
+    if provenance.get("sql") != result["sql"]:
+        raise ValueError("The provenance SQL does not match the executed source query.")
+    execution = provenance.get("execution")
+    if not isinstance(execution, dict) or execution.get("truncated") is not False:
+        raise ValueError("SQL provenance does not confirm a complete result.")
+    if execution.get("row_count") != data.get("row_count"):
+        raise ValueError("SQL provenance row count does not match the source result.")
+    if execution.get("returned_columns") != data.get("columns"):
+        raise ValueError("SQL provenance columns do not match the source result.")
+    source_identity = item.get("source") or {}
+    provenance_identity = provenance.get("source") or {}
+    for field in ("host", "port", "database"):
+        expected = source_identity.get(field)
+        actual = provenance_identity.get(field)
+        if str(expected or "").strip().casefold() != str(actual or "").strip().casefold():
+            raise ValueError("SQL provenance database identity does not match this source.")
+    if item.get("snapshot_id") != provenance.get("snapshot_id"):
+        raise ValueError("SQL provenance snapshot does not match this source execution.")
+
     rows = data.get("rows")
     columns = data.get("columns")
     if not isinstance(rows, list) or not isinstance(columns, list):
