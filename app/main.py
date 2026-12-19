@@ -285,6 +285,8 @@ def scan_database(request: ConnectionRequest):
                 "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
+                "document_lifecycle_candidate_count": semantic_map["document_lifecycle_evidence"]["candidate_count"],
+                "validated_document_transition_count": semantic_map["document_lifecycle_evidence"]["validated_transition_count"],
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
@@ -352,6 +354,8 @@ def scan_registered_source(source_id: str):
                 "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
+                "document_lifecycle_candidate_count": semantic_map["document_lifecycle_evidence"]["candidate_count"],
+                "validated_document_transition_count": semantic_map["document_lifecycle_evidence"]["validated_transition_count"],
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
@@ -557,6 +561,8 @@ def registered_source_knowledge(source_id: str):
             "data_shape_hypothesis_count": semantic_map.get(
                 "data_shape_hypothesis_count", 0
             ),
+            "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
+            "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
         }
     return {**snapshot, "snapshot_id": record["id"], "profile_summary": profile_summary}
 
@@ -607,6 +613,8 @@ def database_profile():
             "data_shape_hypothesis_count": semantic_map.get(
                 "data_shape_hypothesis_count", 0
             ),
+            "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
+            "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
         },
     }
 
