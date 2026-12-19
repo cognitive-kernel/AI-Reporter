@@ -42,7 +42,7 @@ def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(m
     )
 
     assert "CHARINDEX(search_terms.[term], " in captured["sql"]
-    assert "CROSS JOIN (VALUES (?,?))" in captured["sql"]
+    assert "CROSS JOIN (VALUES (?), (?))" in captured["sql"]
     assert "[dbo].[OpaqueData]" in captured["sql"]
     assert "PasswordValue" not in captured["sql"]
     assert "Amount" not in captured["sql"]
