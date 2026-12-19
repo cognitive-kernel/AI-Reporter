@@ -464,6 +464,43 @@ def test_resolve_persian_calendar_dates_to_gregorian_iso():
     ]
 
 
+def test_resolve_named_persian_month_to_half_open_gregorian_range():
+    from app.services.assistant import resolve_persian_month_ranges
+
+    assert resolve_persian_month_ranges("گزارش برای مهر ۱۴۰۵") == [
+        {
+            "jalali_month": "1405/07",
+            "month_name": "مهر",
+            "gregorian_start": "2026-09-23",
+            "gregorian_end_exclusive": "2026-10-23",
+            "boundary_semantics": "start_inclusive_end_exclusive",
+        }
+    ]
+
+
+def test_resolve_named_persian_month_in_both_word_orders_and_zwnj_forms():
+    from app.services.assistant import resolve_persian_month_ranges
+
+    assert resolve_persian_month_ranges("آبان‌ماه ۱۴۰۵") == [
+        {
+            "jalali_month": "1405/08",
+            "month_name": "آبان",
+            "gregorian_start": "2026-10-23",
+            "gregorian_end_exclusive": "2026-11-22",
+            "boundary_semantics": "start_inclusive_end_exclusive",
+        }
+    ]
+    assert resolve_persian_month_ranges("ماه آبان 1405") == [
+        {
+            "jalali_month": "1405/08",
+            "month_name": "آبان",
+            "gregorian_start": "2026-10-23",
+            "gregorian_end_exclusive": "2026-11-22",
+            "boundary_semantics": "start_inclusive_end_exclusive",
+        }
+    ]
+
+
 def test_resolve_persian_dates_ignores_invalid_calendar_dates():
     from app.services.assistant import resolve_persian_dates
 
