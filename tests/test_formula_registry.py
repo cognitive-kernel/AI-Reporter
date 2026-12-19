@@ -31,3 +31,10 @@ def test_formula_fingerprint_changes_when_catalog_columns_change():
                           "columns": [{"schema_name": "dbo", "object_name": "T",
                                        "column_name": "Amount", "data_type": "int"}]}}
     assert formula_fingerprint(first) != formula_fingerprint(second)
+
+
+def test_formula_allows_explicit_numeric_constants_but_rejects_string_literals():
+    result = parse_formula("Amount * 1.09", ["Amount"])
+    assert "1.09" in result["expression"]
+    with pytest.raises(FormulaDefinitionError):
+        parse_formula("Amount * '1.09'", ["Amount"])
