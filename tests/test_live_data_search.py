@@ -301,5 +301,5 @@ def test_batched_search_sql_passes_read_only_ast_validation():
     safe_sql = validate_read_only_query(sql)
 
     assert "UNION" not in safe_sql
-    assert "odd'table" not in safe_sql
-    assert "odd''table" in safe_sql
+    assert "[odd'table]" in safe_sql
+    assert "N'odd''table' AS [matched_table]" in safe_sql
