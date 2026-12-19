@@ -47,7 +47,7 @@ def test_chat_uses_deterministic_options_and_strips_reasoning(monkeypatch):
 
     assert result == '{"ok":true}'
     assert captured["options"] == {"temperature": 0, "num_ctx": 8192, "num_predict": 1024}
-    assert captured["think"] is True if False else captured["think"] is False
+    assert captured["think"] is False
     assert captured["model"] == "qwen3:8b"
     assert captured["format"] == "json"
 
