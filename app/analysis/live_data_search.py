@@ -318,7 +318,9 @@ def search_profiled_data_for_terms(
     if current_batch:
         batches.append(current_batch)
 
-    for batch in batches:
+    pending_batches = list(batches)
+    while pending_batches:
+        batch = pending_batches.pop(0)
         if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
             budget_exhausted = True
             break
@@ -337,17 +339,22 @@ def search_profiled_data_for_terms(
             if result.get("truncated") or len(rows) != len(batch):
                 raise ValueError("Incomplete result from batched data search")
         except Exception as exc:
-            affected = set()
-            for unit in batch:
-                state = table_states[unit["table_index"]]
-                state["failed"] = True
-                state["remaining"] = max(0, state["remaining"] - 1)
-                affected.add(unit["table_index"])
-            for table_index in affected:
-                failures.append({
-                    "table_id": str(table_states[table_index]["table"]["table_id"]),
-                    "error_type": type(exc).__name__,
-                })
+            if len(batch) > 1:
+                midpoint = len(batch) // 2
+                pending_batches[0:0] = [
+                    batch[:midpoint],
+                    batch[midpoint:],
+                ]
+                continue
+
+            unit = batch[0]
+            state = table_states[unit["table_index"]]
+            state["failed"] = True
+            state["remaining"] = max(0, state["remaining"] - 1)
+            failures.append({
+                "table_id": str(unit["table"]["table_id"]),
+                "error_type": type(exc).__name__,
+            })
             continue
 
         unit_by_id = {unit["unit_id"]: unit for unit in batch}
