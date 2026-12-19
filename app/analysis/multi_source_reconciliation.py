@@ -171,7 +171,8 @@ def _validate_source_aggregate(item, mapping, dimension_labels):
         actual = provenance_identity.get(field)
         if str(expected or "").strip().casefold() != str(actual or "").strip().casefold():
             raise ValueError("SQL provenance database identity does not match this source.")
-    if item.get("snapshot_id") != provenance.get("snapshot_id"):
+    snapshot_id = item.get("snapshot_id")
+    if snapshot_id is None or provenance.get("snapshot_id") != snapshot_id:
         raise ValueError("SQL provenance snapshot does not match this source execution.")
 
     rows = data.get("rows")
