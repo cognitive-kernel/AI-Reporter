@@ -288,7 +288,8 @@ function appendMultiSourceResult(root,report,requestData,showContract){
 }
 function appendMultiSourceAggregationForm(root,report,requestData){
  const successful=(report.results||[]).filter(item=>
-  item.status==='success'&&item.result?.sql&&item.result?.data?.truncated===false
+  item.status==='success'&&item.result?.sql&&item.result?.data?.truncated===false&&
+  (item.result?.aggregation_candidates?.sum_aliases||[]).length>0
  );
  if(successful.length!==requestData.source_ids.length)return;
  const section=document.createElement('section');section.className='scan-section';
@@ -318,13 +319,18 @@ function appendMultiSourceAggregationForm(root,report,requestData){
   const measureWrap=document.createElement('div'),measureText=document.createElement('label');
   measureText.textContent='ستون معیار (باید در SQL با SUM محاسبه شده باشد)';
   const measureSelect=document.createElement('select');
-  (item.result.data.columns||[]).forEach(column=>measureSelect.add(new Option(column,column)));
+  measureSelect.add(new Option('انتخاب خروجی SUM',''));
+  (item.result.aggregation_candidates.sum_aliases||[]).forEach(column=>
+   measureSelect.add(new Option(column,column))
+  );
   measureWrap.append(measureText,measureSelect);controls.append(measureWrap);
   const dimensionWrap=document.createElement('div'),dimensionText=document.createElement('label');
   dimensionText.textContent='ستون بُعد متناظر';
   const dimensionSelect=document.createElement('select');
   dimensionSelect.add(new Option('بدون بُعد',''));
-  (item.result.data.columns||[]).forEach(column=>dimensionSelect.add(new Option(column,column)));
+  (item.result.aggregation_candidates.dimension_aliases||[]).forEach(column=>
+   dimensionSelect.add(new Option(column,column))
+  );
   dimensionWrap.append(dimensionText,dimensionSelect);controls.append(dimensionWrap);
   const confirmation=addField(card,'تأیید معنای معیار و بُعد در این منبع','text','تعریف واقعی این منبع را تأیید می‌کنم');
   sourceControls.push({item,measureSelect,dimensionSelect,confirmation});
