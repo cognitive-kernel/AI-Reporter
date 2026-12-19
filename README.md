@@ -77,6 +77,10 @@ uvicorn app.main:app --host 127.0.0.1 --port 8765
 - `POST /api/reports/multi-source`: اجرای مستقل یک پرسش روی ۲ تا ۱۰ منبع ثبت‌شده. حالت پیش‌فرض نتایج را جداگانه ارائه می‌کند. API با تحلیل AST کوئری اجراشده، aliasهای مستقیم `SUM` و ابعاد گروه‌بندی‌شده را به‌عنوان گزینه‌های ساختاری پیشنهاد می‌دهد؛ این پیشنهادها معنای تجاری را تأیید نمی‌کنند. در صورت ارسال `aggregation_contract`، رابط/API برای هر منبع نگاشت معیار/ابعاد، واحد، ارز، مقیاس و دانه‌بندی را صریحاً دریافت می‌کند؛ موتور فقط خروجی‌های `SUM` کامل و دارای provenance منطبق را، پس از تأیید عدم هم‌پوشانی داده منابع، تجمیع می‌کند. هیچ تبدیل واحد/ارز یا تجمیع `AVG`/`COUNT` در این نسخه انجام نمی‌شود و قرارداد تأییدشده فقط برای همان اجرای گزارش معتبر است.
 - `POST /api/database/scan`, `GET /api/database/knowledge`, `GET /api/database/profile`: مسیر اتصال مستقیم و snapshot عمومی آن.
 - `GET /api/database/semantic-memory`, `POST /api/database/semantic-memory`: مشاهده و ثبت اصلاح معنایی با محدوده دیتابیس.
+- `GET /api/database/business-formulas`, `POST /api/database/business-formulas`: مشاهده و ثبت فرمول حسابی ردیفی که کاربر صریحاً تأیید کرده است؛ اعتبار آن به fingerprint فعلی کاتالوگ محدود است.
+- `POST /api/database/business-rules/validate`: اعتبارسنجی DSL قواعد چندمعیاره در برابر جدول و ستون‌های snapshot فعلی؛ این مسیر فقط اعتبارسنجی می‌کند و قاعده را قابل‌اجرا اعلام نمی‌کند.
+- `POST /api/database/business-rules/candidates`, `GET /api/database/business-rules/candidates`: ذخیره و مشاهده فرضیه‌های قواعد تجاری. در اسکن، برنامه فرمول‌های حسابی ساده را از View/Procedureهای قابل‌مشاهده استخراج می‌کند و فقط وقتی آن‌ها را candidate می‌کند که ارجاعات کاتالوگ و پروفایل داده نیز تأیید شوند. شواهد و محدودیت‌ها همراه فرضیه ذخیره می‌شوند.
+- `POST /api/database/business-rules/candidates/{candidate_id}/approve`: تأیید صریح کاربر پس از اعتبارسنجی مجدد در برابر fingerprint فعلی؛ تغییر schema فرضیه‌های قدیمی را stale می‌کند. حتی قاعده تأییدشده DSL مستقیماً اجرا نمی‌شود و SQL تولیدی همچنان باید از اعتبارسنجی‌های فقط‌خواندنی عبور کند.
 - `POST /api/assistant/ask`: پرسش از اتصال مستقیم و گزارش کنترل‌شده.
 
 ## امنیت و محدودیت‌های اجرایی
