@@ -1,6 +1,11 @@
 import pytest
 
-from app.analysis.multi_source_reconciliation import reconcile_source_semantics
+from decimal import Decimal
+
+from app.analysis.multi_source_reconciliation import (
+    aggregate_confirmed_source_results,
+    reconcile_source_semantics,
+)
 
 
 FIELDS = {
@@ -71,3 +76,215 @@ def test_model_claims_without_validation_never_enable_aggregation():
 
     assert result["aggregation_allowed"] is False
     assert result["model_claims_are_evidence"] is False
+
+
+
+def _aggregate_results():
+    return [
+        {
+            "source_id": "source-a",
+            "display_name": "North",
+            "status": "success",
+            "source": {"host": "sql01", "port": 1433, "database": "North"},
+            "snapshot_id": 11,
+            "result": {
+                "sql": (
+                    "SELECT [Month] AS [Month], SUM([Amount]) AS [Total] "
+                    "FROM [dbo].[Rows] GROUP BY [Month]"
+                ),
+                "data": {
+                    "columns": ["Month", "Total"],
+                    "rows": [
+                        {"Month": "2026-01", "Total": Decimal("100.25")},
+                        {"Month": "2026-02", "Total": Decimal("25")},
+                    ],
+                    "row_count": 2,
+                    "truncated": False,
+                },
+                "provenance": {"snapshot_id": 11, "query_hash": "a"},
+                "semantic_dictionary": {
+                    "unit": {"value": "USD", "validated": False}
+                },
+            },
+        },
+        {
+            "source_id": "source-b",
+            "display_name": "South",
+            "status": "success",
+            "source": {"host": "sql02", "port": 1433, "database": "South"},
+            "snapshot_id": 22,
+            "result": {
+                "sql": (
+                    "SELECT [Period] AS [Period], SUM([Net]) AS [SumValue] "
+                    "FROM [dbo].[Ledger] GROUP BY [Period]"
+                ),
+                "data": {
+                    "columns": ["Period", "SumValue"],
+                    "rows": [
+                        {"Period": "2026-01", "SumValue": Decimal("50.75")},
+                        {"Period": "2026-03", "SumValue": Decimal("40")},
+                    ],
+                    "row_count": 2,
+                    "truncated": False,
+                },
+                "provenance": {"snapshot_id": 22, "query_hash": "b"},
+                "semantic_dictionary": {
+                    "unit": {"value": "USD", "validated": True}
+                },
+            },
+        },
+    ]
+
+
+def _aggregation_contract():
+    return {
+        "measure_label": "Net amount",
+        "disjoint_sources_confirmed": True,
+        "disjointness_note": "Each database owns a separate regional partition.",
+        "source_mappings": [
+            {
+                "source_id": "source-a",
+                "measure_column": "Total",
+                "dimension_columns": {"month": "Month"},
+                "unit": "currency_amount",
+                "currency": "USD",
+                "scale": "1",
+                "time_grain": "month",
+                "measure_grain": "invoice_line",
+                "confirmation_note": "Confirmed against the North data definition.",
+            },
+            {
+                "source_id": "source-b",
+                "measure_column": "SumValue",
+                "dimension_columns": {"month": "Period"},
+                "unit": "currency_amount",
+                "currency": "USD",
+                "scale": "1",
+                "time_grain": "month",
+                "measure_grain": "invoice_line",
+                "confirmation_note": "Confirmed against the South data definition.",
+            },
+        ],
+    }
+
+
+def test_aggregates_confirmed_sql_sum_results_and_preserves_source_contributions():
+    result = aggregate_confirmed_source_results(
+        _aggregate_results(),
+        ["source-a", "source-b"],
+        _aggregation_contract(),
+    )
+
+    assert result["status"] == "aggregated"
+    assert result["aggregation_allowed"] is True
+    assert result["total"] == "216.00"
+    assert result["row_count"] == 3
+    january = next(row for row in result["rows"] if row["month"] == "2026-01")
+    assert january["Net amount"] == "151.00"
+    assert january["source_count"] == 2
+    assert january["source_contributions"] == [
+        {"source_id": "source-a", "value": "100.25"},
+        {"source_id": "source-b", "value": "50.75"},
+    ]
+    assert len(result["source_summaries"]) == 2
+    assert result["model_claims_are_evidence"] is False
+
+
+def test_blocks_aggregation_without_user_attested_disjoint_source_partitions():
+    contract = _aggregation_contract()
+    contract["disjoint_sources_confirmed"] = False
+
+    result = aggregate_confirmed_source_results(
+        _aggregate_results(), ["source-a", "source-b"], contract
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["execution_status"] == "not_performed"
+    assert "not been confirmed as disjoint" in result["reason"]
+
+
+@pytest.mark.parametrize("field", [
+    "unit", "currency", "scale", "time_grain", "measure_grain",
+])
+def test_blocks_aggregation_when_user_confirmed_source_descriptors_differ(field):
+    contract = _aggregation_contract()
+    contract["source_mappings"][1][field] = "different"
+
+    result = aggregate_confirmed_source_results(
+        _aggregate_results(), ["source-a", "source-b"], contract
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert field in result["reason"]
+
+
+def test_blocks_aggregation_when_source_query_is_truncated():
+    results = _aggregate_results()
+    results[1]["result"]["data"]["truncated"] = True
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-b"
+    assert "truncated" in result["reason"]
+
+
+def test_blocks_aggregation_when_mapped_measure_is_not_a_direct_sql_sum():
+    results = _aggregate_results()
+    results[0]["result"]["sql"] = (
+        "SELECT [Month] AS [Month], AVG([Amount]) AS [Total] "
+        "FROM [dbo].[Rows] GROUP BY [Month]"
+    )
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert result["failed_source_id"] == "source-a"
+    assert "direct SQL SUM" in result["reason"]
+
+
+def test_blocks_duplicate_registered_database_even_with_distinct_source_ids():
+    results = _aggregate_results()
+    results[1]["source"] = dict(results[0]["source"])
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert "registered more than once" in result["reason"]
+
+
+def test_blocks_duplicate_group_rows_within_one_source():
+    results = _aggregate_results()
+    results[0]["result"]["data"]["rows"].append(
+        {"Month": "2026-01", "Total": Decimal("5")}
+    )
+    results[0]["result"]["data"]["row_count"] = 3
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], _aggregation_contract()
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert "duplicate dimension groups" in result["reason"]
+
+
+def test_model_validated_dictionary_cannot_replace_user_aggregation_contract():
+    results = _aggregate_results()
+    for item in results:
+        item["result"]["semantic_dictionary"] = {
+            field: {"value": value, "validated": True}
+            for field, value in FIELDS.items()
+        }
+
+    result = aggregate_confirmed_source_results(
+        results, ["source-a", "source-b"], None
+    )
+
+    assert result["aggregation_allowed"] is False
+    assert "explicit aggregation contract" in result["reason"]
