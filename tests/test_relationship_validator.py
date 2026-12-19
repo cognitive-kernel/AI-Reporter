@@ -179,5 +179,7 @@ def test_reports_target_side_row_multiplication_for_sampled_join_values():
     assert link["validation"]["cardinality_scope"] == "sampled_source_values_only"
     assert len(cursor.calls) == 3
     assert all("SELECT COUNT_BIG" in sql for sql, _ in cursor.calls)
-    assert cursor.calls[2][1] == (101, 102, 103, 101, 102, 103)
+    assert cursor.calls[2][1] == (
+        101, 102, 103, 101, 102, 103, 101, 102, 103
+    )
     assert "101" not in repr(result)
