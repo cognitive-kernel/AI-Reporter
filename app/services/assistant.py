@@ -426,7 +426,7 @@ class DatabaseAssistant:
                 "You are an expert SQL Server database analyst and reporting assistant. "
                 "Return ONLY JSON with keys sql, explanation, chart, parameters, and semantic_dictionary. "
                 "semantic_dictionary must contain intent, concepts, operation, measures, dimensions, "
-                "formula_components, evidence_requirements and ambiguities. Use open-vocabulary natural "
+                "formula_components, evidence_requirements, ambiguities, and descriptor objects named unit, currency, scale, time_grain, and measure_grain. Each descriptor must be an object with a concise value; never set validated=true because only independent database evidence or explicit business-owner confirmation can validate it. Use open-vocabulary natural "
                 "concept descriptions; do not restrict concepts to a predefined business taxonomy or require "
                 "question words to match schema words. Formula components are hypotheses, not confirmed rules. "
                 "Do not include literal filter values, personal identifiers, credentials or raw sampled values "
