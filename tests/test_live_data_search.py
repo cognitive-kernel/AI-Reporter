@@ -310,7 +310,7 @@ def test_failed_multi_table_batch_is_split_to_isolate_slow_tables(monkeypatch):
     queries = []
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
-        unit_ids = re.findall(r"N'([0-9]+:[0-9]+)' AS \\[scan_unit_id\\]", sql)
+        unit_ids = re.findall(r"N'([0-9]+:[0-9]+)' AS \[scan_unit_id\]", sql)
         queries.append(unit_ids)
         if len(unit_ids) > 1:
             raise TimeoutError("combined batch exceeded query timeout")
