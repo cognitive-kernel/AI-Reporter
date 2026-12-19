@@ -209,3 +209,15 @@ def test_query_conformance_requires_rule_measure_inside_aggregate_when_aggregati
         BusinessRuleCompileError, match="business_rule_query_measure_mismatch"
     ):
         validate_query_uses_business_rule(sql, ["Approved"], compiled)
+
+
+
+def test_compiler_deduplicates_same_catalog_object_across_metadata_views():
+    compiled = compile_business_rule(
+        _definition(), COLUMNS, catalog_objects=[
+            {"schema_name": "dbo", "name": "OrderLine", "type_desc": "USER_TABLE"},
+            {"schema_name": "dbo", "name": "OrderLine", "type": "U"},
+        ],
+    )
+
+    assert compiled["scope"] == {"schema": "dbo", "table": "OrderLine"}
