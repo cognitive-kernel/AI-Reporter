@@ -1,0 +1,131 @@
+import pytest
+
+from app.analysis.business_rule_compiler import (
+    BusinessRuleCompileError,
+    compile_business_rule,
+)
+
+
+COLUMNS = {
+    "UnitPrice": "decimal",
+    "Quantity": "int",
+    "Status": "nvarchar",
+    "EffectiveAt": "datetime2",
+}
+OBJECTS = [{"schema_name": "dbo", "name": "OrderLine", "type": "U"}]
+
+
+def _definition(**overrides):
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {
+            "op": "multiply",
+            "left": {"op": "column", "name": "UnitPrice"},
+            "right": {"op": "column", "name": "Quantity"},
+        },
+        "conditions": [{
+            "op": "eq",
+            "left": {"op": "column", "name": "Status"},
+            "right": "Approved",
+        }],
+        "unit": {"code": "item"},
+        "currency": {"code": "USD"},
+        "scale": "1",
+    }
+    definition.update(overrides)
+    return definition
+
+
+def test_compiler_generates_catalog_bound_measure_and_parameterized_filter():
+    compiled = compile_business_rule(
+        _definition(), COLUMNS, catalog_objects=OBJECTS
+    )
+
+    assert compiled["table_sql"] == "[dbo].[OrderLine]"
+    assert compiled["measure_sql"] == "[UnitPrice] * [Quantity]"
+    assert compiled["where_sql"] == "[Status] = ?"
+    assert compiled["parameters"] == ["Approved"]
+    assert compiled["execution_ready"] is True
+    assert compiled["business_meaning_validated"] is False
+
+
+def test_compiler_combines_conditions_and_status_with_ordered_parameters():
+    definition = _definition(
+        conditions=[
+            {"op": "eq", "left": {"op": "column", "name": "Status"},
+             "right": "Approved"},
+            {"op": "gte", "left": {"op": "column", "name": "Quantity"},
+             "right": 2},
+        ],
+        status={"column": "Status", "included_values": ["Approved", "Posted"]},
+    )
+
+    compiled = compile_business_rule(definition, COLUMNS)
+
+    assert compiled["parameters"] == ["Approved", "Approved", "Posted"]
+    assert compiled["where_sql"] == (
+        "([Status] = ? AND [Quantity] >= 2) AND [Status] IN (?, ?)"
+    )
+
+
+def test_compiler_requires_explicit_effective_date_range_and_timezone():
+    definition = _definition(
+        effective_date={"column": "EffectiveAt", "timezone": "UTC"}
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError,
+        match="business_rule_effective_date_range_required",
+    ):
+        compile_business_rule(definition, COLUMNS)
+
+    compiled = compile_business_rule(
+        definition, COLUMNS, effective_date_range=("2026-01-01", "2027-01-01")
+    )
+    assert compiled["parameters"] == [
+        "Approved", "2026-01-01", "2027-01-01"
+    ]
+    assert "[EffectiveAt] >= ?" in compiled["where_sql"]
+    assert "[EffectiveAt] < ?" in compiled["where_sql"]
+
+
+def test_compiler_rejects_unspecified_unit_or_currency():
+    with pytest.raises(BusinessRuleCompileError, match="business_rule_unit_unverified"):
+        compile_business_rule(_definition(unit={"code": "unspecified"}), COLUMNS)
+
+    with pytest.raises(
+        BusinessRuleCompileError, match="business_rule_currency_unverified"
+    ):
+        compile_business_rule(
+            _definition(currency={"code": "unknown"}), COLUMNS
+        )
+
+
+def test_compiler_rejects_non_unique_or_non_table_catalog_scope():
+    with pytest.raises(
+        BusinessRuleCompileError,
+        match="business_rule_scope_not_a_unique_catalog_table",
+    ):
+        compile_business_rule(
+            _definition(), COLUMNS,
+            catalog_objects=[
+                *OBJECTS,
+                {"schema_name": "dbo", "name": "OrderLine", "type": "V"},
+            ],
+        )
+
+
+def test_compiler_rejects_effective_date_without_temporal_timezone_evidence():
+    definition = _definition(
+        effective_date={"column": "EffectiveAt", "timezone": "unspecified"}
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError,
+        match="business_rule_effective_date_timezone_unverified",
+    ):
+        compile_business_rule(
+            definition, COLUMNS,
+            effective_date_range=("2026-01-01", "2027-01-01"),
+        )
