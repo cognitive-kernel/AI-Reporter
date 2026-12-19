@@ -46,6 +46,26 @@ def discover_document_lifecycle(profile, snapshot=None):
             column for column in columns
             if "status" in column.get("semantic_roles", [])
         ]
+        observed_status_semantics = []
+        for column in status_columns:
+            semantics = column.get("sample_value_semantics")
+            if not isinstance(semantics, dict):
+                continue
+            concepts = sorted({
+                str(value) for value in semantics.get("concepts", [])
+                if str(value).strip()
+            })
+            if concepts:
+                observed_status_semantics.append({
+                    "column": column.get("column"),
+                    "recognized_concepts": concepts,
+                    "matched_terms": semantics.get("matched_terms", {}),
+                    "matched_sample_count": int(
+                        semantics.get("matched_sample_count") or 0
+                    ),
+                    "evidence_scope": "bounded_sample_allowlisted_tokens",
+                    "validated": False,
+                })
         date_columns = [
             column for column in columns
             if "date" in column.get("semantic_roles", [])
