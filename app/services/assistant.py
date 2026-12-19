@@ -292,7 +292,9 @@ class DatabaseAssistant:
         except (AttributeError, TypeError, ValueError):
             return []
 
-    def _compiled_approved_business_rule_context(self, snapshot):
+    def _compiled_approved_business_rule_context(
+        self, snapshot, effective_date_range=None
+    ):
         """Attach deterministic SQL fragments to approved rules without enabling execution."""
         from app.analysis.business_rule_compiler import (
             BusinessRuleCompileError, compile_business_rule,
@@ -322,6 +324,10 @@ class DatabaseAssistant:
                 rule["compiled"] = compile_business_rule(
                     rule["definition"], available_columns,
                     catalog_objects=objects or None,
+                    effective_date_range=(
+                        effective_date_range
+                        if rule["definition"].get("effective_date") else None
+                    ),
                 )
                 rule["compiler_status"] = "compiled_fragments_only"
             except (BusinessRuleCompileError, TypeError, ValueError) as exc:
@@ -416,6 +422,17 @@ class DatabaseAssistant:
                     },
                 )
                 raise
+        resolved_date_context = {
+            "explicit_dates": resolve_persian_dates(question),
+            "named_month_ranges": resolve_persian_month_ranges(question),
+        }
+        effective_date_range = None
+        month_ranges = resolved_date_context["named_month_ranges"]
+        if len(month_ranges) == 1:
+            effective_date_range = (
+                month_ranges[0]["gregorian_start"],
+                month_ranges[0]["gregorian_end_exclusive"],
+            )
         retrieved = SchemaRetriever().retrieve(schema_snapshot, question)
         schema_context = SchemaRetriever.to_prompt_json(retrieved)
         profile = (self.knowledge_store.get_cached_analysis(
@@ -425,7 +442,9 @@ class DatabaseAssistant:
         lifecycle_hypotheses_context = []
         live_status_context = None
         approved_business_rules_context = (
-            self._compiled_approved_business_rule_context(schema_snapshot)
+            self._compiled_approved_business_rule_context(
+                schema_snapshot, effective_date_range=effective_date_range
+            )
         )
         if profile:
             try:
@@ -641,10 +660,6 @@ class DatabaseAssistant:
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
-        resolved_date_context = {
-            "explicit_dates": resolve_persian_dates(question),
-            "named_month_ranges": resolve_persian_month_ranges(question),
-        }
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
