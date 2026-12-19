@@ -4,7 +4,7 @@
 شاخه: `feature/independent-sqlserver-assistant`  
 Pull Request: [#1](https://github.com/cognitive-kernel/AI-Reporter/pull/1)  
 وضعیت PR: باز و Draft؛ ادغام در `main` انجام نشده است.  
-آخرین commit شاخه در این به‌روزرسانی `89887454a2f6542fadbf7e1ca54c6f22143988b2` است. اجرای CI متناظر [50491026269](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491026269) هنگام ثبت این وضعیت در صف اجرا بود؛ نتیجه نهایی تست‌های تغییرات اخیر هنوز تأیید نشده است. آخرین CI سبزِ پیش از تغییرات اخیر، commit `fb2ff119365090696d76ad396fdde0289dbf8232` در اجرای [50490590609](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50490590609) است: هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شدند. آزمون زنده SQL Server/Ollama به پیکربندی محیط مقصد نیاز دارد.
+آخرین commit کد در این به‌روزرسانی `89887454a2f6542fadbf7e1ca54c6f22143988b2` است؛ تغییرات بعدی این شاخه مستندات وضعیت را به‌روز کرده‌اند. اجرای CI متناظر [50491026269](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491026269) هنگام ثبت این وضعیت در صف اجرا بود؛ نتیجه نهایی تست‌های تغییرات اخیر هنوز تأیید نشده است. آخرین CI سبزِ پیش از تغییرات اخیر، commit `fb2ff119365090696d76ad396fdde0289dbf8232` در اجرای [50490590609](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50490590609) است: هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شدند. آزمون زنده SQL Server/Ollama به پیکربندی محیط مقصد نیاز دارد.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
