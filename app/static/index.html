@@ -19,6 +19,23 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 <h1>AI-Reporter</h1>
 <p class="muted">دستیار مستقل تحلیل ساختار و داده‌های SQL Server، تهیه گزارش متنی و نمایش نمودار با Ollama. اتصال پایگاه داده فقط‌خواندنی است.</p>
 <section class="card"><h2>وضعیت محیط</h2><button id="health">بررسی Ollama و سخت‌افزار</button><div id="healthResult" class="muted"></div></section>
+<section class="card"><h2>مدیریت چند منبع SQL Server</h2>
+<p class="muted">اطلاعات اتصال هر منبع جداگانه ثبت می‌شود؛ رمز عبور فقط در مخزن امن سیستم‌عامل ذخیره می‌شود.</p>
+<div class="grid">
+<div><label>نام نمایشی منبع</label><input id="source_display_name" placeholder="مثلاً سامانه مالی"></div>
+<div><label>آدرس سرور</label><input id="source_host" placeholder="نام سرور یا IP"></div>
+<div><label>پورت</label><input id="source_port" type="number" value="1433"></div>
+<div><label>نام دیتابیس</label><input id="source_database"></div>
+<div><label>نام کاربری فقط‌خواندنی</label><input id="source_username" autocomplete="username"></div>
+<div><label>رمز عبور</label><input id="source_password" type="password" autocomplete="new-password"></div>
+<div><label>درایور ODBC</label><input id="source_driver" value="ODBC Driver 18 for SQL Server"></div>
+<div><label><input id="source_encrypt" type="checkbox" checked> رمزنگاری اتصال</label><label><input id="source_trust_certificate" type="checkbox"> اعتماد به گواهی سرور</label></div>
+</div>
+<div class="actions"><button id="registerSource">ثبت منبع</button><button id="refreshSources" class="secondary">به‌روزرسانی فهرست</button></div>
+<div class="grid"><div><label>منبع انتخاب‌شده</label><select id="source_select"><option value="">منبعی ثبت نشده است</option></select></div></div>
+<div class="actions"><button id="activateSource">فعال‌سازی منبع</button><button id="deleteSource" class="danger">حذف منبع انتخاب‌شده</button><button id="scanSource">اسکن منبع انتخاب‌شده</button></div>
+<div id="sourcesResult" class="muted"></div><div id="sourceScanResult"></div>
+</section>
 <section class="card"><h2>اتصال و تنظیمات ذخیره‌شونده</h2>
 <div class="grid">
 <div><label>آدرس سرور</label><input id="host" placeholder="localhost یا IP"></div>
@@ -107,6 +124,61 @@ async function loadSavedScan(){
 try{const snapshot=await api('/api/database/knowledge');let profile_summary=null;try{profile_summary=(await api('/api/database/profile')).profile_summary}catch{}const catalog=snapshot.catalog||{};const counts={};Object.entries(catalog).forEach(([key,value])=>counts[key]=Array.isArray(value)?value.length:0);renderScanResult({source:snapshot.source,catalog_summary:snapshot.catalog_summary||{},catalog_counts:counts,coverage:snapshot.coverage||{unavailable_count:(snapshot.unavailable||[]).length,limitations:[]},profile_summary,snapshot_id:'ذخیره‌شده'});const p=document.createElement('p');p.className='status';p.textContent='آخرین ساختار و پروفایل ذخیره‌شده به‌صورت خودکار بارگذاری شد؛ برای استفاده نیازی به اسکن مجدد نیست.';$('scanResult').prepend(p)}catch(e){if(!String(e.message).includes('404'))$('scanResult').textContent='بارگذاری ساختار ذخیره‌شده ناموفق بود: '+e.message}}
 async function refreshHealth(){try{const h=await api('/api/health'),models=h.ollama.models||[],selected=h.selected_model||h.recommended_model;$('model').innerHTML='';if(models.length){models.forEach(m=>{const o=document.createElement('option');o.value=m.name;o.textContent=m.name;$('model').append(o)});if(selected&&models.some(m=>m.name===selected))$('model').value=selected;else $('model').selectedIndex=0}else{$('model').add(new Option('هیچ مدلی در Ollama پیدا نشد',''))}renderEnvironmentStatus(h)}catch(e){$('healthResult').textContent=e.message}}
 $('health').onclick=refreshHealth;
+let registeredSources=[];
+async function refreshSources(){
+ try{
+  const result=await api('/api/sources');
+  registeredSources=result.sources||[];
+  const select=$('source_select'),previous=select.value,active=result.active_source?.source_id;
+  select.innerHTML='';
+  if(!registeredSources.length)select.add(new Option('منبعی ثبت نشده است',''));
+  registeredSources.forEach(source=>{
+   const option=new Option(source.display_name+' — '+source.host+'/'+source.database,source.source_id);
+   if(source.is_active)option.textContent+=' (فعال)';
+   select.add(option);
+  });
+  select.value=registeredSources.some(x=>x.source_id===previous)?previous:(active||registeredSources[0]?.source_id||'');
+  $('sourcesResult').textContent=registeredSources.length+' منبع ثبت‌شده؛ منبع فعال: '+(result.active_source?.display_name||'ندارد');
+ }catch(e){$('sourcesResult').textContent=e.message}
+}
+function selectedSource(){return registeredSources.find(x=>x.source_id===$('source_select').value)||null}
+$('registerSource').onclick=async()=>{
+ try{
+  const source={
+   display_name:$('source_display_name').value,host:$('source_host').value,
+   port:Number($('source_port').value),database:$('source_database').value,
+   username:$('source_username').value,password:$('source_password').value,
+   driver:$('source_driver').value,encrypt:$('source_encrypt').checked,
+   trust_server_certificate:$('source_trust_certificate').checked
+  };
+  await api('/api/sources',source);
+  $('source_password').value='';
+  $('sourcesResult').textContent='منبع ثبت شد؛ رمز عبور در مخزن امن سیستم‌عامل ذخیره شد.';
+  await refreshSources();
+ }catch(e){$('sourcesResult').textContent=e.message}
+};
+$('refreshSources').onclick=refreshSources;
+$('activateSource').onclick=async()=>{
+ try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
+  await api('/api/sources/'+encodeURIComponent(source.source_id)+'/activate',{});
+  await refreshSources();
+ }catch(e){$('sourcesResult').textContent=e.message}
+};
+$('deleteSource').onclick=async()=>{
+ try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
+  if(!confirm('منبع انتخاب‌شده و رمز آن از مخزن امن حذف شود؟'))return;
+  await api('/api/sources/'+encodeURIComponent(source.source_id),null,'DELETE');
+  $('sourceScanResult').innerHTML='';await refreshSources();
+ }catch(e){$('sourcesResult').textContent=e.message}
+};
+$('scanSource').onclick=async()=>{
+ try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
+  $('sourceScanResult').textContent='در حال اسکن منبع...';
+  const result=await api('/api/sources/'+encodeURIComponent(source.source_id)+'/scan',{});
+  renderScanResult(result);
+  $('sourceScanResult').append($('scanResult').firstChild);
+ }catch(e){$('sourceScanResult').textContent=e.message}
+};
 $('saveSettings').onclick=async()=>{try{const r=await api('/api/settings',settingsPayload(),'PUT');$('password').value='';$('settingsResult').textContent=r.saved?'تنظیمات ذخیره شد؛ رمز عبور فقط در مخزن امن سیستم‌عامل نگهداری می‌شود.':''}catch(e){$('settingsResult').textContent=e.message}};
 $('deleteSettings').onclick=async()=>{if(!confirm('تمام تنظیمات ذخیره‌شده و رمز عبور حذف شود؟'))return;try{await api('/api/settings',null,'DELETE');$('password').value='';$('settingsResult').textContent='تنظیمات حذف شد.'}catch(e){$('settingsResult').textContent=e.message}};
 function renderScanResult(r){
@@ -121,10 +193,19 @@ const areas=document.createElement('div');areas.className='scan-section';const a
 const coverage=document.createElement('p');coverage.className='muted';coverage.textContent='بخش‌های ناموفق: '+(r.coverage?.unavailable_count??0)+' | شناسه نسخه اسکن: '+r.snapshot_id;wrap.append(coverage);
 if(r.coverage?.limitations?.length){const list=document.createElement('ul');r.coverage.limitations.forEach(item=>{const li=document.createElement('li');if(typeof item==='string'){li.textContent=item}else if(item&&typeof item==='object'){const detail=item.detail||item.message||item.description||item.code||'محدودیت نامشخص';const areas=Array.isArray(item.areas)&&item.areas.length?' | '+item.areas.join('، '):'';const count=Number.isFinite(item.count)?' | تعداد: '+item.count:'';li.textContent=(item.code?'['+item.code+'] ':'')+detail+areas+count}else{li.textContent=String(item??'')}list.append(li)});wrap.append(list)}root.append(wrap)}
 $('scan').onclick=async()=>{try{$('scanResult').textContent='در حال اسکن...';const r=await api('/api/database/scan',credentials());renderScanResult(r)}catch(e){$('scanResult').textContent=e.message}};
-$('ask').onclick=async()=>{try{$('answer').textContent='در حال تهیه گزارش...';$('chart').innerHTML='';$('data').innerHTML='';const r=await api('/api/assistant/ask',{...credentials(),model:$('model').value,question:$('question').value});$('answer').textContent=r.answer||'';if(r.sql){const pre=document.createElement('pre');pre.textContent=r.sql;$('answer').append(pre)}showTable(r.data);drawChart(r.chart,r.data?.rows)}catch(e){$('answer').textContent=e.message}};
+$('ask').onclick=async()=>{try{
+ $('answer').textContent='در حال تهیه گزارش...';$('chart').innerHTML='';$('data').innerHTML='';
+ const source=selectedSource();
+ const r=source
+  ?await api('/api/sources/'+encodeURIComponent(source.source_id)+'/ask',{model:$('model').value,question:$('question').value})
+  :await api('/api/assistant/ask',{...credentials(),model:$('model').value,question:$('question').value});
+ $('answer').textContent=r.answer||'';
+ if(r.sql){const pre=document.createElement('pre');pre.textContent=r.sql;$('answer').append(pre)}
+ showTable(r.data);drawChart(r.chart,r.data?.rows)
+ }catch(e){$('answer').textContent=e.message}};
 $('saveSemanticCorrection').onclick=async()=>{try{const c=credentials();const r=await api('/api/database/semantic-memory',{host:c.host,port:c.port,database:c.database,object_type:$('semantic_object_type').value,object_key:$('semantic_object_key').value,confirmed_role:$('semantic_confirmed_role').value,note:$('semantic_note').value});$('semanticMemoryResult').textContent='اصلاح ذخیره شد؛ تعداد اصلاحات فعال: '+r.corrections.length;$('loadSemanticCorrections').click()}catch(e){$('semanticMemoryResult').textContent=e.message}};
 $('loadSemanticCorrections').onclick=async()=>{try{const c=credentials(),q=new URLSearchParams({host:c.host,port:String(c.port),database:c.database});const r=await api('/api/database/semantic-memory?'+q.toString());const lines=r.corrections.map(x=>x.object_type+' | '+x.object_key+' → '+x.confirmed_role+(x.note?' ('+x.note+')':''));$('semanticMemoryResult').textContent=lines.length?lines.join('\n'):'اصلاح ذخیره‌شده‌ای برای این دیتابیس وجود ندارد.'}catch(e){$('semanticMemoryResult').textContent=e.message}};
-async function initialize(){await loadSettings();await refreshHealth();await loadSavedScan()}
+async function initialize(){await loadSettings();await refreshHealth();await refreshSources();await loadSavedScan()}
 $('model').addEventListener('change',async()=>{if(!$('model').value)return;try{await api('/api/settings',settingsPayload(),'PUT');$('settingsResult').textContent='مدل انتخاب‌شده ذخیره شد.'}catch(e){$('settingsResult').textContent=e.message}});
 initialize();
 </script></body></html>
