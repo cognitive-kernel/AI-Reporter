@@ -422,7 +422,7 @@ class DatabaseAssistant:
             )}
         ]
         try:
-            raw = self.ollama.chat(self.model, messages, response_format="json")
+            raw = self.ollama.chat(self.model, messages, response_format="json", max_output_tokens=768)
             try:
                 payload = self._parse(raw)
             except AssistantError:
@@ -493,7 +493,7 @@ class DatabaseAssistant:
                     )},
                 ]
                 retry_raw = self.ollama.chat(
-                    self.model, retry_messages, response_format="json"
+                    self.model, retry_messages, response_format="json", max_output_tokens=768
                 )
                 payload = self._parse(retry_raw)
                 sql = payload.get("sql")
@@ -621,9 +621,9 @@ class DatabaseAssistant:
                 )},
                 {"role": "user", "content": (
                     f"Question: {question}\nResult JSON: "
-                    f"{json.dumps(result, ensure_ascii=False, default=str)[:50000]}"
+                    f"{json.dumps(result, ensure_ascii=False, default=str)[:20000]}"
                 )}
-            ])
+            ], max_output_tokens=384)
             claim_validation = validate_numeric_claims(summary, result)
             if not claim_validation["valid"]:
                 summary = safe_result_summary(result)
