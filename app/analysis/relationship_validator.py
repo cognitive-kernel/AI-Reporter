@@ -51,6 +51,39 @@ def _sample_values(item):
     return [raw_values[key] for key in signatures if key in raw_values]
 
 
+def _measure_join_cardinality(cursor, source, target, values):
+    """Measure sampled join row multiplication without returning raw values."""
+    source_column = source["column"]
+    target_column = target["column"]
+    placeholders = ", ".join("?" for _ in values)
+    target_counts = (
+        "SELECT " + _quote(target_column) + " AS [join_value], "
+        "COUNT_BIG(*) AS [target_rows] FROM "
+        + _quote(target["schema"]) + "." + _quote(target["table"])
+        + " GROUP BY " + _quote(target_column)
+    )
+    sql = (
+        "SELECT COUNT_BIG(*) AS [matched_row_pairs], "
+        "COUNT_BIG(DISTINCT L." + _quote(source_column) + ") AS [source_values], "
+        "COUNT_BIG(DISTINCT R.[join_value]) AS [target_values], "
+        "MAX(R.[target_rows]) AS [max_target_rows_per_value] "
+        "FROM " + _quote(source["schema"]) + "." + _quote(source["table"])
+        + " AS L INNER JOIN (" + target_counts + ") AS R ON R.[join_value] = L."
+        + _quote(source_column) + " WHERE L." + _quote(source_column)
+        + " IN (" + placeholders + ")"
+    )
+    cursor.execute(sql, tuple(values))
+    row = cursor.fetchone()
+    if row is None:
+        raise RuntimeError("Join cardinality validation returned no result")
+    return {
+        "matched_row_pairs": int(row[0] or 0),
+        "source_distinct_values": int(row[1] or 0),
+        "target_distinct_values": int(row[2] or 0),
+        "max_target_rows_per_value": int(row[3] or 0),
+    }
+
+
 def validate_sample_value_relationships(
     connection, sampled_columns, relationship_evidence, snapshot,
     timeout=5, max_relationships=10, min_matches=3, max_values_per_query=50,
@@ -135,6 +168,9 @@ def validate_sample_value_relationships(
                 right_to_left = _count_sample_matches(
                     cursor, right_source, left_source, right_values
                 )
+                cardinality = _measure_join_cardinality(
+                    cursor, left_source, right_source, left_values
+                )
                 attempted += 1
                 left_coverage = min(1.0, left_to_right / len(left_values))
                 right_coverage = min(1.0, right_to_left / len(right_values))
@@ -151,7 +187,16 @@ def validate_sample_value_relationships(
                     "right_to_left_orphan_count": right_orphans,
                     "minimum_matches_required": min_matches,
                     "minimum_sample_coverage_required": min_sample_coverage,
-                    "queries_executed": 2,
+                    "queries_executed": 3,
+                    "join_cardinality": cardinality,
+                    "target_row_multiplication_detected": (
+                        cardinality["max_target_rows_per_value"] > 1
+                    ),
+                    "sampled_join_shape": (
+                        "one_to_many" if cardinality["max_target_rows_per_value"] > 1
+                        else "one_to_one_or_unobserved"
+                    ),
+                    "cardinality_scope": "sampled_source_values_only",
                 }
                 if (left_to_right >= min_matches and right_to_left >= min_matches
                         and left_coverage >= min_sample_coverage
