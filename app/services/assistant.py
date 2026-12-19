@@ -339,6 +339,8 @@ class DatabaseAssistant:
             self.snapshot_id, "table_profile", DataProfiler.VERSION
         ) if self.knowledge_store and self.snapshot_id is not None else None)
         profile_candidates = []
+        lifecycle_hypotheses_context = []
+        live_status_context = None
         if profile:
             try:
                 context_payload = json.loads(schema_context)
@@ -472,13 +474,16 @@ class DatabaseAssistant:
                     "relationship_count": semantic_map.get("data_relationship_count", 0),
                     "raw_values_disclosed": False,
                 }
-                context_payload["document_lifecycle_hypotheses"] = [
+                lifecycle_hypotheses_context = [
                     item for item in lifecycle_evidence.get("candidates", [])
                     if item.get("table_id") in candidate_ids
                 ][:20]
+                context_payload["document_lifecycle_hypotheses"] = (
+                    lifecycle_hypotheses_context
+                )
                 if self._asks_document_lifecycle(question):
                     if not self._ollama_endpoint_is_loopback(self.ollama):
-                        context_payload["live_document_lifecycle_status_evidence"] = {
+                        live_status_context = {
                             "method": "live_grouped_document_status_scan_v1",
                             "status": "withheld_non_local_model",
                             "complete": False,
@@ -494,8 +499,7 @@ class DatabaseAssistant:
                             from app.analysis.document_lifecycle import (
                                 collect_live_status_frequencies,
                             )
-                            context_payload["live_document_lifecycle_status_evidence"] = (
-                                collect_live_status_frequencies(
+                            live_status_context = collect_live_status_frequencies(
                                     connection,
                                     profile,
                                     schema_snapshot,
@@ -504,9 +508,8 @@ class DatabaseAssistant:
                                     max_elapsed_seconds=30,
                                     max_queries=12,
                                 )
-                            )
                         except Exception as exc:
-                            context_payload["live_document_lifecycle_status_evidence"] = {
+                            live_status_context = {
                                 "method": "live_grouped_document_status_scan_v1",
                                 "status": "unavailable",
                                 "complete": False,
@@ -542,6 +545,10 @@ class DatabaseAssistant:
                     context_payload["user_confirmed_semantic_corrections"] = (
                         self._semantic_memory_context(schema_snapshot["source"])
                     )
+                # Keep the bounded lifecycle evidence outside the catalog compactor:
+                # current grouped status labels must not disappear when metadata is large.
+                context_payload.pop("document_lifecycle_hypotheses", None)
+                context_payload.pop("live_document_lifecycle_status_evidence", None)
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
@@ -621,6 +628,10 @@ class DatabaseAssistant:
             )},
             {"role": "user", "content": (
                 f"Database catalog JSON:\n{schema_context}\n\n"
+                f"Document lifecycle candidate evidence JSON (unverified hypotheses): "
+                f"{json.dumps(lifecycle_hypotheses_context, ensure_ascii=False, default=str)}\n\n"
+                f"Live grouped lifecycle status evidence JSON (transient; not transition history): "
+                f"{json.dumps(live_status_context, ensure_ascii=False, default=str)}\n\n"
                 f"Resolved Jalali date context (use exact Gregorian dates and half-open month ranges shown): "
                 f"{json.dumps(resolved_date_context, ensure_ascii=False)}\n\n"
                 f"Question:\n{question}\n\n"
