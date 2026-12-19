@@ -2370,7 +2370,8 @@ class DatabaseAssistant:
         except json.JSONDecodeError as exc:
             raise AssistantError("Model did not return valid JSON") from exc
         if not isinstance(value, dict) or set(value) - {
-            "sql", "explanation", "chart", "parameters", "semantic_dictionary"
+            "sql", "explanation", "chart", "parameters", "semantic_dictionary",
+            "business_rule_ids",
         }:
             raise AssistantError("Model response has an invalid structure")
         return value
