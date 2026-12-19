@@ -552,7 +552,11 @@ def multi_source_report(request: MultiSourceReportRequest):
         )
     else:
         aggregation = {
-            "status": "requires_contract",
+            "status": (
+                "insufficient_sources"
+                if semantic_reconciliation.get("status") == "insufficient_sources"
+                else "requires_contract"
+            ),
             "aggregation_allowed": False,
             "execution_status": "not_performed",
             "candidate_semantic_reconciliation": semantic_reconciliation,
