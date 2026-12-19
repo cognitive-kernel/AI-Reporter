@@ -320,6 +320,16 @@ class KnowledgeStore:
             raise ValueError("Business rule candidate scope is invalid")
         created_at = datetime.now(timezone.utc).isoformat()
         with self._connect() as db:
+            existing = db.execute(
+                "SELECT id FROM business_rule_candidates WHERE database_key=? "
+                "AND schema_fingerprint=? AND schema_name=? AND table_name=? "
+                "AND candidate_name=? AND definition=? AND status IN ('candidate','approved') "
+                "ORDER BY id DESC LIMIT 1",
+                (database_key, schema_fingerprint, schema_name, table_name,
+                 candidate_name, definition_json),
+            ).fetchone()
+            if existing:
+                return int(existing[0])
             row = db.execute(
                 "SELECT COALESCE(MAX(version),0) FROM business_rule_candidates "
                 "WHERE database_key=? AND schema_name=? AND table_name=? AND candidate_name=?",
