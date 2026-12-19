@@ -5,6 +5,7 @@ reference to one table's current catalog and keeps units/currency explicit.
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -49,7 +50,7 @@ def _walk_expression(node: Any, columns: dict[str, str], depth: int, budget: lis
         return {"op": "column", "name": name}
     if op == "number":
         value = node.get("value")
-        if isinstance(value, bool) or not isinstance(value, (int, float)):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
             _fail("business_rule_numeric_literal_required")
         return {"op": "number", "value": value}
     if op in _ALLOWED_EXPR_OPS:
@@ -82,6 +83,8 @@ def _walk_operand(node: Any, columns: dict[str, str], depth: int, budget: list[i
     if isinstance(node, dict):
         return _walk_expression(node, columns, depth + 1, budget)
     if isinstance(node, (str, int, float)) and not isinstance(node, bool):
+        if isinstance(node, float) and not math.isfinite(node):
+            _fail("business_rule_numeric_literal_must_be_finite")
         if isinstance(node, str) and len(node) > 256:
             _fail("business_rule_text_literal_too_long")
         return {"op": "literal", "value": node}
@@ -144,12 +147,13 @@ def validate_business_rule_dsl(
     else:
         _fail("business_rule_catalog_columns_invalid")
 
-    measure = _walk_expression(definition.get("measure"), columns, 0, [0])
+    budget = [0]
+    measure = _walk_expression(definition.get("measure"), columns, 0, budget)
     conditions = definition.get("conditions", [])
     if not isinstance(conditions, list) or len(conditions) > MAX_CONDITIONS:
         _fail("business_rule_condition_count_invalid")
     normalized_conditions = [
-        _walk_predicate(item, columns, 0, [0]) for item in conditions
+        _walk_predicate(item, columns, 0, budget) for item in conditions
     ]
 
     effective_date = definition.get("effective_date")
@@ -193,14 +197,18 @@ def validate_business_rule_dsl(
 
     unit = definition.get("unit")
     currency = definition.get("currency")
-    if not isinstance(unit, dict) or not isinstance(unit.get("code"), str) or not unit["code"].strip():
+    if (not isinstance(unit, dict) or not isinstance(unit.get("code"), str)
+            or not unit["code"].strip() or len(unit["code"].strip()) > 64):
         _fail("business_rule_unit_required")
-    if not isinstance(currency, dict) or not isinstance(currency.get("code"), str) or not currency["code"].strip():
+    if (not isinstance(currency, dict) or not isinstance(currency.get("code"), str)
+            or not currency["code"].strip() or len(currency["code"].strip()) > 16):
         _fail("business_rule_currency_required")
     if currency.get("conversion_policy", "none") != "none":
         _fail("business_rule_currency_conversion_not_supported")
     scale = definition.get("scale", "1")
-    if not isinstance(scale, (str, int, float)) or isinstance(scale, bool):
+    if (not isinstance(scale, (str, int, float)) or isinstance(scale, bool)
+            or (isinstance(scale, float) and not math.isfinite(scale))
+            or (isinstance(scale, str) and (not scale.strip() or len(scale) > 64))):
         _fail("business_rule_scale_invalid")
 
     return {
