@@ -1653,3 +1653,51 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     assert result["data"]["business_rule_validation"][0]["conformance"]["valid"] is True
     assert any("Approved business-rule definitions" in message["content"]
                for message in ollama.messages[0] if message["role"] == "user")
+
+
+
+def test_approved_effective_date_rule_compiles_only_with_explicit_date_range(tmp_path):
+    from app.analysis.formula_registry import formula_fingerprint
+    from app.knowledge.store import KnowledgeStore
+
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    snapshot = {
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Amount", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    }
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "column", "name": "Amount"},
+        "effective_date": {"column": "EffectiveAt", "timezone": "UTC"},
+        "unit": {"code": "item"},
+        "currency": {"code": "USD"},
+    }
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    fingerprint = formula_fingerprint(snapshot)
+    rule_id = store.save_business_rule_candidate(
+        source, fingerprint, definition, {"method": "test"}, "effective_amount"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, rule_id, fingerprint, "approved", "data-owner"
+    )
+
+    assistant = DatabaseAssistant(
+        FakeOllama([]), "local-model", knowledge_store=store
+    )
+    context = assistant._compiled_approved_business_rule_context(
+        snapshot, effective_date_range=("2026-01-01", "2027-01-01")
+    )
+
+    assert context[0]["compiler_status"] == "compiled_fragments_only"
+    assert context[0]["compiled"]["parameters"] == ["2026-01-01", "2027-01-01"]
+    assert "[EffectiveAt] >= ?" in context[0]["compiled"]["where_sql"]
+    assert "[EffectiveAt] < ?" in context[0]["compiled"]["where_sql"]
