@@ -145,6 +145,49 @@ def _select_projection_map(sql):
     return tree, projections
 
 
+def describe_aggregate_output_candidates(result):
+    """Describe query output aliases that may be used in a confirmed SUM report."""
+    result = result if isinstance(result, dict) else {}
+    sql = result.get("sql")
+    if not isinstance(sql, str) or not sql.strip():
+        return {
+            "status": "unavailable",
+            "sum_aliases": [],
+            "dimension_aliases": [],
+            "unsupported_aggregate_aliases": [],
+        }
+    try:
+        tree, projections = _select_projection_map(sql)
+    except (ValueError, sqlglot.errors.ParseError):
+        return {
+            "status": "unavailable",
+            "sum_aliases": [],
+            "dimension_aliases": [],
+            "unsupported_aggregate_aliases": [],
+        }
+
+    sum_aliases = []
+    dimension_aliases = []
+    unsupported = []
+    for alias, expression in projections.items():
+        if isinstance(expression, exp.Sum):
+            sum_aliases.append(alias)
+        elif any(isinstance(node, exp.AggFunc) for node in expression.walk()):
+            unsupported.append(alias)
+        elif tree.args.get("group") is not None:
+            dimension_aliases.append(alias)
+
+    return {
+        "status": "available",
+        "sum_aliases": sorted(sum_aliases),
+        "dimension_aliases": sorted(dimension_aliases),
+        "unsupported_aggregate_aliases": sorted(unsupported),
+        "grouped": tree.args.get("group") is not None,
+        "method": "read_only_sql_ast_projection_inspection_v1",
+        "model_claims_are_evidence": False,
+    }
+
+
 def _validate_source_aggregate(item, mapping, dimension_labels):
     result = item.get("result")
     if not isinstance(result, dict) or not isinstance(result.get("sql"), str):
