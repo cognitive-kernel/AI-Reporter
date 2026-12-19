@@ -266,6 +266,12 @@ def scan_database(request: ConnectionRequest):
         profile = DataProfiler().profile(connection, snapshot)
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map = build_semantic_map(profile, snapshot)
+        lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
+            "candidate_count": 0,
+            "validated_transition_count": 0,
+            "transitions": [],
+            "raw_values_disclosed": False,
+        }
         snapshot_id = store.save_snapshot(snapshot)
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile
