@@ -221,3 +221,20 @@ def test_compiler_deduplicates_same_catalog_object_across_metadata_views():
     )
 
     assert compiled["scope"] == {"schema": "dbo", "table": "OrderLine"}
+
+
+
+def test_query_conformance_binds_placeholders_in_source_order():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT ? AS Requested, SUM(UnitPrice * Quantity) AS Total "
+        "FROM dbo.OrderLine WHERE Status = ?"
+    )
+
+    result = validate_query_uses_business_rule(
+        sql, [7, "Approved"], compiled
+    )
+
+    assert result["valid"] is True
