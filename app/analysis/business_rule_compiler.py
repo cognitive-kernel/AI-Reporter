@@ -312,8 +312,10 @@ def validate_query_uses_business_rule(
     sql: str,
     parameters: list,
     compiled_rule: dict,
+    *,
+    require_filters: bool = True,
 ) -> dict:
-    """Require the generated SELECT to preserve a compiled rule's measure and filters."""
+    """Validate rule scope/measure and, by default, all mandatory predicates."""
     try:
         statements = [item for item in sqlglot.parse(sql, read="tsql") if item]
     except (sqlglot.errors.ParseError, ValueError) as exc:
@@ -359,7 +361,7 @@ def validate_query_uses_business_rule(
         raise BusinessRuleCompileError("business_rule_query_measure_mismatch")
 
     expected_where_sql = compiled_rule.get("where_sql")
-    if expected_where_sql:
+    if expected_where_sql and require_filters:
         expected_where = sqlglot.parse_one(expected_where_sql, read="tsql")
         expected_where = _bind_ast_parameters(
             expected_where, compiled_rule.get("parameters", [])
@@ -387,6 +389,6 @@ def validate_query_uses_business_rule(
         "method": "compiled_business_rule_query_conformance_v1",
         "scope": dict(scope),
         "measure_validated": True,
-        "required_filters_validated": True,
+        "required_filters_validated": bool(not expected_where_sql or require_filters),
         "extra_filters_allowed": True,
     }
