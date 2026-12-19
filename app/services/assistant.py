@@ -1233,7 +1233,7 @@ class DatabaseAssistant:
                         "from_table_id", "to_table_id", "from_table", "to_table",
                         "confidence", "validation_status", "verified",
                         "shared_distinct_value_count", "smaller_sample_coverage",
-                        "larger_sample_coverage",
+                        "larger_sample_coverage", "validation", "validation_ambiguity",
                     ) if edge.get(key) is not None
                 })
 
