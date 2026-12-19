@@ -9,6 +9,7 @@ from app.analysis.aggregation_safety import (
 def _snapshot(**overrides):
     catalog = {
         "foreign_keys": [{
+            "foreign_key_name": "FK_OrderLine_OrderHeader",
             "parent_schema": "dbo",
             "parent_table": "OrderLine",
             "parent_column": "OrderId",
