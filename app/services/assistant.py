@@ -912,6 +912,41 @@ class DatabaseAssistant:
                 rules_by_id = {
                     item["id"]: item for item in approved_business_rules_context
                 }
+                from app.analysis.business_rule_compiler import (
+                    BusinessRuleCompileError, validate_query_uses_business_rule,
+                )
+                # Deterministic relevance gate: if the SQL uses an approved rule's
+                # exact measure in its exact table scope, that rule is mandatory even
+                # when the planner omitted its ID or its required predicates.
+                for approved_rule in approved_business_rules_context:
+                    if approved_rule.get("compiler_status") != "compiled_fragments_only":
+                        continue
+                    rule_id = approved_rule["id"]
+                    try:
+                        validate_query_uses_business_rule(
+                            sql, parameters, approved_rule["compiled"],
+                            require_filters=False,
+                        )
+                    except BusinessRuleCompileError:
+                        continue
+                    if rule_id not in selected_rule_ids:
+                        return {
+                            "answer": (
+                                "این پرس‌وجو از معیار یک قاعده تجاری تأییدشده استفاده می‌کند، "
+                                "اما برنامه‌ریز قاعده مربوط را اعلام نکرده است؛ اجرا متوقف شد."
+                            ),
+                            "sql": None,
+                            "data": {
+                                "validation": "approved_business_rule_omitted",
+                                "business_rule_id": rule_id,
+                                "candidate_name": approved_rule["candidate_name"],
+                                "execution_blocked": True,
+                            },
+                            "semantic_dictionary": self._save_unresolved_dictionary(
+                                question, payload.get("semantic_dictionary")
+                            ),
+                            "chart": None,
+                        }
                 business_rule_validation = []
                 for rule_id in selected_rule_ids:
                     rule = rules_by_id.get(rule_id)
@@ -922,9 +957,6 @@ class DatabaseAssistant:
                             "approved_business_rule_cannot_be_compiled:"
                             + str(rule.get("compiler_reason") or "unknown")
                         )
-                    from app.analysis.business_rule_compiler import (
-                        BusinessRuleCompileError, validate_query_uses_business_rule,
-                    )
                     try:
                         conformance = validate_query_uses_business_rule(
                             sql, parameters, rule["compiled"]
