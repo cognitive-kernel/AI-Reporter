@@ -1701,3 +1701,81 @@ def test_approved_effective_date_rule_compiles_only_with_explicit_date_range(tmp
     assert context[0]["compiled"]["parameters"] == ["2026-01-01", "2027-01-01"]
     assert "[EffectiveAt] >= ?" in context[0]["compiled"]["where_sql"]
     assert "[EffectiveAt] < ?" in context[0]["compiled"]["where_sql"]
+
+
+
+def test_assistant_blocks_omitted_approved_rule_even_when_required_filter_is_missing(
+    tmp_path, monkeypatch,
+):
+    from app.analysis.formula_registry import formula_fingerprint
+    from app.knowledge.store import KnowledgeStore
+    from app.services import assistant as assistant_module
+
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    snapshot = {
+        "source": source,
+        "catalog": {
+            "objects": [{
+                "schema_name": "dbo", "name": "OrderLine",
+                "type_desc": "USER_TABLE",
+            }],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+            ],
+            "foreign_keys": [],
+        },
+        "coverage": {"complete": True},
+    }
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {
+            "op": "multiply",
+            "left": {"op": "column", "name": "UnitPrice"},
+            "right": {"op": "column", "name": "Quantity"},
+        },
+        "conditions": [{
+            "op": "eq", "left": {"op": "column", "name": "Status"},
+            "right": "Approved",
+        }],
+        "unit": {"code": "item"},
+        "currency": {"code": "USD"},
+    }
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    fingerprint = formula_fingerprint(snapshot)
+    rule_id = store.save_business_rule_candidate(
+        source, fingerprint, definition, {"method": "test"}, "approved_line_total"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, rule_id, fingerprint, "approved", "data-owner"
+    )
+
+    executed = []
+    monkeypatch.setattr(
+        assistant_module, "execute_select",
+        lambda *args, **kwargs: executed.append((args, kwargs)),
+    )
+    ollama = FakeOllama([json.dumps({
+        "sql": (
+            "SELECT SUM(UnitPrice * Quantity) AS Total "
+            "FROM dbo.OrderLine"
+        ),
+        "parameters": [],
+        "business_rule_ids": [],
+        "explanation": "Unfiltered line total",
+    })])
+
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=store
+    ).answer(FakeConnection(), "مجموع مبلغ ردیف‌های تأییدشده", snapshot)
+
+    assert result["sql"] is None
+    assert result["data"]["validation"] == "approved_business_rule_omitted"
+    assert result["data"]["business_rule_id"] == rule_id
+    assert result["data"]["execution_blocked"] is True
+    assert executed == []
