@@ -46,7 +46,8 @@ def test_chat_uses_deterministic_options_and_strips_reasoning(monkeypatch):
     )
 
     assert result == '{"ok":true}'
-    assert captured["options"] == {"temperature": 0, "num_ctx": 32768}
+    assert captured["options"] == {"temperature": 0, "num_ctx": 8192, "num_predict": 1024}
+    assert captured["think"] is True if False else captured["think"] is False
     assert captured["model"] == "qwen3:8b"
     assert captured["format"] == "json"
 
@@ -74,3 +75,38 @@ def test_chat_includes_http_status_and_ollama_error_body(monkeypatch):
 def test_rejects_url_with_embedded_credentials():
     with pytest.raises(ValueError):
         OllamaClient("http://user:password@localhost:11434")
+
+
+def test_qwen3_chat_bounds_generation_and_disables_thinking(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({
+            "message": {"content": '{"ok":true}'}
+        })
+    ))
+    OllamaClient().chat(
+        "qwen3:8b", [{"role": "user", "content": "report"}],
+        response_format="json", max_output_tokens=512,
+    )
+    assert captured["think"] is False
+    assert captured["options"]["num_predict"] == 512
+    assert captured["options"]["num_ctx"] == 8192
+
+
+def test_non_qwen3_chat_does_not_send_think_flag(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({
+            "message": {"content": "ok"}
+        })
+    ))
+    OllamaClient().chat("gemma4:12b", [{"role": "user", "content": "hello"}])
+    assert "think" not in captured
+
+
+def test_chat_rejects_invalid_generation_budget():
+    with pytest.raises(ValueError):
+        OllamaClient().chat(
+            "local-model", [{"role": "user", "content": "hello"}],
+            max_output_tokens=True,
+        )
