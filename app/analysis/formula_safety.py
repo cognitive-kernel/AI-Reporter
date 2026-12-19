@@ -25,21 +25,22 @@ def _inside_aggregate(node):
     return False
 
 
-def _top_level_aggregate_arithmetic(expression):
-    result = []
-    for node in expression.walk():
-        if not isinstance(node, _ARITHMETIC) or not _inside_aggregate(node):
-            continue
-        parent = node.parent
-        nested = False
-        while parent is not None and not isinstance(parent, exp.AggFunc):
-            if isinstance(parent, _ARITHMETIC):
-                nested = True
-                break
-            parent = parent.parent
-        if not nested:
-            result.append(node)
-    return result
+def _unwrap_parentheses(expression):
+    while isinstance(expression, exp.Paren):
+        expression = expression.this
+    return expression
+
+
+def _aggregate_formula_arguments(expression):
+    arguments = []
+    for aggregate in expression.find_all(exp.AggFunc):
+        if any(
+            True for kind in _ARITHMETIC for _ in aggregate.find_all(kind)
+        ):
+            argument = aggregate.args.get("this")
+            if argument is not None:
+                arguments.append(_unwrap_parentheses(argument))
+    return arguments
 
 
 def _matching_formula_expressions(statement, approved_formulas):
@@ -88,10 +89,10 @@ def validate_aggregate_formula_safety(sql, approved_formulas=None):
                 ]
                 if not has_aggregate or not arithmetic:
                     continue
-                formula_nodes = _top_level_aggregate_arithmetic(expression)
+                aggregate_arguments = _aggregate_formula_arguments(expression)
                 if (
-                    not formula_nodes
-                    or any(_canonical(node) not in allowed for node in formula_nodes)
+                    not aggregate_arguments
+                    or any(_canonical(node) not in allowed for node in aggregate_arguments)
                     or any(not _inside_aggregate(node) for node in arithmetic)
                 ):
                     raise UnverifiedBusinessFormula(
