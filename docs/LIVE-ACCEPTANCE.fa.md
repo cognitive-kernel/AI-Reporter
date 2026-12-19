@@ -57,3 +57,29 @@ python -m pytest tests/integration/test_live_acceptance.py -v --junitxml=artifac
 timeout شد، اما همان کوئری با مهلت ۶۰ ثانیه در ۱۵٫۵۶ ثانیه و با ۲۸ ردیف
 موفق شد. این مشاهده دلیل افزایش مهلت اجرای کوئری است و به معنی تغییر
 مجوزهای دیتابیس یا اجرای عملیات نوشتن نیست.
+
+
+## آزمون زنده گزارش ترکیبی دو SQL Server
+
+برای اجرای تست `test_live_multi_source_sql_sum_uses_disjoint_read_only_database_scopes`، علاوه بر متغیرهای منبع اول، منبع دوم را در همان نشست PowerShell تنظیم کنید. منبع دوم باید دیتابیس متفاوتی باشد و از login جداگانه با مجوز SELECT فقط‌خواندنی استفاده کند:
+
+```powershell
+$env:AI_REPORTER_SQL2_HOST = "SECOND_SQL_SERVER_HOST"
+$env:AI_REPORTER_SQL2_PORT = "1433"
+$env:AI_REPORTER_SQL2_DATABASE = "SECOND_DATABASE_NAME"
+$env:AI_REPORTER_SQL2_USERNAME = "SECOND_READ_ONLY_LOGIN"
+$env:AI_REPORTER_SQL2_PASSWORD = "SECOND_LOCAL_SECRET"
+$env:AI_REPORTER_SQL2_DRIVER = "ODBC Driver 18 for SQL Server"
+$env:AI_REPORTER_SQL2_ENCRYPT = "true"
+$env:AI_REPORTER_SQL2_TRUST_CERTIFICATE = "false"
+```
+
+این تست روی هر دو دیتابیس، `SUM(CAST(1 AS bigint)) FROM sys.objects` را اجرا می‌کند و سپس مسیر واقعی تجمیع امن را با قرارداد صریح همان تست می‌سنجد. انتظار می‌رود:
+- هر دو login فاقد مجوز INSERT/UPDATE/DELETE/ALTER و عضویت sysadmin/db_owner باشند.
+- دو هویت host/port/database متفاوت باشند.
+- SQL، شناسه دیتابیس، snapshot، تعداد ردیف و ستون‌های خروجی در provenance هر منبع دقیقاً با نتیجه اجراشده تطبیق داشته باشند.
+- مجموع نهایی برابر با جمع دو مقدار SQL Server باشد و سهم هر منبع جداگانه قابل ردیابی بماند.
+
+این تست صرفاً smoke test مکانیزم چندمنبعی و provenance است؛ معنای تجاری، واحد، ارز یا عدم هم‌پوشانی داده‌های سازمانی را اثبات نمی‌کند. دامنه `sys.objects` به دیتابیس جاری محدود است و تست فقط برای دو هویت دیتابیس متمایز اجرا می‌شود. در صورت نبود هر چهار متغیر SQL2، تست skip می‌شود. رمزها نباید در فایل، گزارش JUnit یا commit ثبت شوند.
+
+برای اجرای مجموعه پذیرش، همان دستور pytest بخش قبل کافی است؛ تست دوم در صورت تنظیم متغیرهای SQL2 به‌صورت خودکار فعال می‌شود.
