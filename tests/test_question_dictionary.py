@@ -243,3 +243,26 @@ def test_all_dictionary_entry_types_share_the_canonical_question_fingerprint():
     assert query_entry["question_fingerprint"] == expected
     assert unresolved_entry["question_fingerprint"] == expected
     assert discovery_entry["question_fingerprint"] == expected
+
+
+def test_semantic_unit_currency_scale_and_grain_are_persisted_as_unverified():
+    entry = build_question_dictionary(
+        "Compare monthly quantities",
+        "SELECT SUM(t.Q1) AS quantity FROM dbo.T1 AS t",
+        {
+            "unit": {"value": "piece", "validated": True},
+            "currency": {"value": "USD", "validated": True},
+            "scale": {"value": "1", "validated": True},
+            "time_grain": {"value": "month", "validated": True},
+            "measure_grain": {"value": "invoice_line", "validated": True},
+        },
+    )
+
+    for field, value in {
+        "unit": "piece",
+        "currency": "USD",
+        "scale": "1",
+        "time_grain": "month",
+        "measure_grain": "invoice_line",
+    }.items():
+        assert entry[field] == {"value": value, "validated": False}
