@@ -224,8 +224,9 @@ def _discover_and_persist_business_rule_candidates(source, snapshot, profile):
     try:
         from app.analysis.business_rule_discovery import discover_business_rule_candidates
         from app.analysis.formula_registry import formula_fingerprint
-        candidates = discover_business_rule_candidates(snapshot, profile)
         fingerprint = formula_fingerprint(snapshot)
+        store.mark_stale_business_rule_candidates(source, fingerprint)
+        candidates = discover_business_rule_candidates(snapshot, profile)
         saved_ids = [
             store.save_business_rule_candidate(
                 source, fingerprint, item["definition"], item["evidence"],
@@ -814,8 +815,10 @@ def list_business_rule_candidates(host: str, database: str, port: int = 1433):
         raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
     from app.analysis.formula_registry import formula_fingerprint
     fingerprint = formula_fingerprint(record["snapshot"])
+    current = store.get_business_rule_candidates(source, fingerprint)
+    stale = store.get_business_rule_candidates(source, statuses=("stale",))
     return {
-        "candidates": store.get_business_rule_candidates(source, fingerprint),
+        "candidates": current + stale,
         "schema_fingerprint": fingerprint, "snapshot_id": record["id"],
     }
 
