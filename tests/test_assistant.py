@@ -517,6 +517,12 @@ def test_semantic_memory_prompt_context_is_compact_and_user_confirmed(tmp_path):
     }]
 
 
+def test_semantic_discovery_candidate_budget_scales_with_database_size():
+    assert DatabaseAssistant._discovery_candidate_limit({"total_table_count": 1}) == 12
+    assert DatabaseAssistant._discovery_candidate_limit({"total_table_count": 500}) == 18
+    assert DatabaseAssistant._discovery_candidate_limit({"total_table_count": 10000}) == 32
+
+
 def test_profile_table_ranking_is_independent_of_question_words_and_uses_structural_evidence():
     profile = {
         "tables": [
