@@ -213,7 +213,8 @@ def compile_business_rule(
         "parameter_count": len(parameters),
         "unit": normalized["unit"]["code"],
         "currency": normalized["currency"]["code"],
-        "execution_ready": True,
+        "compiled_fragments_ready": True,
+        "execution_ready": False,
         "business_meaning_validated": False,
         "limitations": [
             "Compilation does not prove business meaning or data quality.",
