@@ -72,3 +72,39 @@ def test_empty_or_incomplete_metadata_produces_no_lifecycle_claims():
         }]
     })
     assert result["candidate_count"] == 0
+
+
+def test_lifecycle_exposes_allowlisted_sampled_status_semantics_as_unverified():
+    profile = {
+        "tables": [{
+            "table_id": "T1",
+            "schema": "dbo",
+            "table": "SalesDocument",
+            "columns": [
+                {"column": "DocumentId", "semantic_roles": ["document"]},
+                {
+                    "column": "Status",
+                    "semantic_roles": ["status"],
+                    "sample_value_semantics": {
+                        "concepts": ["status"],
+                        "matched_terms": {"status": ["approved", "draft"]},
+                        "matched_sample_count": 4,
+                    },
+                },
+            ],
+        }],
+        "table_identity_map": {},
+    }
+
+    candidate = discover_document_lifecycle(profile)["candidates"][0]
+
+    assert candidate["observed_status_semantics"] == [{
+        "column": "Status",
+        "recognized_concepts": ["status"],
+        "matched_terms": {"status": ["approved", "draft"]},
+        "matched_sample_count": 4,
+        "evidence_scope": "bounded_sample_allowlisted_tokens",
+        "validated": False,
+    }]
+    assert candidate["validated"] is False
+    assert "read_only_distinct_status_values" in candidate["required_validation"]
