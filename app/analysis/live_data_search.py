@@ -151,9 +151,9 @@ def search_profiled_data_for_terms(
 ):
     """Search every eligible profiled text column using live, read-only SQL.
 
-    Each bounded query scans one column chunk. Search terms are bound once
-    per query; output contains matched-term evidence only and never returns
-    database cell values.
+    Each bounded query batch scans multiple table/column chunks. Search terms
+    are bound once per statement; output contains matched-term evidence only
+    and never returns database cell values.
     A budget/permission/timeout failure is reported as incomplete coverage.
     """
     normalized_terms = []
@@ -415,6 +415,8 @@ def search_profiled_data_for_terms(
             })
 
     elapsed = time.monotonic() - started
+    if elapsed >= max(1, int(max_elapsed_seconds)):
+        budget_exhausted = True
     complete = (
         not budget_exhausted and not failures and scanned == len(tables)
         and incomplete_profile_tables == 0 and column_scan_truncated_tables == 0
