@@ -4,7 +4,7 @@
 شاخه: `feature/independent-sqlserver-assistant`  
 Pull Request: [#1](https://github.com/cognitive-kernel/AI-Reporter/pull/1)  
 وضعیت PR: باز و Draft؛ ادغام در `main` انجام نشده است.  
-آخرین commit کد در این به‌روزرسانی `d59c687cd64a554b13ff5286b325f70985dbdd95` است. اجرای CI مربوط به push [50491265342](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491265342) و PR [50491269396](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491269396) در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شدند؛ هر job شامل 498 تست موفق، 6 تست زنده skipped و یک warning بود. آزمون‌های زنده SQL Server/Ollama به پیکربندی محیط مقصد نیاز دارند و در CI اجرا نشدند. خطاهای قبلی Ruff و نسخه‌بندی candidateها اصلاح شدند.
+آخرین commit کد در این به‌روزرسانی `e023d0c023779f5d1bf65791e1f915f17fdb0445` است. اجرای CI مربوط به push [50491670474](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491670474) و PR [50491674060](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50491674060) در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شدند؛ هر job شامل 501 تست موفق، 6 تست زنده skipped و یک warning بود. آزمون‌های زنده SQL Server/Ollama به پیکربندی محیط مقصد نیاز دارند و در CI اجرا نشدند. خطاهای قبلی Ruff و نسخه‌بندی candidateها اصلاح شدند.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
@@ -69,6 +69,7 @@ AI-Reporter یک دستیار مستقل و Local-first برای شناخت سا
 - candidateها همراه شواهد AST، کاتالوگ و پروفایل داده در SQLite ذخیره می‌شوند؛ UI آن‌ها را نشان می‌دهد و تأیید صریح کاربر را ثبت می‌کند.
 - تغییر fingerprint کاتالوگ candidateها و قواعد قبلاً تأییدشده را stale می‌کند. فقط قواعد approved با fingerprint جاری به context برنامه‌ریز وارد می‌شوند.
 - این DSL هنوز به compiler و کنترل اجرای SQL برای همه شرط‌ها، واحد/ارز و قواعد lifecycle متصل نشده است؛ بنابراین حتی candidate تأییدشده در این مرحله execution_ready=false باقی می‌ماند.
+- ماژول `app/sqlserver/module_validation.py` در اسکن، Viewهای قابل‌مشاهده و parse‌شده را با `SELECT TOP (0)` به‌صورت فقط‌خواندنی بررسی می‌کند؛ هیچ ردیفی دریافت نمی‌شود. نتیجه binding/permission به context برنامه‌ریز می‌رسد، اما این بررسی معنای تجاری، کیفیت داده یا اجرای Procedureها را اثبات نمی‌کند.
 - تولید candidateهای چندجدولی/تجمیعی، کشف چرخه عمر از eventهای واقعی و اعتبارسنجی زنده تعریف View/Procedure باقی است.
 
 ### اجرای پرس‌وجو و گزارش
