@@ -95,3 +95,33 @@ def test_rejects_unknown_dsl_version():
     definition["dsl_version"] = 2
     with pytest.raises(BusinessRuleDslError, match="version_unsupported"):
         validate_business_rule_dsl(definition, _columns())
+
+
+def test_rejects_non_finite_numeric_literals():
+    for value in (float("nan"), float("inf"), float("-inf")):
+        definition = _definition()
+        definition["measure"] = {"op": "number", "value": value}
+        with pytest.raises(BusinessRuleDslError, match="numeric_literal"):
+            validate_business_rule_dsl(definition, _columns())
+
+
+def test_node_budget_is_shared_across_measure_and_all_conditions():
+    definition = _definition()
+    definition["conditions"] = [
+        {"op": "and", "items": [
+            {"op": "eq", "left": {"op": "column", "name": "Quantity"}, "right": index},
+            {"op": "eq", "left": {"op": "column", "name": "IsDeleted"}, "right": 0},
+        ]}
+        for index in range(19)
+    ]
+    with pytest.raises(BusinessRuleDslError, match="complexity_limit"):
+        validate_business_rule_dsl(definition, _columns())
+
+
+def test_rejects_non_finite_scale_and_empty_unit_currency_codes():
+    for field, value in (("scale", float("inf")), ("unit", {"code": "  "}),
+                         ("currency", {"code": "  "})):
+        definition = _definition()
+        definition[field] = value
+        with pytest.raises(BusinessRuleDslError):
+            validate_business_rule_dsl(definition, _columns())
