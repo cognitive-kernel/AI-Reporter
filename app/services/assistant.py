@@ -3,6 +3,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 from numbers import Number
+from urllib.parse import urlparse
 
 import sqlglot
 from sqlglot import exp
@@ -476,30 +477,43 @@ class DatabaseAssistant:
                     if item.get("table_id") in candidate_ids
                 ][:20]
                 if self._asks_document_lifecycle(question):
-                    try:
-                        from app.analysis.document_lifecycle import (
-                            collect_live_status_frequencies,
-                        )
-                        context_payload["live_document_lifecycle_status_evidence"] = (
-                            collect_live_status_frequencies(
-                                connection,
-                                profile,
-                                schema_snapshot,
-                                lifecycle_evidence,
-                                timeout=min(int(self.timeout), 5),
-                                max_elapsed_seconds=30,
-                                max_queries=20,
-                            )
-                        )
-                    except Exception as exc:
+                    if not self._ollama_endpoint_is_loopback(self.ollama):
                         context_payload["live_document_lifecycle_status_evidence"] = {
                             "method": "live_grouped_document_status_scan_v1",
-                            "status": "unavailable",
+                            "status": "withheld_non_local_model",
                             "complete": False,
-                            "error_type": type(exc).__name__,
+                            "reason": (
+                                "Distinct status labels are withheld because the configured "
+                                "Ollama endpoint is not a loopback address."
+                            ),
                             "validated_transition_count": 0,
                             "persisted": False,
                         }
+                    else:
+                        try:
+                            from app.analysis.document_lifecycle import (
+                                collect_live_status_frequencies,
+                            )
+                            context_payload["live_document_lifecycle_status_evidence"] = (
+                                collect_live_status_frequencies(
+                                    connection,
+                                    profile,
+                                    schema_snapshot,
+                                    lifecycle_evidence,
+                                    timeout=min(int(self.timeout), 5),
+                                    max_elapsed_seconds=30,
+                                    max_queries=20,
+                                )
+                            )
+                        except Exception as exc:
+                            context_payload["live_document_lifecycle_status_evidence"] = {
+                                "method": "live_grouped_document_status_scan_v1",
+                                "status": "unavailable",
+                                "complete": False,
+                                "error_type": type(exc).__name__,
+                                "validated_transition_count": 0,
+                                "persisted": False,
+                            }
                 context_payload["business_concept_hypotheses"] = [
                     item for item in business_evidence.get("hypotheses", [])
                     if item.get("table_id") in candidate_ids
@@ -993,6 +1007,16 @@ class DatabaseAssistant:
             "sales", "invoice", "order", "purchase", "inventory", "stock"
         )
         return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
+
+    @staticmethod
+    def _ollama_endpoint_is_loopback(ollama):
+        """Only send transient grouped lifecycle labels to a local Ollama endpoint."""
+        base_url = str(getattr(ollama, "base_url", "") or "")
+        try:
+            hostname = (urlparse(base_url).hostname or "").casefold()
+        except ValueError:
+            return False
+        return hostname in {"localhost", "127.0.0.1", "::1"}
 
     @staticmethod
     def _asks_document_lifecycle(question):
