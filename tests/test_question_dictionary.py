@@ -207,3 +207,38 @@ def test_discovery_dictionary_retains_open_vocabulary_formula_intent():
     assert entry["ambiguities"] == ["reversal treatment not established"]
     assert entry["tables"] == ["dbo.X1"]
     assert entry["reusable_as_fact"] is False
+
+
+
+def test_question_fingerprint_normalizes_persian_arabic_letters_digits_and_punctuation():
+    from app.analysis.question_dictionary import question_fingerprint, normalize_question
+
+    first = "سود و زیان چطور محاسبه می‌شود؟ بازه ۱۴۰۵/۰۷/۲۹"
+    second = "سود و زيان چطور محاسبه ميشود! بازه 1405-07-29"
+
+    assert normalize_question(first) == normalize_question(second)
+    assert question_fingerprint(first) == question_fingerprint(second)
+
+
+def test_all_dictionary_entry_types_share_the_canonical_question_fingerprint():
+    from app.analysis.question_dictionary import (
+        build_discovery_dictionary,
+        build_unresolved_dictionary,
+        question_fingerprint,
+    )
+
+    first = "فهرست جدول‌های مرتبط با فروش"
+    equivalent = "فهرست جداول مرتبط با فروش؟"
+    expected = question_fingerprint(first)
+
+    query_entry = build_question_dictionary(
+        first, "SELECT t.C1 FROM dbo.T1 AS t",
+    )
+    unresolved_entry = build_unresolved_dictionary(equivalent)
+    discovery_entry = build_discovery_dictionary(
+        equivalent, {"tables": []}, {"table_identity_map": {}},
+    )
+
+    assert query_entry["question_fingerprint"] == expected
+    assert unresolved_entry["question_fingerprint"] == expected
+    assert discovery_entry["question_fingerprint"] == expected
