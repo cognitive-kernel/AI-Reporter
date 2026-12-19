@@ -50,3 +50,24 @@ def test_provenance_records_database_sql_execution_and_referenced_objects():
 def test_provenance_rejects_empty_non_query_and_multi_statement_sql(sql):
     with pytest.raises(ValueError):
         build_answer_provenance(sql, {})
+
+def test_provenance_records_actual_bound_parameter_count():
+    result = build_answer_provenance(
+        "SELECT amount FROM dbo.transactions WHERE posted_at >= ? AND status = ?",
+        {"source": {"host": "sql01", "port": 1433, "database": "Finance"}},
+        result={"row_count": 2, "columns": ["amount"], "truncated": False},
+        parameter_count=2,
+    )
+
+    assert result["execution"]["parameter_count"] == 2
+
+
+@pytest.mark.parametrize("parameter_count", [-1, True, 1.5, "2"])
+def test_provenance_rejects_invalid_parameter_count(parameter_count):
+    with pytest.raises(ValueError, match="parameter_count"):
+        build_answer_provenance(
+            "SELECT 1",
+            {},
+            parameter_count=parameter_count,
+        )
+
