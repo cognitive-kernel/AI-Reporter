@@ -66,6 +66,38 @@ class KnowledgeStore:
         record = self.latest_snapshot_record()
         return record["snapshot"] if record else None
 
+    def latest_snapshot_record_for_source(self, source):
+        """Return the newest snapshot for one exact SQL Server database identity."""
+        if not isinstance(source, dict):
+            raise ValueError("Database identity is required")
+        identity = {
+            "host": str(source.get("host") or "").strip().casefold(),
+            "port": int(source.get("port") or 1433),
+            "database": str(source.get("database") or "").strip(),
+        }
+        if not identity["host"] or not identity["database"]:
+            raise ValueError("Database identity is incomplete")
+
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT id, created_at, payload FROM snapshots ORDER BY id DESC"
+            ).fetchall()
+        for row in rows:
+            snapshot = json.loads(row[2])
+            candidate = snapshot.get("source") or {}
+            candidate_identity = {
+                "host": str(candidate.get("host") or "").strip().casefold(),
+                "port": int(candidate.get("port") or 1433),
+                "database": str(candidate.get("database") or "").strip(),
+            }
+            if candidate_identity == identity:
+                return {
+                    "id": int(row[0]),
+                    "created_at": row[1],
+                    "snapshot": snapshot,
+                }
+        return None
+
     def get_snapshot_record(self, snapshot_id):
         with self._connect() as db:
             row = db.execute(
