@@ -88,14 +88,60 @@ def test_assistant_generates_schema_independent_scalar_select():
     assert "Database-independent scalar requests" in ollama.messages[0][0]["content"]
 
 
-def test_assistant_refusal_does_not_query_database():
+def test_assistant_refusal_runs_discovery_but_does_not_execute_without_evidence(monkeypatch):
     ollama = FakeOllama(['{"sql":null,"explanation":"Insufficient schema"}'])
     connection = FakeConnection()
+    monkeypatch.setattr(
+        DatabaseAssistant, "_discover_table_role",
+        lambda self, conn, question, snapshot: {
+            "answer": "No validated candidates",
+            "data": {"query_evidence": {"tables": []}},
+        },
+    )
     result = DatabaseAssistant(ollama, "local-model").answer(
         connection, "unknown object", _snapshot()
     )
     assert result["sql"] is None
+    assert result["data"]["validation"] == "insufficient_discovery_evidence"
     assert connection.cursor_called is False
+
+
+def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
+    ollama = FakeOllama([
+        json.dumps({"sql": None, "explanation": "Insufficient schema information"}),
+        json.dumps({
+            "sql": "SELECT id FROM dbo.Orders",
+            "explanation": "Read the validated order identifier",
+            "parameters": [],
+            "semantic_dictionary": {"intent": "list order identifiers"},
+        }),
+        "تعداد یک رکورد",
+    ])
+    connection = FakeConnection()
+    monkeypatch.setattr(
+        DatabaseAssistant, "_discover_table_role",
+        lambda self, conn, question, snapshot: {
+            "answer": "A candidate table was validated",
+            "data": {"query_evidence": {
+                "tables": [{
+                    "schema": "dbo", "table": "Orders",
+                    "validation": "live_row_count_checked",
+                    "columns": [{"column": "id", "data_type": "int"}],
+                }],
+                "relationship_evidence": [],
+                "business_meaning_validated": False,
+            }},
+        },
+    )
+
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        connection, "تعداد سفارش‌ها چقدر است؟", _snapshot()
+    )
+
+    assert result["sql"] == "SELECT id FROM dbo.Orders"
+    assert result["data"]["rows"] == [{"id": 7}]
+    assert len(ollama.messages) == 3
+    assert "Read-only semantic discovery evidence" in ollama.messages[1][1]["content"]
 
 
 def test_assistant_rejects_model_generated_mutation():

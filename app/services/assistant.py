@@ -422,13 +422,81 @@ class DatabaseAssistant:
                 raise
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
-                dictionary_entry = self._save_unresolved_dictionary(
-                    question, payload.get("semantic_dictionary")
+                # A model abstention is a trigger for evidence gathering, not
+                # the end of a business question. Discover and live-check
+                # catalog-backed candidates, then ask the model to plan again.
+                discovery_result = self._discover_table_role(
+                    connection, question, schema_snapshot
                 )
-                return {"answer": str(payload.get("explanation") or
-                    "برای پاسخ به این سؤال اطلاعات ساختاری کافی وجود ندارد."),
-                    "sql": None, "data": None,
-                    "semantic_dictionary": dictionary_entry, "chart": None}
+                discovery_data = discovery_result.get("data") or {}
+                query_evidence = discovery_data.get("query_evidence") or {}
+                if not query_evidence.get("tables"):
+                    dictionary_entry = self._save_unresolved_dictionary(
+                        question, payload.get("semantic_dictionary")
+                    )
+                    return {
+                        "answer": (
+                            "پس از اکتشاف و اعتبارسنجی فقط‌خواندنی دیتابیس، "
+                            "جدول و ستون کافی برای پاسخ به این سؤال تأیید نشد. "
+                            + str(discovery_result.get("answer") or
+                                  payload.get("explanation") or "")
+                        ).strip(),
+                        "sql": None,
+                        "data": {
+                            "discovery": discovery_data,
+                            "validation": "insufficient_discovery_evidence",
+                        },
+                        "semantic_dictionary": dictionary_entry,
+                        "chart": None,
+                    }
+                retry_messages = [
+                    {"role": "system", "content": (
+                        "You are continuing a SQL Server reporting task after an automatic, "
+                        "read-only semantic discovery pass. The query_evidence contains "
+                        "catalog-backed tables and columns; selected tables passed a live "
+                        "COUNT_BIG check. Declared foreign keys and validated read-only joins "
+                        "are distinguished from probable sample overlaps. Use only these "
+                        "objects and the supplied database catalog. Return ONLY JSON with "
+                        "sql, explanation, chart, parameters, and semantic_dictionary. "
+                        "Generate exactly one read-only T-SQL SELECT. Never use DML, DDL, "
+                        "EXEC, dynamic SQL, linked servers, or side effects. Do not invent "
+                        "joins, measures, units, statuses, or business formulas. A role or "
+                        "formula marked as a hypothesis is not a verified fact. If the "
+                        "requested calculation (for example profit) cannot be derived from "
+                        "independent evidence, return sql:null and explain the precise missing "
+                        "business definition or evidence. Use parameter placeholders for "
+                        "user-supplied values. For relative calendar periods, derive exact "
+                        "half-open date boundaries with SQL Server date functions and filter "
+                        "the raw date column directly. Do not aggregate unrelated tables or "
+                        "multiply header amounts through detail joins."
+                    )},
+                    {"role": "user", "content": (
+                        f"Question:\n{question}\n\n"
+                        f"Current database catalog:\n{schema_context}\n\n"
+                        "Read-only semantic discovery evidence (hypotheses are not facts):\n"
+                        f"{json.dumps(query_evidence, ensure_ascii=False, default=str)}"
+                    )},
+                ]
+                retry_raw = self.ollama.chat(
+                    self.model, retry_messages, response_format="json"
+                )
+                payload = self._parse(retry_raw)
+                sql = payload.get("sql")
+                if not isinstance(sql, str) or not sql.strip():
+                    dictionary_entry = self._save_unresolved_dictionary(
+                        question, payload.get("semantic_dictionary")
+                    )
+                    return {
+                        "answer": str(payload.get("explanation") or
+                            "شواهد دیتابیس برای ساخت گزارش معتبر کافی نیست."),
+                        "sql": None,
+                        "data": {
+                            "discovery": discovery_data,
+                            "validation": "semantic_planning_abstained",
+                        },
+                        "semantic_dictionary": dictionary_entry,
+                        "chart": None,
+                    }
             try:
                 sql = validate_read_only_query(sql)
             except ReadOnlySqlError as exc:
@@ -734,9 +802,13 @@ class DatabaseAssistant:
                     )
             cached_analysis = self._attach_relationship_evidence(cached_analysis, profile, snapshot, connection, self.timeout)
             dictionary_entry = self._save_discovery_dictionary(question, cached_analysis, profile)
+            query_evidence = self._build_discovery_query_evidence(
+                cached_analysis, profile, snapshot
+            )
             return {"answer": self._format_discovery_answer(cached_analysis, profile), "sql": None,
                     "semantic_dictionary": dictionary_entry,
-                    "data": {"analysis": cached_analysis, "profile_summary": {
+                    "data": {"analysis": cached_analysis, "query_evidence": query_evidence,
+                        "profile_summary": {
                         "profiled_table_count": profile["profiled_table_count"],
                         "total_table_count": profile["total_table_count"],
                         "failed_table_count": profile["failed_table_count"],
@@ -944,7 +1016,19 @@ class DatabaseAssistant:
                 },
             )
             raise AssistantError(str(exc)) from exc
-        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None, "semantic_dictionary": dictionary_entry, "data": {"analysis": analysis, "profile_summary": {"profiled_table_count": profile["profiled_table_count"], "total_table_count": profile["total_table_count"], "failed_table_count": profile["failed_table_count"], "truncated": profile["truncated"], "raw_values_disclosed": False, "cache": "miss"}, "live_validation": True}, "chart": None}
+        query_evidence = self._build_discovery_query_evidence(
+            analysis, profile, snapshot
+        )
+        return {"answer": self._format_discovery_answer(analysis, profile), "sql": None,
+                "semantic_dictionary": dictionary_entry,
+                "data": {"analysis": analysis, "query_evidence": query_evidence,
+                         "profile_summary": {
+                             "profiled_table_count": profile["profiled_table_count"],
+                             "total_table_count": profile["total_table_count"],
+                             "failed_table_count": profile["failed_table_count"],
+                             "truncated": profile["truncated"],
+                             "raw_values_disclosed": False, "cache": "miss"},
+                         "live_validation": True}, "chart": None}
 
     @staticmethod
     def _attach_relationship_evidence(analysis, profile, snapshot, connection=None, timeout=30):
@@ -953,6 +1037,140 @@ class DatabaseAssistant:
         return attach_relationship_evidence(
             analysis, profile, snapshot, connection=connection, timeout=timeout
         )
+
+    @staticmethod
+    def _build_discovery_query_evidence(analysis, profile, snapshot):
+        """Create a compact, non-sensitive evidence package for a second SQL-planning pass."""
+        analysis = analysis if isinstance(analysis, dict) else {}
+        profile = profile if isinstance(profile, dict) else {}
+        catalog = (snapshot or {}).get("catalog", {})
+        identities = profile.get("table_identity_map", {})
+        profiles = {
+            str(item.get("table_id")): item
+            for item in profile.get("tables", [])
+            if isinstance(item, dict) and item.get("table_id")
+        }
+        validated = {
+            str(item.get("table_id")): item
+            for item in analysis.get("tables", [])
+            if isinstance(item, dict)
+            and item.get("table_id")
+            and item.get("validation") == "live_row_count_checked"
+        }
+        included_ids = set(validated)
+        declared_edges = []
+        identity_to_id = {
+            (str(value.get("schema") or "").casefold(),
+             str(value.get("table") or "").casefold()): str(table_id)
+            for table_id, value in identities.items()
+            if isinstance(value, dict)
+        }
+        for fk in catalog.get("foreign_keys", []):
+            parent_id = identity_to_id.get((
+                str(fk.get("parent_schema") or "").casefold(),
+                str(fk.get("parent_table") or "").casefold(),
+            ))
+            referenced_id = identity_to_id.get((
+                str(fk.get("referenced_schema") or "").casefold(),
+                str(fk.get("referenced_table") or "").casefold(),
+            ))
+            if parent_id in included_ids or referenced_id in included_ids:
+                if parent_id:
+                    included_ids.add(parent_id)
+                if referenced_id:
+                    included_ids.add(referenced_id)
+                declared_edges.append({
+                    key: fk.get(key) for key in (
+                        "parent_schema", "parent_table", "parent_column",
+                        "referenced_schema", "referenced_table",
+                        "referenced_column", "constraint_name",
+                    ) if fk.get(key) is not None
+                })
+
+        tables = []
+        for table_id in sorted(included_ids):
+            table_profile = profiles.get(table_id)
+            identity = identities.get(table_id) or {}
+            if not table_profile or not identity.get("schema") or not identity.get("table"):
+                continue
+            candidate = validated.get(table_id)
+            columns = []
+            for column in table_profile.get("columns", []):
+                if not isinstance(column, dict) or not column.get("column"):
+                    continue
+                columns.append({
+                    key: column.get(key)
+                    for key in (
+                        "column", "data_type", "is_nullable", "semantic_tokens",
+                        "semantic_roles", "sample_value_kinds",
+                        "sample_value_semantics", "sample_distinct_count",
+                        "sample_distinct_ratio",
+                    ) if column.get(key) is not None
+                })
+            tables.append({
+                "table_id": table_id,
+                "schema": identity["schema"],
+                "table": identity["table"],
+                "validation": (
+                    "live_row_count_checked"
+                    if candidate else "catalog_declared_fk_neighbor"
+                ),
+                "row_count": (
+                    (candidate.get("evidence") or {}).get("row_count")
+                    if candidate else None
+                ),
+                "columns": columns,
+            })
+
+        relationships = []
+        relationship_evidence = analysis.get("relationship_evidence") or {}
+        for edge in relationship_evidence.get("direct_relationships", []):
+            if not isinstance(edge, dict):
+                continue
+            if (
+                str(edge.get("from_table_id")) in included_ids
+                and str(edge.get("to_table_id")) in included_ids
+            ):
+                relationships.append({
+                    key: edge.get(key)
+                    for key in (
+                        "from_table_id", "to_table_id", "evidence_type",
+                        "verified", "confidence", "validation_status",
+                        "foreign_key", "from_table", "to_table",
+                    ) if edge.get(key) is not None
+                })
+        sampled_hypotheses = []
+        for edge in (profile.get("data_relationships") or {}).get("relationships", []):
+            if not isinstance(edge, dict):
+                continue
+            if (
+                str(edge.get("from_table_id")) in included_ids
+                and str(edge.get("to_table_id")) in included_ids
+            ):
+                sampled_hypotheses.append({
+                    key: edge.get(key)
+                    for key in (
+                        "from_table_id", "to_table_id", "from_table", "to_table",
+                        "confidence", "validation_status", "verified",
+                        "shared_distinct_value_count", "smaller_sample_coverage",
+                        "larger_sample_coverage",
+                    ) if edge.get(key) is not None
+                })
+
+        return {
+            "role_hypothesis": analysis.get("role"),
+            "operation_hypothesis": analysis.get("operation"),
+            "measures_hypothesis": analysis.get("measures", []),
+            "dimensions_hypothesis": analysis.get("dimensions", []),
+            "formula_components_hypothesis": analysis.get("formula_components", []),
+            "ambiguities": analysis.get("ambiguities", []),
+            "tables": tables,
+            "declared_foreign_keys": declared_edges,
+            "relationship_evidence": relationships,
+            "sampled_relationship_hypotheses": sampled_hypotheses,
+            "business_meaning_validated": False,
+            "raw_values_disclosed": False,
+        }
 
     @staticmethod
     def _fit_discovery_prompt(prompt, max_chars=90000):
