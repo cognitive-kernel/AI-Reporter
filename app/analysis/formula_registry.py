@@ -20,10 +20,10 @@ def parse_formula(expression, available_columns):
     except (sqlglot.errors.ParseError, ValueError) as exc:
         raise FormulaDefinitionError("formula_expression_parse_failed") from exc
     if isinstance(parsed, (exp.Select, exp.Subquery)) or any(
-        isinstance(node, (exp.Func, exp.Subquery, exp.Select, exp.Literal,
+        isinstance(node, (exp.Func, exp.Subquery, exp.Select,
                           exp.Table, exp.Window, exp.Command))
+        or (isinstance(node, exp.Literal) and node.is_string)
         for node in parsed.walk()
-        if not isinstance(node, exp.Column)
     ):
         raise FormulaDefinitionError("formula_expression_contains_unsupported_construct")
     if any(not isinstance(node, _ALLOWED) for node in parsed.walk()):
