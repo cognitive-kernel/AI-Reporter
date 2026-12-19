@@ -292,6 +292,44 @@ class DatabaseAssistant:
         except (TypeError, ValueError):
             return []
 
+    def _compiled_approved_business_rule_context(self, snapshot):
+        """Attach deterministic SQL fragments to approved rules without enabling execution."""
+        from app.analysis.business_rule_compiler import (
+            BusinessRuleCompileError, compile_business_rule,
+        )
+
+        catalog = (snapshot or {}).get("catalog") or {}
+        columns = catalog.get("columns") or []
+        objects = (catalog.get("objects") or []) + (catalog.get("table_details") or [])
+        compiled_rules = self._approved_business_rule_context(snapshot)
+        for rule in compiled_rules:
+            scope = rule.get("definition", {}).get("scope") or {}
+            available_columns = {
+                str(item.get("column_name")): str(item.get("data_type") or "")
+                for item in columns
+                if isinstance(item, dict)
+                and str(item.get("schema_name") or "").casefold()
+                    == str(scope.get("schema") or "").casefold()
+                and str(item.get("object_name") or item.get("table_name") or "").casefold()
+                    == str(scope.get("table") or "").casefold()
+                and item.get("column_name")
+            }
+            try:
+                if not available_columns:
+                    raise BusinessRuleCompileError(
+                        "business_rule_scope_columns_missing_from_snapshot"
+                    )
+                rule["compiled"] = compile_business_rule(
+                    rule["definition"], available_columns,
+                    catalog_objects=objects or None,
+                )
+                rule["compiler_status"] = "compiled_fragments_only"
+            except (BusinessRuleCompileError, TypeError, ValueError) as exc:
+                rule["compiled"] = None
+                rule["compiler_status"] = "blocked"
+                rule["compiler_reason"] = str(exc)[:160]
+        return compiled_rules
+
     def _persist_question_dictionary_entry(self, entry):
         """Persist one bounded, snapshot-scoped semantic entry."""
         if not self.knowledge_store or self.snapshot_id is None or not isinstance(entry, dict):
@@ -386,6 +424,9 @@ class DatabaseAssistant:
         profile_candidates = []
         lifecycle_hypotheses_context = []
         live_status_context = None
+        approved_business_rules_context = (
+            self._compiled_approved_business_rule_context(schema_snapshot)
+        )
         if profile:
             try:
                 context_payload = json.loads(schema_context)
@@ -393,7 +434,7 @@ class DatabaseAssistant:
                     self._approved_business_formula_context(schema_snapshot)
                 )
                 context_payload["user_approved_business_rules"] = (
-                    self._approved_business_rule_context(schema_snapshot)
+                    approved_business_rules_context
                 )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
@@ -607,7 +648,7 @@ class DatabaseAssistant:
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
-                "Return ONLY JSON with keys sql, explanation, chart, parameters, and semantic_dictionary. "
+                "Return ONLY JSON with keys sql, explanation, chart, parameters, semantic_dictionary, and business_rule_ids. "
                 "semantic_dictionary must contain intent, concepts, operation, measures, dimensions, "
                 "formula_components, evidence_requirements, ambiguities, and descriptor objects named unit, currency, scale, time_grain, and measure_grain. Each descriptor must be an object with a concise value; never set validated=true because only independent database evidence or explicit business-owner confirmation can validate it. Use open-vocabulary natural "
                 "concept descriptions; do not restrict concepts to a predefined business taxonomy or require "
@@ -650,6 +691,9 @@ class DatabaseAssistant:
                 "user_approved_business_rules contains explicit owner-approved DSL definitions scoped to this exact schema fingerprint. "
                 "Use these rules as user-approved business definitions when relevant, but preserve their effective-date and status conditions exactly. A unit or currency code of 'unspecified' remains unknown and must never be treated as a verified descriptor. Approval does not validate missing unit, currency, time-grain or measure-grain evidence. "
                 "They remain non-executable semantic definitions: translate them only into catalog-validated read-only SQL, and do not claim that the DSL itself was executed or independently proves business truth. "
+                "For every approved DSL rule actually used, include its exact integer id in business_rule_ids. "
+                "A rule with compiler_status blocked must not be used; if its missing semantics are required, abstain with sql:null. "
+                "Compiled fragments are authoritative for that rule's measure and required filters; preserve them exactly. "
                 "Verify joins and filters against catalog relationships. If the catalog "
                 "does not support the question, return "
                 "{\"sql\":null,\"explanation\":\"Insufficient schema information\","
