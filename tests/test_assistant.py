@@ -1021,3 +1021,37 @@ def test_discovery_query_evidence_preserves_sql_server_foreign_key_identity():
         "is_not_trusted": False,
     }]
 
+
+
+def test_assistant_executes_exact_user_confirmed_formula_for_current_database(tmp_path):
+    from app.analysis.formula_registry import formula_fingerprint
+    from app.knowledge.store import KnowledgeStore
+
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    snapshot = _snapshot()
+    snapshot["source"] = source
+    snapshot["catalog"]["columns"].extend([
+        {"schema_name": "dbo", "object_name": "Orders", "column_name": "Amount"},
+        {"schema_name": "dbo", "object_name": "Orders", "column_name": "Quantity"},
+    ])
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    store.save_business_formula(
+        source, formula_fingerprint(snapshot), "dbo", "Orders", "line_total",
+        "[Amount] * [Quantity]", ["Amount", "Quantity"],
+    )
+    ollama = FakeOllama([
+        json.dumps({
+            "sql": "SELECT SUM(Amount * Quantity) AS Total FROM dbo.Orders",
+            "explanation": "sum confirmed line total",
+            "parameters": [],
+        }),
+        "جمع مبلغ ردیف‌ها",
+    ])
+    connection = FakeConnection()
+
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=store
+    ).answer(connection, "مجموع مبلغ محاسبه‌شده سفارش‌ها", snapshot)
+
+    assert result["sql"] == "SELECT SUM(Amount * Quantity) AS Total FROM dbo.Orders"
+    assert connection.cursor_called is True
