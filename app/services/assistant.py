@@ -1209,6 +1209,12 @@ class DatabaseAssistant:
             "declared_foreign_keys": declared_edges,
             "relationship_evidence": relationships,
             "sampled_relationship_hypotheses": sampled_hypotheses,
+            "module_logic_evidence": module_logic_evidence,
+            "module_logic_evidence_count": len(module_logic_evidence),
+            "module_logic_limitations": (
+                module_analysis.get("limitations", [])
+                if module_logic_evidence else []
+            ),
             "business_meaning_validated": False,
             "raw_values_disclosed": False,
         }
