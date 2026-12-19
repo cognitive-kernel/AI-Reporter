@@ -1072,10 +1072,22 @@ class DatabaseAssistant:
             }
             return analysis
 
-        validation = validate_business_concept_candidates(
-            connection, {"concepts": dict(candidates)}, profile, snapshot,
-            timeout=timeout, max_candidates=50,
-        )
+        try:
+            validation = validate_business_concept_candidates(
+                connection, {"concepts": dict(candidates)}, profile, snapshot,
+                timeout=timeout, max_candidates=50,
+            )
+        except Exception as exc:
+            analysis["business_concept_live_validation"] = {
+                "method": "business_concept_read_only_aggregate_validation_v1",
+                "candidate_count": sum(len(items) for items in candidates.values()),
+                "validated_concept_count": 0,
+                "results": [],
+                "status": "validation_unavailable",
+                "error_type": type(exc).__name__,
+                "raw_values_disclosed": False,
+            }
+            return analysis
         analysis["business_concept_live_validation"] = validation
         by_identity = {
             (str(item.get("concept") or ""), str(item.get("table_id") or "")): item
