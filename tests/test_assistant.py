@@ -741,3 +741,97 @@ def test_discovery_query_evidence_does_not_guess_schema_for_ambiguous_unqualifie
 
     assert evidence["module_logic_evidence_count"] == 0
 
+
+
+
+def test_discovery_runs_live_aggregate_validation_for_selected_concept_hypotheses(monkeypatch):
+    from app.analysis import business_concept_validator
+
+    calls = []
+
+    def fake_validate(connection, evidence, profile, snapshot, timeout=30, max_candidates=50):
+        calls.append((evidence, timeout, max_candidates))
+        return {
+            "method": "business_concept_read_only_aggregate_validation_v1",
+            "candidate_count": 1,
+            "validated_concept_count": 0,
+            "results": [{
+                "concept": "sales",
+                "table_id": "T1",
+                "schema": "dbo",
+                "table": "X1",
+                "status": "live_sql_verified",
+                "row_count": 42,
+                "column_evidence": [{"role": "amount", "column": "A1", "nonnull_count": 40}],
+                "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+                "validated": False,
+            }],
+            "raw_values_disclosed": False,
+        }
+
+    monkeypatch.setattr(
+        business_concept_validator, "validate_business_concept_candidates", fake_validate
+    )
+    analysis = {
+        "tables": [{
+            "table_id": "T1", "validation": "live_row_count_checked",
+        }],
+        "business_concept_evidence": {
+            "hypotheses": [
+                {"concept": "sales", "table_id": "T1", "validated": False},
+                {"concept": "sales", "table_id": "T2", "validated": False},
+            ],
+        },
+    }
+
+    result = DatabaseAssistant._validate_business_concept_hypotheses(
+        object(), analysis,
+        {"tables": [], "table_identity_map": {}},
+        {"catalog": {}},
+        timeout=17,
+    )
+
+    assert calls == [({"concepts": {"sales": [{"table_id": "T1"}]}}, 17, 50)]
+    assert result["business_concept_live_validation"]["candidate_count"] == 1
+    assert result["business_concept_live_validation"]["validated_concept_count"] == 0
+    assert result["business_concept_evidence"]["hypotheses"][0]["live_data_validation"] == {
+        "status": "live_sql_verified",
+        "row_count": 42,
+        "column_evidence": [{"role": "amount", "column": "A1", "nonnull_count": 40}],
+        "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+        "validated_business_meaning": False,
+    }
+    assert "live_data_validation" not in result["business_concept_evidence"]["hypotheses"][1]
+
+
+def test_discovery_query_evidence_exposes_live_concept_coverage_without_claiming_meaning():
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "X1"}},
+        "tables": [{"table_id": "T1", "columns": []}],
+        "data_relationships": {"relationships": []},
+    }
+    analysis = {
+        "tables": [{
+            "table_id": "T1", "validation": "live_row_count_checked",
+            "evidence": {"row_count": 42},
+        }],
+        "business_concept_live_validation": {
+            "method": "business_concept_read_only_aggregate_validation_v1",
+            "results": [{
+                "concept": "sales", "table_id": "T1", "status": "live_sql_verified",
+                "row_count": 42, "validated": False,
+                "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+            }],
+        },
+    }
+
+    evidence = DatabaseAssistant._build_discovery_query_evidence(
+        analysis, profile, {"catalog": {"foreign_keys": []}}
+    )
+
+    assert evidence["business_concept_live_validation"]["results"] == [{
+        "concept": "sales", "table_id": "T1", "status": "live_sql_verified",
+        "row_count": 42, "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+        "validated": False,
+    }]
+    assert evidence["business_concept_live_validation"]["business_meaning_validated"] is False
