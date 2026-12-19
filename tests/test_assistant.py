@@ -911,6 +911,12 @@ def test_ordinary_planning_receives_only_relevant_static_module_formula_evidence
                 },
             ],
         },
+        "module_live_validation": {
+            "results": [{
+                "schema": "reporting", "name": "vw_metric",
+                "status": "validated", "method": "read_only_select_top_zero",
+            }],
+        },
     }
 
     evidence = DatabaseAssistant._relevant_static_module_evidence(
@@ -920,8 +926,9 @@ def test_ordinary_planning_receives_only_relevant_static_module_formula_evidence
     assert evidence["module_count"] == 1
     assert evidence["modules"][0]["name"] == "vw_metric"
     assert evidence["modules"][0]["projections"][0]["alias"] == "metric_total"
+    assert evidence["modules"][0]["live_validation"]["status"] == "validated"
     assert evidence["modules"][0]["evidence_status"] == (
-        "static_definition_analysis_not_runtime_validation"
+        "live_binding_check_is_not_business_semantic_validation"
     )
     assert evidence["limitations"]
 
