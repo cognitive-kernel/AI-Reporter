@@ -135,7 +135,7 @@ def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
     )
 
     result = DatabaseAssistant(ollama, "local-model").answer(
-        connection, "تعداد سفارش‌ها چقدر است؟", _snapshot()
+        connection, "شناسه سفارش‌ها را نشان بده", _snapshot()
     )
 
     assert result["sql"] == "SELECT id FROM dbo.Orders"
