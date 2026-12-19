@@ -303,3 +303,66 @@ def test_batched_search_sql_passes_read_only_ast_validation():
     assert "UNION" not in safe_sql
     assert "[odd'table]" in safe_sql
     assert "N'odd''table' AS [matched_table]" in safe_sql
+
+
+
+def test_failed_multi_table_batch_is_split_to_isolate_slow_tables(monkeypatch):
+    queries = []
+
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        unit_ids = re.findall(r"N'([0-9]+:[0-9]+)' AS \\[scan_unit_id\\]", sql)
+        queries.append(unit_ids)
+        if len(unit_ids) > 1:
+            raise TimeoutError("combined batch exceeded query timeout")
+        return {
+            "rows": [{"scan_unit_id": unit_ids[0], "m000": None}],
+            "columns": ["scan_unit_id", "m000"],
+        }
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+    count = 4
+    tables = [
+        {
+            "table_id": f"T{index}",
+            "schema": "dbo",
+            "table": f"SlowOrFast_{index}",
+            "columns": [{"column": "Description", "data_type": "nvarchar"}],
+        }
+        for index in range(count)
+    ]
+    profile = {
+        "table_identity_map": {
+            item["table_id"]: {"schema": item["schema"], "table": item["table"]}
+            for item in tables
+        },
+        "tables": tables,
+    }
+    snapshot = {
+        "catalog": {
+            "table_details": [
+                {"schema_name": item["schema"], "table_name": item["table"]}
+                for item in tables
+            ],
+            "columns": [
+                {
+                    "schema_name": item["schema"],
+                    "object_name": item["table"],
+                    "column_name": "Description",
+                    "data_type": "nvarchar",
+                }
+                for item in tables
+            ],
+        }
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["term"],
+        snapshot=snapshot, max_elapsed_seconds=10,
+    )
+
+    assert result["complete"] is True
+    assert result["scanned_table_count"] == count
+    assert result["partial_table_count"] == 0
+    assert result["failed_table_count"] == 0
+    assert result["scanned_query_count"] == 7
+    assert len(queries) == 7
