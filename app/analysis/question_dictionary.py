@@ -5,6 +5,7 @@ results, parameter values, credentials and sampled cell values are never stored.
 """
 import hashlib
 import re
+import unicodedata
 
 import sqlglot
 from sqlglot import exp
@@ -12,6 +13,26 @@ from sqlglot import exp
 
 DICTIONARY_VERSION = "question_dictionary_v1"
 INDEX_KEY = "recent"
+
+
+def normalize_question(question):
+    """Canonicalize orthographic variants without discarding meaningful values."""
+    value = unicodedata.normalize("NFKC", str(question or "")).casefold()
+    value = value.replace("ي", "ی").replace("ك", "ک").replace("ـ", "")
+    value = re.sub(r"[\u064b-\u065f\u0670]", "", value)
+    digits = str.maketrans(
+        "۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩",
+        "01234567890123456789",
+    )
+    value = value.translate(digits)
+    value = re.sub(r"[^\w]+", " ", value, flags=re.UNICODE)
+    return re.sub(r"\s+", " ", value).strip()
+
+
+def question_fingerprint(question):
+    """Stable hash for equivalent orthography; raw questions are never retained."""
+    normalized = normalize_question(question)
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
 
 
 def _bounded_strings(values, limit=20, width=160):
@@ -60,8 +81,7 @@ def build_question_dictionary(question, sql, semantic_dictionary=None, snapshot_
     grouped = tree.args.get("group") is not None
     ordered = tree.args.get("order") is not None
     intent_data = semantic_dictionary if isinstance(semantic_dictionary, dict) else {}
-    normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
-    fingerprint = hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    fingerprint = question_fingerprint(question)
     intent = str(intent_data.get("intent") or "").strip()[:500]
     concepts = _bounded_strings(intent_data.get("concepts"), 12)
     semantic_shape = {
@@ -153,11 +173,10 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
         ),
         "ambiguities": _bounded_strings(analysis.get("ambiguities"), 8),
     }
-    normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
     return {
         "version": DICTIONARY_VERSION,
         "snapshot_id": snapshot_id,
-        "question_fingerprint": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        "question_fingerprint": question_fingerprint(question),
         "intent": str(analysis.get("role") or "unknown")[:500],
         "concepts": concepts,
         **semantic_shape,
@@ -171,11 +190,10 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
 def build_unresolved_dictionary(question, semantic_dictionary=None, snapshot_id=None):
     """Retain a compact intent even when current evidence cannot support a query."""
     intent_data = semantic_dictionary if isinstance(semantic_dictionary, dict) else {}
-    normalized = re.sub(r"\s+", " ", str(question or "").strip().casefold())
     return {
         "version": DICTIONARY_VERSION,
         "snapshot_id": snapshot_id,
-        "question_fingerprint": hashlib.sha256(normalized.encode("utf-8")).hexdigest(),
+        "question_fingerprint": question_fingerprint(question),
         "intent": str(intent_data.get("intent") or "unresolved")[:500],
         "concepts": _bounded_strings(intent_data.get("concepts"), 12),
         "operation": str(intent_data.get("operation") or "").strip()[:80],
