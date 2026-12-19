@@ -285,9 +285,9 @@ def scan_database(request: ConnectionRequest):
                 "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
-                "document_lifecycle_candidate_count": semantic_map["document_lifecycle_evidence"]["candidate_count"],
-                "validated_document_transition_count": semantic_map["document_lifecycle_evidence"]["validated_transition_count"],
-                "document_lifecycle_evidence": semantic_map["document_lifecycle_evidence"],
+                "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
+                "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
+                "document_lifecycle_evidence": lifecycle_evidence,
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
@@ -334,6 +334,12 @@ def scan_registered_source(source_id: str):
         profile_data = DataProfiler().profile(connection, snapshot)
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map = build_semantic_map(profile_data, snapshot)
+        lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
+            "candidate_count": 0,
+            "validated_transition_count": 0,
+            "transitions": [],
+            "raw_values_disclosed": False,
+        }
         snapshot_id = store.save_snapshot(snapshot)
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile_data
