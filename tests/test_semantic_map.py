@@ -144,3 +144,78 @@ def test_semantic_map_integrates_unverified_document_lifecycle_evidence():
     assert candidate["table"] == "X91"
     assert candidate["observed_status_semantics"][0]["matched_sample_count"] == 5
     assert candidate["validated"] is False
+
+
+
+def test_semantic_map_discovers_opaque_lifecycle_state_from_shape_evidence():
+    profile = {
+        "method": "database_wide_profile_v11",
+        "table_identity_map": {"T9": {"schema": "s", "table": "X91"}},
+        "tables": [{
+            "table_id": "T9",
+            "schema": "s",
+            "table": "X91",
+            "relationship_count": 0,
+            "columns": [
+                {"column": "A1", "data_type": "bigint", "semantic_roles": [],
+                 "sample_non_null_count": 8, "sample_distinct_count": 8,
+                 "sample_distinct_ratio": 1.0},
+                {"column": "B7", "data_type": "datetime2", "semantic_roles": ["date"]},
+                {"column": "C4", "data_type": "nvarchar", "semantic_roles": [],
+                 "sample_non_null_count": 8, "sample_distinct_count": 2,
+                 "sample_distinct_ratio": 0.25},
+                {"column": "D3", "data_type": "decimal", "semantic_roles": []},
+            ],
+        }],
+        "data_relationships": {
+            "relationships": [{
+                "from_table_id": "T9",
+                "to_table_id": "T10",
+                "evidence_type": "sampled_value_overlap",
+                "verified": False,
+            }]
+        },
+    }
+
+    result = build_semantic_map(profile, {"catalog": {}})
+
+    lifecycle = result["document_lifecycle_evidence"]
+    assert lifecycle["candidate_count"] == 1
+    candidate = lifecycle["candidates"][0]
+    assert candidate["table_id"] == "T9"
+    assert candidate["candidate_role"] == "opaque_process_lifecycle_candidate"
+    assert candidate["categorical_state_candidate_columns"] == ["C4"]
+    assert candidate["validated"] is False
+    assert result["raw_values_disclosed"] is False
+
+
+def test_semantic_map_reports_lifecycle_candidate_truncation():
+    profile = {
+        "method": "database_wide_profile_v11",
+        "table_identity_map": {},
+        "tables": [
+            {
+                "table_id": f"T{index}",
+                "schema": "dbo",
+                "table": f"Opaque{index}",
+                "relationship_count": 1,
+                "columns": [
+                    {"column": "A", "data_type": "bigint", "semantic_roles": [],
+                     "sample_non_null_count": 8, "sample_distinct_count": 8,
+                     "sample_distinct_ratio": 1.0},
+                    {"column": "B", "data_type": "datetime2", "semantic_roles": ["date"]},
+                    {"column": "C", "data_type": "nvarchar", "semantic_roles": [],
+                     "sample_non_null_count": 8, "sample_distinct_count": 2,
+                     "sample_distinct_ratio": 0.25},
+                ],
+            }
+            for index in range(110)
+        ],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = build_semantic_map(profile, {"catalog": {}})
+
+    assert result["document_lifecycle_evidence"]["candidate_count"] == 100
+    assert result["document_lifecycle_evidence"]["truncated"] is True
+    assert result["document_lifecycle_evidence"]["validated_transition_count"] == 0
