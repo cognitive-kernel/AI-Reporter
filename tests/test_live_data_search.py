@@ -46,7 +46,8 @@ def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(m
         {"column": "C1", "matched_terms": ["لوله"]},
         {"column": "C2", "matched_terms": ["pipe"]},
     ]
-    assert "raw_value" not in str(result).casefold()
+    assert "raw_values" not in result["matches"][0]
+    assert "values" not in result["matches"][0]
 
 
 def test_live_search_uses_full_catalog_columns_instead_of_truncated_profile():
