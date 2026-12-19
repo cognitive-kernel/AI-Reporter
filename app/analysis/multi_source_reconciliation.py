@@ -117,10 +117,11 @@ def _dimension_value(value):
         return value, "boolean:" + str(value).lower()
     if isinstance(value, (int, float, Decimal)):
         number = _decimal_value(value).normalize()
-        return str(number), "number:" + str(number)
+        formatted = format(number, "f")
+        return formatted, "number:" + formatted
     if isinstance(value, str):
         display = unicodedata.normalize("NFKC", value).strip()
-        return display, "text:" + display.casefold()
+        return display, "text:" + display
     raise ValueError("A mapped dimension contains an unsupported SQL value type.")
 
 
@@ -303,8 +304,15 @@ def aggregate_confirmed_source_results(results, source_ids, contract):
     if not isinstance(first_dimensions, dict) or len(first_dimensions) > 8:
         return {**blocked, "reason": "At most eight shared dimension mappings are allowed."}
     dimension_labels = sorted(str(label).strip() for label in first_dimensions)
-    if any(not label for label in dimension_labels) or len(set(dimension_labels)) != len(dimension_labels):
-        return {**blocked, "reason": "Semantic dimension labels must be unique and non-empty."}
+    reserved_labels = {"source_count", "source_contributions"}
+    if (
+        any(not label for label in dimension_labels)
+        or len(set(dimension_labels)) != len(dimension_labels)
+        or set(dimension_labels) & reserved_labels
+        or measure_label.casefold() in reserved_labels
+        or measure_label in dimension_labels
+    ):
+        return {**blocked, "reason": "Measure and dimension labels must be unique and non-reserved."}
     if not dimension_labels:
         dimension_labels = []
 
