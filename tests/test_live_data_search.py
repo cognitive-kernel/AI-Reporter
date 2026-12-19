@@ -40,7 +40,7 @@ def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(m
             {"schema_name": "dbo", "object_name": "OpaqueData", "column_name": "C2", "data_type": "varchar"},
             {"schema_name": "dbo", "object_name": "OpaqueData", "column_name": "PasswordValue", "data_type": "nvarchar"},
             {"schema_name": "dbo", "object_name": "OpaqueData", "column_name": "Amount", "data_type": "decimal"},
-        ]}},
+        ]}, "coverage": {"complete": True}},
     )
 
     assert "CHARINDEX(search_terms.[term], " in captured["sql"]
@@ -84,7 +84,7 @@ def test_live_search_uses_full_catalog_columns_instead_of_truncated_profile():
         }
         snapshot = {"catalog": {"table_details": [{"schema_name": "dbo", "table_name": "T"}], "columns": [
             {"schema_name": "dbo", "object_name": "T", "column_name": "C200", "data_type": "nvarchar"},
-        ]}}
+        ]}, "coverage": {"complete": True}}
         result = live_data_search.search_profiled_data_for_terms(
             Connection(), profile, ["term"], snapshot=snapshot, max_elapsed_seconds=10
         )
@@ -147,7 +147,7 @@ def test_table_name_match_without_matching_stored_value_is_not_a_result(monkeypa
             "column_name": "Notes",
             "data_type": "nvarchar",
         }],
-    }}
+    }, "coverage": {"complete": True}}
 
     result = live_data_search.search_profiled_data_for_terms(
         FakeCursorConnection(), profile, ["pipe"], snapshot=snapshot
@@ -198,7 +198,8 @@ def test_wide_table_search_is_split_before_sql_guard_limit(monkeypatch):
     }
 
     result = live_data_search.search_profiled_data_for_terms(
-        FakeCursorConnection(), profile, ["term"], snapshot={"catalog": catalog},
+        FakeCursorConnection(), profile, ["term"],
+        snapshot={"catalog": catalog, "coverage": {"complete": True}},
         max_elapsed_seconds=10,
     )
 
@@ -257,7 +258,8 @@ def test_multiple_tables_are_scanned_in_one_bounded_sql_round_trip(monkeypatch):
                 }
                 for item in tables
             ],
-        }
+        },
+        "coverage": {"complete": True},
     }
 
     result = live_data_search.search_profiled_data_for_terms(
@@ -352,7 +354,8 @@ def test_failed_multi_table_batch_is_split_to_isolate_slow_tables(monkeypatch):
                 }
                 for item in tables
             ],
-        }
+        },
+        "coverage": {"complete": True},
     }
 
     result = live_data_search.search_profiled_data_for_terms(
