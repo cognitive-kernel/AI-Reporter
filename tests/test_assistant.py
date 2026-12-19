@@ -49,7 +49,7 @@ def _snapshot():
     }}
 
 
-def test_ordinary_planner_receives_name_independent_document_lifecycle_candidates():
+def test_ordinary_planner_receives_name_independent_document_lifecycle_candidates(monkeypatch):
     profile = {
         "method": "test_profile",
         "table_identity_map": {"T1": {"schema": "dbo", "table": "Orders"}},
@@ -116,6 +116,22 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
         json.dumps({"sql": "SELECT A1 AS id FROM dbo.Orders", "explanation": ""}),
         "one row",
     ])
+    ollama.base_url = "http://127.0.0.1:11434"
+
+    from app.analysis import document_lifecycle
+
+    def fake_live_status_scan(connection, sql, max_rows, timeout):
+        assert "GROUP BY" in sql
+        return {
+            "columns": ["status_value", "row_count"],
+            "rows": [{
+                "status_value": "Approved",
+                "row_count": 8,
+            }],
+            "truncated": False,
+        }
+
+    monkeypatch.setattr(document_lifecycle, "execute_select", fake_live_status_scan)
     snapshot = {
         "catalog": {
             "objects": [{"schema_name": "dbo", "name": "Orders", "type_desc": "USER_TABLE"}],
@@ -138,6 +154,9 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
     assert "opaque_process_lifecycle_candidate" in prompt
     assert "low_cardinality_categorical_column_shape" in prompt
     assert "transition order is unverified" in prompt
+    assert "Approved" in prompt
+    assert "live_grouped_document_status_scan_v1" in prompt
+    assert "persisted" in prompt
     assert "raw_values_disclosed" in prompt
 
 
@@ -1383,3 +1402,29 @@ def test_document_lifecycle_intent_is_language_aware(question):
 
 def test_ordinary_status_question_is_not_assumed_to_be_a_transition_history():
     assert DatabaseAssistant._asks_document_lifecycle("تعداد اسناد بر اساس وضعیت") is False
+
+
+
+@pytest.mark.parametrize("base_url", [
+    "https://ollama.example.com",
+    "http://192.168.1.20:11434",
+    "",
+    "not-a-url",
+])
+def test_transient_lifecycle_status_labels_are_not_sent_to_non_loopback_ollama(base_url):
+    client = FakeOllama([])
+    client.base_url = base_url
+
+    assert DatabaseAssistant._ollama_endpoint_is_loopback(client) is False
+
+
+@pytest.mark.parametrize("base_url", [
+    "http://127.0.0.1:11434",
+    "http://localhost:11434",
+    "http://[::1]:11434",
+])
+def test_loopback_ollama_allows_transient_lifecycle_status_label_context(base_url):
+    client = FakeOllama([])
+    client.base_url = base_url
+
+    assert DatabaseAssistant._ollama_endpoint_is_loopback(client) is True
