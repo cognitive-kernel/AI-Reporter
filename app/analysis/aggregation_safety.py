@@ -26,9 +26,10 @@ def _foreign_key_groups(foreign_keys):
     groups = defaultdict(list)
     for fk in foreign_keys:
         name = str(fk.get("foreign_key_name") or "")
-        if not name:
+        parent = _identity(fk.get("parent_schema"), fk.get("parent_table"))
+        if not name or not all(parent):
             continue
-        groups[name].append(fk)
+        groups[(parent, name)].append(fk)
     return groups
 
 
