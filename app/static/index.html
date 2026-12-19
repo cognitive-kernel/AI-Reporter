@@ -284,7 +284,21 @@ function appendMultiSourceResult(root,report,requestData,showContract){
  const limitation=document.createElement('p');limitation.className='muted';
  limitation.textContent=report.aggregation?.reason||'نتایج هر منبع جداگانه ارائه شده‌اند.';
  root.append(limitation);
- if(showContract&&!aggregated)appendMultiSourceAggregationForm(root,report,requestData);
+ if(showContract&&!aggregated){
+  const successful=(report.results||[]).filter(item=>item.status==='success');
+  const hasAllResults=successful.length===requestData.source_ids.length;
+  const missingSum=successful.filter(item=>
+   !(item.result?.aggregation_candidates?.sum_aliases||[]).length
+  );
+  if(hasAllResults&&missingSum.length){
+   const explanation=document.createElement('p');explanation.className='muted';
+   explanation.textContent='برای تجمیع امن، هر منبع باید در SQL خود یک خروجی مستقیم SUM داشته باشد. برای منابع زیر چنین alias معتبری در AST کوئری پیدا نشد: '+
+    missingSum.map(item=>item.display_name||item.source_id).join('، ')+
+    '. نتیجه‌ها مستقل باقی مانده‌اند؛ پرسش باید به شکل گزارش SUM در SQL اجرا شود.';
+   root.append(explanation);
+  }
+  appendMultiSourceAggregationForm(root,report,requestData);
+ }
 }
 function appendMultiSourceAggregationForm(root,report,requestData){
  const successful=(report.results||[]).filter(item=>
