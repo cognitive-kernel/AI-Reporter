@@ -552,8 +552,10 @@ def multi_source_report(request: MultiSourceReportRequest):
         )
     else:
         aggregation = {
-            **semantic_reconciliation,
+            "status": "requires_contract",
+            "aggregation_allowed": False,
             "execution_status": "not_performed",
+            "candidate_semantic_reconciliation": semantic_reconciliation,
             "reason": (
                 semantic_reconciliation["reason"]
                 + " برای تجمیع، قرارداد معنایی صریح و تأیید عدم هم‌پوشانی منابع لازم است."
