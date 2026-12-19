@@ -1507,3 +1507,61 @@ def test_planner_context_loads_only_approved_rules_for_current_schema(tmp_path):
     assert context[0]["id"] == approved_id
     assert context[0]["status"] == "approved"
     assert context[0]["approved_by"] == "data-owner"
+
+
+
+def test_approved_business_rule_context_includes_compiled_catalog_bound_fragments(tmp_path):
+    from app.analysis.formula_registry import formula_fingerprint
+    from app.knowledge.store import KnowledgeStore
+
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    snapshot = {
+        "source": source,
+        "catalog": {
+            "objects": [{
+                "schema_name": "dbo", "name": "OrderLine",
+                "type_desc": "USER_TABLE",
+            }],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+            ],
+        },
+    }
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {
+            "op": "multiply",
+            "left": {"op": "column", "name": "UnitPrice"},
+            "right": {"op": "column", "name": "Quantity"},
+        },
+        "conditions": [{
+            "op": "eq", "left": {"op": "column", "name": "Status"},
+            "right": "Approved",
+        }],
+        "unit": {"code": "item"},
+        "currency": {"code": "USD"},
+    }
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    fingerprint = formula_fingerprint(snapshot)
+    candidate_id = store.save_business_rule_candidate(
+        source, fingerprint, definition, {"method": "test"}, "approved_line_total"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, candidate_id, fingerprint, "approved", "data-owner"
+    )
+
+    context = DatabaseAssistant(
+        FakeOllama([]), "local-model", knowledge_store=store
+    )._compiled_approved_business_rule_context(snapshot)
+
+    assert len(context) == 1
+    assert context[0]["compiler_status"] == "compiled_fragments_only"
+    assert context[0]["compiled"]["measure_sql"] == "[UnitPrice] * [Quantity]"
+    assert context[0]["compiled"]["where_sql"] == "[Status] = ?"
+    assert context[0]["compiled"]["execution_ready"] is False
