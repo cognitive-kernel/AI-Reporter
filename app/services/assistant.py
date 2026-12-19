@@ -1157,6 +1157,47 @@ class DatabaseAssistant:
                     ) if edge.get(key) is not None
                 })
 
+        # Static SQL module analysis can expose business formulas and joins that
+        # are not represented by table metadata alone. Include only modules whose
+        # parsed references intersect the already selected candidate tables.
+        module_logic_evidence = []
+        module_analysis = (snapshot or {}).get("module_analysis") or {}
+        selected_identities = {
+            (str(identities.get(table_id, {}).get("schema") or "").casefold(),
+             str(identities.get(table_id, {}).get("table") or "").casefold())
+            for table_id in included_ids
+        }
+        for module in module_analysis.get("modules", []):
+            if not isinstance(module, dict) or module.get("parse_status") != "parsed":
+                continue
+            referenced = {
+                (str(item.get("schema") or "").casefold(),
+                 str(item.get("name") or "").casefold())
+                for item in module.get("tables", []) if isinstance(item, dict)
+            }
+            dependencies = module.get("catalog_dependencies") or []
+            dependency_refs = {
+                (str(item.get("schema") or "").casefold(),
+                 str(item.get("object") or "").casefold())
+                for item in dependencies if isinstance(item, dict)
+                and not item.get("database") and not item.get("server")
+            }
+            if not (referenced & selected_identities or dependency_refs & selected_identities):
+                continue
+            module_logic_evidence.append({
+                key: module.get(key) for key in (
+                    "schema", "name", "type_desc", "definition_status",
+                    "parse_status", "statement_count", "select_count",
+                    "join_count", "tables", "columns", "functions",
+                ) if module.get(key) is not None
+            } | {
+                "projections": (module.get("projections") or [])[:40],
+                "catalog_dependencies": dependencies[:40],
+                "evidence_status": "static_definition_analysis_not_runtime_validation",
+            })
+            if len(module_logic_evidence) >= 20:
+                break
+
         return {
             "role_hypothesis": analysis.get("role"),
             "operation_hypothesis": analysis.get("operation"),
