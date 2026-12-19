@@ -1,0 +1,118 @@
+from app.analysis import live_data_search
+
+
+class FakeCursorConnection:
+    timeout = 0
+
+
+def test_live_search_uses_parameterized_terms_and_returns_only_column_evidence(monkeypatch):
+    captured = {}
+
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        captured.update(sql=sql, parameters=parameters, max_rows=max_rows, timeout=timeout)
+        return {
+            "rows": [{"m000_00": 1, "m000_01": 0, "m001_00": 0, "m001_01": 1}],
+            "columns": ["m000_00", "m000_01", "m001_00", "m001_01"],
+        }
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+    profile = {
+        "table_identity_map": {"T00001": {"schema": "dbo", "table": "OpaqueData"}},
+        "tables": [{
+            "table_id": "T00001",
+            "schema": "dbo",
+            "table": "OpaqueData",
+            "columns": [
+                {"column": "C1", "data_type": "nvarchar"},
+                {"column": "C2", "data_type": "varchar"},
+                {"column": "PasswordValue", "data_type": "nvarchar"},
+                {"column": "Amount", "data_type": "decimal"},
+            ],
+        }],
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["لوله", "pipe"], max_elapsed_seconds=10
+    )
+
+    assert "CHARINDEX(?, " in captured["sql"]
+    assert "[dbo].[OpaqueData]" in captured["sql"]
+    assert "PasswordValue" not in captured["sql"]
+    assert "Amount" not in captured["sql"]
+    assert captured["parameters"] == ["لوله", "pipe", "لوله", "pipe"]
+    assert result["complete"] is True
+    assert result["matched_table_count"] == 1
+    assert result["matches"][0]["matched_columns"] == [
+        {"column": "C1", "matched_terms": ["لوله"]},
+        {"column": "C2", "matched_terms": ["pipe"]},
+    ]
+    assert "raw_value" not in str(result).casefold()
+
+
+def test_live_search_uses_full_catalog_columns_instead_of_truncated_profile():
+    class Connection:
+        timeout = 0
+
+    calls = []
+
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        calls.append(sql)
+        return {"rows": [{"m000_00": 1}], "columns": ["m000_00"]}
+
+    original = live_data_search.execute_select
+    live_data_search.execute_select = fake_execute_select
+    try:
+        profile = {
+            "table_identity_map": {"T1": {"schema": "dbo", "table": "T"}},
+            "tables": [{
+                "table_id": "T1", "schema": "dbo", "table": "T",
+                "columns": [{"column": "C1", "data_type": "nvarchar"}],
+                "column_profile_truncated": True,
+            }],
+        }
+        snapshot = {"catalog": {"columns": [
+            {"schema_name": "dbo", "object_name": "T", "column_name": "C200", "data_type": "nvarchar"},
+        ]}}
+        result = live_data_search.search_profiled_data_for_terms(
+            Connection(), profile, ["term"], snapshot=snapshot, max_elapsed_seconds=10
+        )
+    finally:
+        live_data_search.execute_select = original
+
+    assert "[C200]" in calls[0]
+    assert "[C1]" not in calls[0]
+    assert result["complete"] is True
+
+
+def test_live_search_reports_partial_coverage_when_a_table_query_fails(monkeypatch):
+    def fail(*args, **kwargs):
+        raise TimeoutError()
+
+    monkeypatch.setattr(live_data_search, "execute_select", fail)
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "T"}},
+        "tables": [{
+            "table_id": "T1", "schema": "dbo", "table": "T",
+            "columns": [{"column": "Description", "data_type": "nvarchar"}],
+        }],
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["term"], max_elapsed_seconds=10
+    )
+
+    assert result["complete"] is False
+    assert result["failed_table_count"] == 1
+    assert result["matches"] == []
+
+
+def test_live_search_does_not_run_without_terms(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("SQL must not run without search terms")
+
+    monkeypatch.setattr(live_data_search, "execute_select", unexpected)
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), {"tables": []}, []
+    )
+    assert result["status"] == "no_search_terms"
+    assert result["raw_values_disclosed"] is False
