@@ -49,6 +49,17 @@ def _bounded_strings(values, limit=20, width=160):
     return result
 
 
+
+def _semantic_descriptors(intent_data):
+    """Retain bounded semantic descriptors without upgrading model claims to facts."""
+    result = {}
+    for field in ("unit", "currency", "scale", "time_grain", "measure_grain"):
+        raw = intent_data.get(field)
+        value = str(raw.get("value") or "").strip()[:80] if isinstance(raw, dict) else ""
+        result[field] = {"value": value, "validated": False}
+    return result
+
+
 def build_question_dictionary(question, sql, semantic_dictionary=None, snapshot_id=None):
     """Build a reusable entry from a validated SELECT and optional model intent."""
     tree = sqlglot.parse_one(sql, read="tsql")
@@ -96,6 +107,7 @@ def build_question_dictionary(question, sql, semantic_dictionary=None, snapshot_
             intent_data.get("evidence_requirements"), 12
         ),
         "ambiguities": _bounded_strings(intent_data.get("ambiguities"), 8),
+        **_semantic_descriptors(intent_data),
     }
     return {
         "version": DICTIONARY_VERSION,
@@ -173,6 +185,7 @@ def build_discovery_dictionary(question, analysis, profile, snapshot_id=None):
             analysis.get("evidence_requirements"), 12
         ),
         "ambiguities": _bounded_strings(analysis.get("ambiguities"), 8),
+        **_semantic_descriptors(analysis),
     }
     return {
         "version": DICTIONARY_VERSION,
@@ -207,6 +220,7 @@ def build_unresolved_dictionary(question, semantic_dictionary=None, snapshot_id=
             intent_data.get("evidence_requirements"), 12
         ),
         "ambiguities": _bounded_strings(intent_data.get("ambiguities"), 8),
+        **_semantic_descriptors(intent_data),
         "tables": [],
         "columns": [],
         "operations": {},
