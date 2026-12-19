@@ -734,6 +734,17 @@ class DatabaseAssistant:
                 f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
             )}
         ]
+        if approved_business_rules_context:
+            messages.append({
+                "role": "user",
+                "content": (
+                    "Approved business-rule definitions and deterministic compiler output "
+                    "(use only when relevant; include exact ids in business_rule_ids):\n"
+                    + json.dumps(
+                        approved_business_rules_context, ensure_ascii=False, default=str
+                    )
+                ),
+            })
         # Keep lifecycle evidence in its own bounded message. It must remain visible
         # to the planner even when the catalog context is compacted or rewritten.
         if lifecycle_hypotheses_context or live_status_context is not None:
@@ -935,9 +946,15 @@ class DatabaseAssistant:
                 )
                 try:
                     validate_aggregate_join_safety(sql, schema_snapshot)
-                    validate_aggregate_formula_safety(
-                        sql, self._approved_business_formula_context(schema_snapshot)
+                    approved_formulas = self._approved_business_formula_context(
+                        schema_snapshot
                     )
+                    approved_formulas.extend({
+                        "schema_name": rules_by_id[item["id"]]["schema_name"],
+                        "table_name": rules_by_id[item["id"]]["table_name"],
+                        "expression": rules_by_id[item["id"]]["compiled"]["measure_sql"],
+                    } for item in business_rule_validation)
+                    validate_aggregate_formula_safety(sql, approved_formulas)
                 except UnsafeAggregateJoin as exc:
                     return {
                         "answer": (
