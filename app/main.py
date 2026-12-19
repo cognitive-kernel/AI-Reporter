@@ -455,14 +455,11 @@ def save_semantic_memory(request: SemanticCorrectionRequest):
 
 @app.post("/api/assistant/ask")
 def ask_database(request: AskRequest):
-    snapshot_record = store.latest_snapshot_record()
+    snapshot_record = store.latest_snapshot_record_for_source(_database_identity(request))
     if snapshot_record is None:
-        raise HTTPException(status_code=409, detail="ابتدا ساختار دیتابیس را اسکن کنید.")
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
     snapshot_id = snapshot_record["id"]
     snapshot = snapshot_record["snapshot"]
-    if snapshot.get("source") != _database_identity(request):
-        raise HTTPException(status_code=409,
-            detail="ساختار ذخیره‌شده متعلق به این دیتابیس نیست؛ ابتدا همین دیتابیس را اسکن کنید.")
     installed = ollama.health()
     names = {item.get("name") for item in installed.get("models", []) if isinstance(item, dict)}
     if not installed.get("available") or request.model not in names:
