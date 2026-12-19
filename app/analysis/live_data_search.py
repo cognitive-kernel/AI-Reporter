@@ -90,6 +90,56 @@ def _search_column_chunks(table, columns, terms):
     return chunks
 
 
+def _quote_sql_literal(value):
+    """Quote catalog-derived metadata as a Unicode SQL string literal."""
+    return "N'" + str(value or "").replace("'", "''") + "'"
+
+
+def _build_search_batch_query(units, terms):
+    """Search multiple table/column chunks in one read-only SQL round trip."""
+    max_columns = max(len(unit["columns"]) for unit in units)
+    branches = []
+    for unit in units:
+        table = unit["table"]
+        select_items = [
+            _quote_sql_literal(unit["unit_id"]) + " AS [scan_unit_id]",
+            _quote_sql_literal(table["schema"]) + " AS [matched_schema]",
+            _quote_sql_literal(table["table"]) + " AS [matched_table]",
+        ]
+        for column_index, column in enumerate(unit["columns"]):
+            column_sql = "search_data." + _quote_identifier(column["column"])
+            normalized_column = (
+                "REPLACE(REPLACE(LOWER(TRY_CONVERT(nvarchar(max), "
+                + column_sql + ")), N'ي', N'ی'), N'ك', N'ک')"
+            )
+            select_items.append(
+                "MAX(CASE WHEN CHARINDEX(search_terms.[term], "
+                + normalized_column
+                + ") > 0 THEN search_terms.[term] END) AS ["
+                + f"m{column_index:03d}" + "]"
+            )
+        for column_index in range(len(unit["columns"]), max_columns):
+            select_items.append(
+                "CAST(NULL AS nvarchar(200)) AS ["
+                + f"m{column_index:03d}" + "]"
+            )
+
+        branches.append(
+            "SELECT " + ", ".join(select_items)
+            + " FROM " + _quote_identifier(table["schema"])
+            + "." + _quote_identifier(table["table"])
+            + " AS search_data CROSS JOIN [search_terms]"
+        )
+
+    term_values = ", ".join("(?)" for _ in terms)
+    cte = (
+        "WITH [search_terms]([term]) AS ("
+        "SELECT [term] FROM (VALUES " + term_values
+        + ") AS [term_values]([term])) "
+    )
+    return cte + " UNION ALL ".join(branches)
+
+
 def search_profiled_data_for_terms(
     connection,
     profile,
@@ -207,82 +257,133 @@ def search_profiled_data_for_terms(
 
     query_count = 0
     partial_table_count = 0
-    for table in tables:
-        if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
-            budget_exhausted = True
-            break
-
-        columns = _eligible_text_columns(table)
-        if not columns:
-            continue
-
-        table_matches = {}
-        table_complete = True
+    table_states = []
+    scan_units = []
+    for table_index, table in enumerate(tables):
         try:
-            column_chunks = _search_column_chunks(table, columns, normalized_terms)
+            column_chunks = _search_column_chunks(
+                table, _eligible_text_columns(table), normalized_terms
+            )
         except Exception as exc:
             failures.append({
                 "table_id": str(table["table_id"]),
                 "error_type": type(exc).__name__,
             })
-            partial_table_count += 1
+            table_states.append({
+                "table": table, "remaining": 0, "failed": True, "matches": {},
+            })
             continue
 
-        for column_chunk in column_chunks:
-            if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
-                budget_exhausted = True
-                table_complete = False
-                break
-            sql, aliases = _build_search_query(
-                table, column_chunk, normalized_terms
-            )
-            query_count += 1
-            try:
-                result = execute_select(
-                    connection, sql, max_rows=1,
-                    timeout=connection.timeout, parameters=normalized_terms,
-                )
-                row = result["rows"][0] if result.get("rows") else {}
-            except Exception as exc:
+        state = {
+            "table": table,
+            "remaining": len(column_chunks),
+            "failed": False,
+            "matches": {},
+        }
+        table_states.append(state)
+        for chunk_index, columns in enumerate(column_chunks):
+            scan_units.append({
+                "unit_id": f"{table_index}:{chunk_index}",
+                "table_index": table_index,
+                "table": table,
+                "columns": columns,
+            })
+
+    batches = []
+    current_batch = []
+    for unit in scan_units:
+        candidate = [*current_batch, unit]
+        candidate_sql = _build_search_batch_query(candidate, normalized_terms)
+        if len(candidate_sql) > MAX_SEARCH_QUERY_LENGTH and current_batch:
+            batches.append(current_batch)
+            current_batch = [unit]
+            single_sql = _build_search_batch_query(current_batch, normalized_terms)
+            if len(single_sql) > MAX_SEARCH_QUERY_LENGTH:
+                state = table_states[unit["table_index"]]
+                state["failed"] = True
+                state["remaining"] = max(0, state["remaining"] - 1)
                 failures.append({
-                    "table_id": str(table["table_id"]),
+                    "table_id": str(unit["table"]["table_id"]),
+                    "error_type": "QuerySizeLimit",
+                })
+                current_batch = []
+        else:
+            current_batch = candidate
+    if current_batch:
+        batches.append(current_batch)
+
+    for batch in batches:
+        if time.monotonic() - started >= max(1, int(max_elapsed_seconds)):
+            budget_exhausted = True
+            break
+
+        sql = _build_search_batch_query(batch, normalized_terms)
+        query_count += 1
+        try:
+            result = execute_select(
+                connection,
+                sql,
+                max_rows=len(batch) + 1,
+                timeout=connection.timeout,
+                parameters=normalized_terms,
+            )
+            rows = result.get("rows", [])
+            if result.get("truncated") or len(rows) != len(batch):
+                raise ValueError("Incomplete result from batched data search")
+        except Exception as exc:
+            affected = set()
+            for unit in batch:
+                state = table_states[unit["table_index"]]
+                state["failed"] = True
+                state["remaining"] = max(0, state["remaining"] - 1)
+                affected.add(unit["table_index"])
+            for table_index in affected:
+                failures.append({
+                    "table_id": str(table_states[table_index]["table"]["table_id"]),
                     "error_type": type(exc).__name__,
                 })
-                table_complete = False
-                break
+            continue
 
-            for alias, column_name in aliases:
-                matched_term = row.get(alias)
+        unit_by_id = {unit["unit_id"]: unit for unit in batch}
+        for row in rows:
+            unit = unit_by_id.get(str(row.get("scan_unit_id")))
+            if unit is None:
+                continue
+            state = table_states[unit["table_index"]]
+            for column_index, column in enumerate(unit["columns"]):
+                matched_term = row.get(f"m{column_index:03d}")
                 if matched_term:
-                    table_matches.setdefault(column_name, set()).add(
-                        str(matched_term)
-                    )
+                    state["matches"].setdefault(
+                        column["column"], set()
+                    ).add(str(matched_term))
+            state["remaining"] = max(0, state["remaining"] - 1)
 
+    scanned = 0
+    for state in table_states:
+        table_complete = state["remaining"] == 0 and not state["failed"]
         if table_complete:
             scanned += 1
         else:
             partial_table_count += 1
 
-        if table_matches:
+        if state["matches"]:
+            table = state["table"]
             matches.append({
                 "table_id": str(table["table_id"]),
                 "schema": str(table["schema"]),
                 "table": str(table["table"]),
                 "matched_columns": [
                     {"column": name, "matched_terms": sorted(found_terms)}
-                    for name, found_terms in sorted(table_matches.items())
+                    for name, found_terms in sorted(state["matches"].items())
                 ],
                 "matched_terms": sorted({
-                    term for found_terms in table_matches.values()
+                    term for found_terms in state["matches"].values()
                     for term in found_terms
                 }),
                 "evidence": "live_sql_text_value_match",
                 "table_scan_complete": table_complete,
                 "raw_values_disclosed": False,
             })
-
-        if budget_exhausted:
-            break
 
     elapsed = time.monotonic() - started
     complete = (
