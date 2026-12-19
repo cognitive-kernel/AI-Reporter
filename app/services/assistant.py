@@ -639,6 +639,21 @@ class DatabaseAssistant:
                 f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
             )}
         ]
+        # Keep lifecycle evidence in its own bounded message. It must remain visible
+        # to the planner even when the catalog context is compacted or rewritten.
+        if lifecycle_hypotheses_context or live_status_context is not None:
+            messages.append({
+                "role": "user",
+                "content": (
+                    "Independent document lifecycle evidence (unverified hypotheses; "
+                    "status frequencies are not transition history):\\n"
+                    "document_lifecycle_hypotheses JSON: "
+                    f"{json.dumps(lifecycle_hypotheses_context, ensure_ascii=False, default=str)}\\n"
+                    "live_document_lifecycle_status_evidence JSON: "
+                    f"{json.dumps(live_status_context, ensure_ascii=False, default=str)}\\n"
+                    "Transition order is unverified unless independently validated."
+                ),
+            })
         try:
             raw = self.ollama.chat(self.model, messages, response_format="json", max_output_tokens=768)
             try:
