@@ -182,13 +182,20 @@ def test_business_rule_candidates_are_versioned_database_scoped_and_pending_appr
     first = store.save_business_rule_candidate(
         source, "a" * 64, definition, evidence, "line_total",
     )
-    second = store.save_business_rule_candidate(
+    repeated = store.save_business_rule_candidate(
         source, "a" * 64, definition, evidence, "line_total",
+    )
+    changed_definition = {
+        **definition, "measure": {"op": "number", "value": 2},
+    }
+    second = store.save_business_rule_candidate(
+        source, "a" * 64, changed_definition, evidence, "line_total",
     )
 
     candidates = store.get_business_rule_candidates(source, "a" * 64)
+    assert repeated == first
     assert first < second
-    assert len(candidates) == 2
+    assert len(candidates) == 1
     assert candidates[0]["id"] == second
     assert candidates[0]["version"] == 2
     assert candidates[0]["status"] == "candidate"
