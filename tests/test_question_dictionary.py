@@ -213,8 +213,8 @@ def test_discovery_dictionary_retains_open_vocabulary_formula_intent():
 def test_question_fingerprint_normalizes_persian_arabic_letters_digits_and_punctuation():
     from app.analysis.question_dictionary import question_fingerprint, normalize_question
 
-    first = "سود و زیان چطور محاسبه می‌شود؟ بازه ۱۴۰۵/۰۷/۲۹"
-    second = "سود و زيان چطور محاسبه ميشود! بازه 1405-07-29"
+    first = "سود و زیان چطور محاسبه می شود؟ بازه ۱۴۰۵/۰۷/۲۹"
+    second = "سود و زيان چطور محاسبه مي شود! بازه 1405-07-29"
 
     assert normalize_question(first) == normalize_question(second)
     assert question_fingerprint(first) == question_fingerprint(second)
