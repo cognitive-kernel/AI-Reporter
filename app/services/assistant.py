@@ -529,6 +529,31 @@ class DatabaseAssistant:
                     sql, payload.get("parameters", [])
                 )
                 self._validate_report_intent(question, sql)
+                from app.analysis.aggregation_safety import (
+                    UnsafeAggregateJoin, validate_aggregate_join_safety,
+                )
+                try:
+                    aggregation_safety = validate_aggregate_join_safety(
+                        sql, schema_snapshot
+                    )
+                except UnsafeAggregateJoin as exc:
+                    return {
+                        "answer": (
+                            "برای جلوگیری از دوباره‌شماری، اجرای این تجمیع متوقف شد؛ "
+                            "کاردینالیتی رابطه یا سطح دانه‌بندی معیار از شواهد معتبر "
+                            "قابل اثبات نیست."
+                        ),
+                        "sql": None,
+                        "data": {
+                            "validation": "unsafe_aggregate_join",
+                            "reason": str(exc),
+                            "execution_blocked": True,
+                        },
+                        "semantic_dictionary": self._save_unresolved_dictionary(
+                            question, payload.get("semantic_dictionary")
+                        ),
+                        "chart": None,
+                    }
                 result = execute_select(
                     connection, sql, self.max_rows, self.timeout, parameters=parameters
                 )
