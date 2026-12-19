@@ -101,7 +101,18 @@ def _aggregate_results():
                     "row_count": 2,
                     "truncated": False,
                 },
-                "provenance": {"snapshot_id": 11, "query_hash": "a"},
+                "provenance": {
+                    "source": {"host": "sql01", "port": 1433, "database": "North"},
+                    "snapshot_id": 11,
+                    "sql": (
+                        "SELECT [Month] AS [Month], SUM([Amount]) AS [Total] "
+                        "FROM [dbo].[Rows] GROUP BY [Month]"
+                    ),
+                    "execution": {
+                        "row_count": 2, "truncated": False,
+                        "returned_columns": ["Month", "Total"],
+                    },
+                },
                 "semantic_dictionary": {
                     "unit": {"value": "USD", "validated": False}
                 },
@@ -127,7 +138,18 @@ def _aggregate_results():
                     "row_count": 2,
                     "truncated": False,
                 },
-                "provenance": {"snapshot_id": 22, "query_hash": "b"},
+                "provenance": {
+                    "source": {"host": "sql02", "port": 1433, "database": "South"},
+                    "snapshot_id": 22,
+                    "sql": (
+                        "SELECT [Period] AS [Period], SUM([Net]) AS [SumValue] "
+                        "FROM [dbo].[Ledger] GROUP BY [Period]"
+                    ),
+                    "execution": {
+                        "row_count": 2, "truncated": False,
+                        "returned_columns": ["Period", "SumValue"],
+                    },
+                },
                 "semantic_dictionary": {
                     "unit": {"value": "USD", "validated": True}
                 },
