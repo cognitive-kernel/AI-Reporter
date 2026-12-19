@@ -24,21 +24,26 @@ def validate_aggregate_formula_safety(sql):
 
     for statement in statements:
         for select in statement.find_all(exp.Select):
-            has_aggregate = any(
-                True for expression in select.expressions
-                for _ in expression.find_all(exp.AggFunc)
+            # Projection expressions define returned measures. HAVING and ORDER
+            # BY can also introduce arithmetic over aggregates and must be guarded.
+            expressions = list(select.expressions)
+            expressions.extend(
+                expression for key in ("having", "order")
+                if (expression := select.args.get(key)) is not None
             )
-            if not has_aggregate:
-                continue
-            if any(
-                True
-                for expression in select.expressions
-                for arithmetic_type in _ARITHMETIC
-                for _ in expression.find_all(arithmetic_type)
-            ):
-                raise UnverifiedBusinessFormula(
-                    "aggregate_arithmetic_requires_confirmed_business_formula"
+            for expression in expressions:
+                has_aggregate = any(
+                    True for _ in expression.find_all(exp.AggFunc)
                 )
+                has_arithmetic = any(
+                    True
+                    for arithmetic_type in _ARITHMETIC
+                    for _ in expression.find_all(arithmetic_type)
+                )
+                if has_aggregate and has_arithmetic:
+                    raise UnverifiedBusinessFormula(
+                        "aggregate_arithmetic_requires_confirmed_business_formula"
+                    )
 
     return {
         "safe": True,
