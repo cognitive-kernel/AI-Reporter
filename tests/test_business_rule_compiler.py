@@ -46,7 +46,8 @@ def test_compiler_generates_catalog_bound_measure_and_parameterized_filter():
     assert compiled["measure_sql"] == "[UnitPrice] * [Quantity]"
     assert compiled["where_sql"] == "[Status] = ?"
     assert compiled["parameters"] == ["Approved"]
-    assert compiled["execution_ready"] is True
+    assert compiled["compiled_fragments_ready"] is True
+    assert compiled["execution_ready"] is False
     assert compiled["business_meaning_validated"] is False
 
 
