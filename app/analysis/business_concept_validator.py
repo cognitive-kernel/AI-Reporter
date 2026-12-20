@@ -10,22 +10,6 @@ import re
 import time
 
 
-CONCEPT_ROLES = {
-    "sales": {"document", "amount", "date", "customer", "product"},
-    "purchase": {"document", "amount", "date", "supplier", "product"},
-    "inventory": {"product", "quantity", "warehouse", "date"},
-    "finance": {"document", "amount", "date", "status"},
-    "customer": {"customer"},
-    "supplier": {"supplier"},
-    "product": {"product"},
-    "document": {"document"},
-    "amount": {"amount"},
-    "quantity": {"quantity"},
-    "date": {"date"},
-    "warehouse": {"warehouse"},
-    "status": {"status"},
-}
-
 
 def _quote(identifier):
     value = str(identifier or "")
@@ -129,31 +113,19 @@ def validate_business_concept_candidates(
             # Known semantic roles can focus the aggregate. Newly inferred
             # concepts must remain eligible: for them, measure only the
             # catalog-backed profiled-column coverage without inventing a role.
-            expected_roles = CONCEPT_ROLES.get(concept)
-            role_columns = defaultdict(list)
+            # Measure every catalog-backed profiled column. The concept label
+            # never selects columns or establishes their business meaning.
+            selected = []
+            seen = set()
             for column in profile_table.get("columns", []):
                 if not isinstance(column, dict):
                     continue
-                column_name = str(column.get("column") or "")
-                if (not column_name or
-                        column_name.casefold() not in catalog_columns[table_key]):
-                    continue
-                observed_roles = set(column.get("semantic_roles", []))
-                selected_roles = (
-                    observed_roles & expected_roles if expected_roles
-                    else {"candidate_feature"}
-                )
-                for role in selected_roles:
-                    role_columns[role].append(column_name)
+                name = str(column.get("column") or "")
+                key = name.casefold()
+                if name and key in catalog_columns[table_key] and key not in seen:
+                    seen.add(key)
+                    selected.append(("profiled_column", name))
 
-            selected = []
-            seen = set()
-            for role in sorted(role_columns):
-                for name in role_columns[role]:
-                    key = name.casefold()
-                    if key not in seen:
-                        seen.add(key)
-                        selected.append((role, name))
             if not selected:
                 results.append({
                     "concept": concept, "table_id": table_id,
@@ -199,12 +171,8 @@ def validate_business_concept_candidates(
                     "column_evidence": column_evidence,
                     "sql": sql,
                     "validated": False,
-                    "validation_scope": (
-                        "aggregate_row_presence_and_column_coverage_only"
-                        if expected_roles else
-                        "candidate_table_row_presence_and_profiled_column_coverage_only"
-                    ),
-                    "concept_role_mapping_available": bool(expected_roles),
+                    "validation_scope": "candidate_table_row_presence_and_profiled_column_coverage_only",
+                    "concept_role_mapping_available": False,
                     "required_follow_up": [
                         "business_rule_validation",
                         "known_example_reconciliation",
