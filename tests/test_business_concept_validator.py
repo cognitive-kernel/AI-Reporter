@@ -83,7 +83,8 @@ def test_validator_rejects_candidate_not_backed_by_catalog_without_querying():
 
     assert result["results"][0]["status"] == "rejected"
     assert cursor.executed == []
-    assert cursor.closed is True
+    # No cursor is acquired when the catalog rejects the candidate.
+    assert cursor.closed is False
 
 
 def test_validator_ignores_columns_absent_from_catalog():
