@@ -283,12 +283,47 @@ class DataProfiler:
             for item in profiles
         }
         from app.analysis.value_relationships import discover_sample_value_relationships
-        from app.analysis.relationship_validator import validate_sample_value_relationships
+        from app.analysis.relationship_validator import (
+            build_static_sql_join_hypotheses, validate_sample_value_relationships,
+        )
 
         data_relationships = discover_sample_value_relationships(sample_value_sets)
+        discovered_links = list(data_relationships.get("relationships", []))
+        static_join_links = build_static_sql_join_hypotheses(
+            snapshot.get("module_analysis"), identity_map, sample_value_sets,
+        )
+        # Reserve a deterministic part of the validation budget for SQL JOINs
+        # already present in database modules; overlap-only candidates cannot
+        # consume the entire budget before these independent structural clues.
+        selected_data_links = discovered_links[:10]
+        selected_keys = {
+            tuple(sorted((
+                (str(item.get("from_table_id")), str((item.get("from_table") or {}).get("column") or "").casefold()),
+                (str(item.get("to_table_id")), str((item.get("to_table") or {}).get("column") or "").casefold()),
+            )))
+            for item in selected_data_links
+        }
+        selected_static_links = []
+        for item in static_join_links:
+            key = tuple(sorted((
+                (str(item.get("from_table_id")), str((item.get("from_table") or {}).get("column") or "").casefold()),
+                (str(item.get("to_table_id")), str((item.get("to_table") or {}).get("column") or "").casefold()),
+            )))
+            if key not in selected_keys:
+                selected_static_links.append(item)
+                selected_keys.add(key)
+            if len(selected_static_links) >= 10:
+                break
+        data_relationships["relationships"] = (
+            selected_data_links + selected_static_links + discovered_links[10:]
+        )
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
-            timeout=self.query_timeout_seconds, max_relationships=10,
+            timeout=self.query_timeout_seconds, max_relationships=20,
+        )
+        data_relationships["static_sql_join_candidate_count"] = len(static_join_links)
+        data_relationships["static_sql_join_validation_candidate_count"] = len(
+            selected_static_links
         )
         data_relationships["truncated"] = (
             bool(data_relationships.get("truncated")) or relationship_sampling_truncated
