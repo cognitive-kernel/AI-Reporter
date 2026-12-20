@@ -660,6 +660,77 @@ class DatabaseAssistant:
                 schema_context = SchemaRetriever.to_prompt_json(context_payload)
             except (TypeError, ValueError):
                 pass
+        business_rule_intent = {"rules": [], "relevant_rule_ids": []}
+        if approved_business_rules_context:
+            from app.analysis.business_rule_intent import (
+                BusinessRuleIntentError, build_business_rule_intent_messages,
+                parse_business_rule_intent,
+            )
+            try:
+                intent_raw = self.ollama.chat(
+                    self.model,
+                    build_business_rule_intent_messages(
+                        question, approved_business_rules_context
+                    ),
+                    response_format="json",
+                    max_output_tokens=384,
+                )
+                business_rule_intent = parse_business_rule_intent(
+                    intent_raw, approved_business_rules_context
+                )
+            except (BusinessRuleIntentError, OllamaError, ValueError) as exc:
+                return {
+                    "answer": (
+                        "پیش از تولید SQL، ارتباط معنایی سؤال با قواعد تجاری تأییدشده "
+                        "با اطمینان کافی مشخص نشد؛ برای جلوگیری از محاسبه بر مبنای "
+                        "تعریف اشتباه، اجرای پرس‌وجو متوقف شد."
+                    ),
+                    "sql": None,
+                    "data": {
+                        "validation": "business_rule_intent_uncertain",
+                        "execution_blocked": True,
+                        "reason": str(exc)[:200],
+                    },
+                    "semantic_dictionary": self._save_unresolved_dictionary(
+                        question,
+                        {
+                            "intent": "business rule relevance unresolved",
+                            "operation": "business_rule_intent_extraction",
+                            "ambiguities": ["Approved business-rule relevance was uncertain."],
+                        },
+                    ),
+                    "chart": None,
+                }
+            rules_by_intent_id = {
+                item["id"]: item for item in approved_business_rules_context
+            }
+            for relevant_id in business_rule_intent["relevant_rule_ids"]:
+                relevant_rule = rules_by_intent_id[relevant_id]
+                if relevant_rule.get("compiler_status") != "compiled_fragments_only":
+                    return {
+                        "answer": (
+                            "قاعده تجاری مرتبط با سؤال تأیید شده است، اما تعریف آن "
+                            "با اطلاعات و محدودیت‌های فعلی قابل کامپایل امن نیست؛ "
+                            "اجرای SQL متوقف شد."
+                        ),
+                        "sql": None,
+                        "data": {
+                            "validation": "relevant_approved_business_rule_not_compilable",
+                            "business_rule_id": relevant_id,
+                            "compiler_reason": relevant_rule.get("compiler_reason"),
+                            "execution_blocked": True,
+                        },
+                        "semantic_dictionary": self._save_unresolved_dictionary(
+                            question,
+                            {
+                                "intent": "approved business rule requires unsupported semantics",
+                                "operation": "business_rule_compilation",
+                                "ambiguities": ["A relevant approved rule cannot be compiled safely."],
+                            },
+                        ),
+                        "chart": None,
+                    }
+
         messages = [
             {"role": "system", "content": (
                 "You are an expert SQL Server database analyst and reporting assistant. "
@@ -749,6 +820,17 @@ class DatabaseAssistant:
                 f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
             )}
         ]
+        if business_rule_intent["rules"]:
+            messages.append({
+                "role": "user",
+                "content": (
+                    "Independent pre-SQL semantic intent extraction. These relevant approved "
+                    "rule IDs are mandatory for this question; preserve their measures and "
+                    "conditions exactly. If SQL cannot conform, abstain instead of substituting "
+                    "another measure. Classification evidence is not proof of business truth:\\n"
+                    + json.dumps(business_rule_intent, ensure_ascii=False, default=str)
+                ),
+            })
         if approved_business_rules_context:
             messages.append({
                 "role": "user",
@@ -789,6 +871,10 @@ class DatabaseAssistant:
                     },
                 )
                 raise
+            payload["business_rule_ids"] = sorted(set(
+                payload.get("business_rule_ids", [])
+                if isinstance(payload.get("business_rule_ids", []), list) else []
+            ) | set(business_rule_intent["relevant_rule_ids"]))
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
                 # A model abstention is a trigger for evidence gathering, not
@@ -842,7 +928,10 @@ class DatabaseAssistant:
                         "multiply header amounts through detail joins."
                     )},
                     {"role": "user", "content": (
-                        f"Question:\n{question}\n\n"
+                        "Mandatory pre-SQL business-rule intent extraction:\\n"
+                        + json.dumps(business_rule_intent, ensure_ascii=False, default=str)
+                        + "\\n"
+                        + f"Question:\n{question}\n\n"
                         f"Current database catalog:\n{schema_context}\n\n"
                         "Read-only semantic discovery evidence (hypotheses are not facts):\n"
                         f"{json.dumps(query_evidence, ensure_ascii=False, default=str)}"
@@ -852,6 +941,10 @@ class DatabaseAssistant:
                     self.model, retry_messages, response_format="json", max_output_tokens=768
                 )
                 payload = self._parse(retry_raw)
+                payload["business_rule_ids"] = sorted(set(
+                    payload.get("business_rule_ids", [])
+                    if isinstance(payload.get("business_rule_ids", []), list) else []
+                ) | set(business_rule_intent["relevant_rule_ids"]))
                 sql = payload.get("sql")
                 if not isinstance(sql, str) or not sql.strip():
                     dictionary_entry = self._save_unresolved_dictionary(
