@@ -56,7 +56,7 @@ def test_relationship_orphans_reduce_confidence_and_are_reported():
     assert contradicted["confidence_assessment"]["contradiction_count"] == 1
 
 
-def test_column_role_confidence_uses_separate_value_and_shape_evidence():
+def test_column_role_confidence_does_not_assign_meaning_from_type_or_label():
     result = assess_column_role_hypothesis({
         "semantic_roles": ["amount"],
         "data_type": "decimal",
@@ -66,22 +66,9 @@ def test_column_role_confidence_uses_separate_value_and_shape_evidence():
         "sample_distinct_ratio": 0.9,
     }, "amount")
 
-    assert result["confidence"] == "medium"
+    assert result["role_assessed"] is False
+    assert result["confidence"] == "unverified"
     assert result["confidence_assessment"]["validated"] is False
-    assert {
-        "semantic_column_roles", "sampled_type_shape",
-        "sample_coverage", "column_cardinality",
-    } <= set(result["evidence_kinds"])
-
-
-def test_column_role_never_becomes_high_without_independent_validation():
-    result = assess_column_role_hypothesis({
-        "semantic_roles": ["date"],
-        "data_type": "datetime2",
-        "sample_non_null_count": 100,
-        "sample_distinct_count": 100,
-        "sample_distinct_ratio": 1.0,
-    }, "date")
-
-    assert result["confidence"] != "high"
-    assert result["confidence_assessment"]["validated"] is False
+    assert "sample_coverage" in result["evidence_kinds"]
+    assert "column_cardinality" in result["evidence_kinds"]
+    assert "sampled_type_shape" not in result["evidence_kinds"]
