@@ -57,3 +57,66 @@ def test_graph_preserves_validated_data_join_status():
     edge = result["direct_relationships"][0]
     assert edge["evidence_type"] == "validated_read_only_join"
     assert edge["verified"] is True
+
+
+def test_graph_includes_static_sql_join_as_unverified_structural_evidence():
+    snapshot = {"catalog": {}}
+    identities = {
+        ("dbo", "opaque_header"): "T_HEADER",
+        ("dbo", "opaque_line"): "T_LINE",
+    }
+    module_analysis = {"modules": [{
+        "schema": "dbo",
+        "name": "vw_opaque",
+        "parse_status": "parsed",
+        "join_evidence": [{
+            "select_id": "select:1",
+            "join_type": "INNER",
+            "equality_pairs": [{
+                "left": {
+                    "source_schema": "dbo", "source_name": "opaque_header",
+                    "source_database": "", "column": "A1",
+                },
+                "right": {
+                    "source_schema": "dbo", "source_name": "opaque_line",
+                    "source_database": "", "column": "B7",
+                },
+            }],
+        }],
+    }]}
+
+    result = build_relationship_evidence(
+        snapshot, identities, {"T_HEADER", "T_LINE"},
+        module_analysis=module_analysis,
+    )
+
+    assert len(result["direct_relationships"]) == 1
+    edge = result["direct_relationships"][0]
+    assert edge["evidence_type"] == "static_sql_join"
+    assert edge["verified"] is False
+    assert edge["validation_status"] == "static_sql_join_not_live_validated"
+    assert edge["from_table"]["column"] == "A1"
+    assert edge["to_table"]["column"] == "B7"
+
+
+def test_graph_excludes_cross_database_static_sql_join_until_identity_is_resolved():
+    result = build_relationship_evidence(
+        {"catalog": {}},
+        {("dbo", "header"): "A", ("dbo", "line"): "B"},
+        {"A", "B"},
+        module_analysis={"modules": [{
+            "parse_status": "parsed",
+            "join_evidence": [{"equality_pairs": [{
+                "left": {
+                    "source_schema": "dbo", "source_name": "header",
+                    "source_database": "ExternalDb", "column": "Id",
+                },
+                "right": {
+                    "source_schema": "dbo", "source_name": "line",
+                    "source_database": "", "column": "HeaderId",
+                },
+            }]}],
+        }]},
+    )
+
+    assert result["direct_relationships"] == []
