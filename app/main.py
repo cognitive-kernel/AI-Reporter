@@ -513,6 +513,7 @@ def ask_registered_source(source_id: str, request: SourceAskRequest):
             max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
             timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
             knowledge_store=store, snapshot_id=snapshot_record["id"],
+            embedding_model=settings.ollama_embedding_model,
         )
         connection = connect(credentials)
         return assistant.answer(connection, request.question, snapshot_record["snapshot"])
@@ -589,6 +590,7 @@ def multi_source_report(request: MultiSourceReportRequest):
                 ),
                 knowledge_store=store,
                 snapshot_id=snapshot_record["id"],
+                embedding_model=settings.ollama_embedding_model,
             )
             source_answer = assistant.answer(
                 connection, request.question, snapshot_record["snapshot"]
@@ -979,7 +981,8 @@ def ask_database(request: AskRequest):
         assistant = DatabaseAssistant(ollama, request.model,
             max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
             timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
-            knowledge_store=store, snapshot_id=snapshot_id)
+            knowledge_store=store, snapshot_id=snapshot_id,
+            embedding_model=settings.ollama_embedding_model)
         # Semantic discovery always performs live read-only SQL validation, even
         # when its profiling snapshot and model analysis are cached.
         connection = connect(_credentials(request))
