@@ -259,3 +259,78 @@ def validate_sample_value_relationships(
         "method": "full_sample_overlap_with_bidirectional_read_only_join_validation_v2",
         "raw_values_disclosed": False,
     }
+
+
+def build_static_sql_join_hypotheses(module_analysis, table_identity_map, sampled_columns):
+    """Convert parsed, local-database SQL JOIN lineage into bounded live-test candidates."""
+    table_ids = {
+        (str(item.get("schema") or "").casefold(),
+         str(item.get("table") or "").casefold()): str(table_id)
+        for table_id, item in (table_identity_map or {}).items()
+        if isinstance(item, dict) and item.get("schema") and item.get("table")
+    }
+    sampled = {
+        (str(item.get("table_id") or ""), str(item.get("column") or "").casefold()): item
+        for item in sampled_columns or [] if isinstance(item, dict)
+    }
+    results, seen = [], set()
+    for module in (module_analysis or {}).get("modules", []):
+        if not isinstance(module, dict) or module.get("parse_status") != "parsed":
+            continue
+        for join in module.get("join_evidence", []):
+            if not isinstance(join, dict):
+                continue
+            for pair in join.get("equality_pairs", []):
+                if not isinstance(pair, dict):
+                    continue
+                left, right = pair.get("left") or {}, pair.get("right") or {}
+                if left.get("source_database") or right.get("source_database"):
+                    continue
+                left_id = table_ids.get((
+                    str(left.get("source_schema") or "").casefold(),
+                    str(left.get("source_name") or "").casefold(),
+                ))
+                right_id = table_ids.get((
+                    str(right.get("source_schema") or "").casefold(),
+                    str(right.get("source_name") or "").casefold(),
+                ))
+                left_column = str(left.get("column") or "")
+                right_column = str(right.get("column") or "")
+                left_sample = sampled.get((left_id or "", left_column.casefold()))
+                right_sample = sampled.get((right_id or "", right_column.casefold()))
+                if not left_id or not right_id or left_id == right_id or not left_sample or not right_sample:
+                    continue
+                identity = tuple(sorted((
+                    (left_id, left_column.casefold()),
+                    (right_id, right_column.casefold()),
+                )))
+                if identity in seen:
+                    continue
+                seen.add(identity)
+                results.append({
+                    "from_table_id": left_id,
+                    "to_table_id": right_id,
+                    "from_table": {
+                        "schema": left_sample.get("schema"),
+                        "table": left_sample.get("table"),
+                        "column": left_column,
+                        "data_type": left_sample.get("data_type"),
+                    },
+                    "to_table": {
+                        "schema": right_sample.get("schema"),
+                        "table": right_sample.get("table"),
+                        "column": right_column,
+                        "data_type": right_sample.get("data_type"),
+                    },
+                    "evidence_type": "static_sql_join",
+                    "verified": False,
+                    "confidence": "structural",
+                    "validation_status": "static_sql_join_pending_live_validation",
+                    "static_sql_join_evidence": {
+                        "module_schema": module.get("schema"),
+                        "module_name": module.get("name"),
+                        "join_type": join.get("join_type"),
+                        "select_id": join.get("select_id"),
+                    },
+                })
+    return results
