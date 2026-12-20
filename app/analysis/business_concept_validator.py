@@ -1,9 +1,9 @@
-"""Read-only, evidence-producing validation for business-concept hypotheses.
+"""Read-only validation of candidate tables using data-profiled columns.
 
-The validator measures row existence and non-null coverage for metadata-derived
-semantic columns. It deliberately does not claim that aggregate shape proves a
-business meaning; validated remains false until business rules/examples are
-independently confirmed.
+No predefined business-role taxonomy or concept-to-column mapping is used.
+The validator measures row presence and per-column coverage for every
+catalog-backed column in the bounded profile. These aggregates do not prove
+business meaning; validated remains false until independent evidence confirms it.
 """
 from collections import defaultdict
 import re
@@ -110,9 +110,6 @@ def validate_business_concept_candidates(
                 })
                 continue
 
-            # Known semantic roles can focus the aggregate. Newly inferred
-            # concepts must remain eligible: for them, measure only the
-            # catalog-backed profiled-column coverage without inventing a role.
             # Measure every catalog-backed profiled column. The concept label
             # never selects columns or establishes their business meaning.
             selected = []
@@ -191,7 +188,7 @@ def validate_business_concept_candidates(
             cursor.close()
 
     return {
-        "method": "business_concept_read_only_aggregate_validation_v2_budgeted",
+        "method": "business_concept_read_only_profiled_column_validation_v3_budgeted",
         "candidate_count": candidate_count,
         "attempted_candidate_count": sum(
             item.get("status") in {"live_sql_verified", "empty_table", "query_failed"}
