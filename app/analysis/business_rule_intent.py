@@ -18,13 +18,16 @@ def build_business_rule_intent_messages(question: str, approved_rules: list[dict
     rules = [
         {
             "id": item["id"],
-            "name": item.get("candidate_name"),
+            "name": str(item.get("candidate_name") or "")[:120],
             "definition": item.get("definition"),
             "compiler_status": item.get("compiler_status"),
-            "compiler_reason": item.get("compiler_reason"),
+            "compiler_reason": str(item.get("compiler_reason") or "")[:160],
         }
         for item in approved_rules
     ]
+    serialized_rules = json.dumps(rules, ensure_ascii=False, default=str)
+    if len(serialized_rules) > 24000:
+        raise BusinessRuleIntentError("business_rule_intent_context_budget_exceeded")
     return [
         {
             "role": "system",
