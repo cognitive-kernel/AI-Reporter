@@ -673,7 +673,9 @@ class DatabaseAssistant:
                         question, approved_business_rules_context
                     ),
                     response_format="json",
-                    max_output_tokens=384,
+                    max_output_tokens=min(
+                        1536, 128 + len(approved_business_rules_context) * 48
+                    ),
                 )
                 business_rule_intent = parse_business_rule_intent(
                     intent_raw, approved_business_rules_context
