@@ -431,7 +431,9 @@ def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
 
     answer = DatabaseAssistant._format_discovery_answer(analysis, profile)
 
-    assert "واژه‌نامه موقت" in answer
+    assert "واژه‌نامه موقت «sales»" in answer
+    assert "فرضیه مفهومی «sales»" in answer
+    assert "واژه‌نامه موقت «فروش»" not in answer
     assert "فاکتور" in answer
     assert "invoice" in answer
     assert "[dbo].[invoice_header]" in answer
