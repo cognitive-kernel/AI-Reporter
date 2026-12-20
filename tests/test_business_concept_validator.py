@@ -166,3 +166,43 @@ def test_validator_exposes_bounded_sql_diagnostics_without_marking_hypothesis_va
     assert item["error_message"] == "query timeout expired"
     assert item["validated"] is False
     assert cursor.closed is True
+
+
+
+def test_validator_stops_remaining_candidates_when_total_time_budget_is_exhausted(monkeypatch):
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+    concepts["concepts"]["purchase"] = [{"table_id": "T1"}]
+    ticks = iter([0.0, 0.0, 2.0, 2.0])
+    monkeypatch.setattr(
+        "app.analysis.business_concept_validator.time.monotonic",
+        lambda: next(ticks),
+    )
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+        timeout=10, max_elapsed_seconds=1,
+    )
+
+    assert len(cursor.executed) == 1
+    assert [item["status"] for item in result["results"]] == [
+        "live_sql_verified", "not_attempted_time_budget",
+    ]
+    assert result["attempted_candidate_count"] == 1
+    assert result["time_budget_exhausted"] is True
+    assert result["results"][1]["validated"] is False
+    assert cursor.closed is True
+
+
+def test_validator_reports_candidates_omitted_by_candidate_limit():
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+    concepts["concepts"]["purchase"] = [{"table_id": "T1"}]
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot, max_candidates=1,
+    )
+
+    assert result["candidate_count"] == 2
+    assert result["candidate_limit_truncated_count"] == 1
+    assert len(result["results"]) == 1
