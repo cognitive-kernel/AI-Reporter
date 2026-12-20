@@ -255,16 +255,42 @@ def compile_business_rule(
 
 
 
-def _canonical_ast(node: exp.Expression) -> str:
+def _canonical_ast(
+    node: exp.Expression,
+    *,
+    table_aliases: dict[str, tuple[str, str]] | None = None,
+    scope: dict | None = None,
+) -> str:
+    """Canonicalize identifiers without erasing cross-table column lineage."""
     normalized = node.copy()
+    table_aliases = table_aliases or {}
+    scope = scope or {}
     for column in normalized.find_all(exp.Column):
         identifier = column.this
         if isinstance(identifier, exp.Identifier):
             identifier.set("this", str(identifier.this).casefold())
             identifier.set("quoted", False)
-        column.set("table", None)
-        column.set("db", None)
-        column.set("catalog", None)
+
+        qualifier = str(column.table or "").casefold()
+        if qualifier:
+            resolved = table_aliases.get(qualifier)
+            if resolved:
+                schema_name, table_name = resolved
+                if (
+                    str(schema_name).casefold() == str(scope.get("schema", "")).casefold()
+                    and str(table_name).casefold() == str(scope.get("table", "")).casefold()
+                ):
+                    column.set("table", None)
+                    column.set("db", None)
+                    column.set("catalog", None)
+                else:
+                    column.set("table", table_name.casefold())
+                    column.set("db", schema_name.casefold())
+                    column.set("catalog", None)
+            else:
+                column.set("table", qualifier)
+                column.set("db", str(column.db or "").casefold() or None)
+                column.set("catalog", str(column.catalog or "").casefold() or None)
     return normalized.sql(dialect="tsql", normalize=True, pretty=False)
 
 
@@ -340,20 +366,45 @@ def validate_query_uses_business_rule(
         raise BusinessRuleCompileError("business_rule_query_scope_mismatch")
 
     select = matching_selects[0]
+    table_aliases = {}
+    for table in select.find_all(exp.Table):
+        alias = table.args.get("alias")
+        alias_name = str(alias.this.name if alias and alias.this else table.name)
+        identity = (str(table.db or ""), str(table.name or ""))
+        key = alias_name.casefold()
+        if key in table_aliases and table_aliases[key] != identity:
+            raise BusinessRuleCompileError("business_rule_query_table_alias_is_ambiguous")
+        table_aliases[key] = identity
+        table_aliases.setdefault(str(table.name).casefold(), identity)
+
     expected_measure = sqlglot.parse_one(
         compiled_rule["measure_sql"], read="tsql"
     )
     measure_key = _canonical_ast(expected_measure)
     aggregate_nodes = list(select.find_all(exp.AggFunc))
     if aggregate_nodes:
-        measure_matches = any(
-            aggregate.args.get("this") is not None
-            and _canonical_ast(aggregate.args["this"]) == measure_key
-            for aggregate in aggregate_nodes
-        )
+        measure_matches = False
+        for aggregate in aggregate_nodes:
+            argument = aggregate.args.get("this")
+            if argument is None:
+                continue
+            if _canonical_ast(
+                argument, table_aliases=table_aliases, scope=scope
+            ) != measure_key:
+                continue
+            if list(select.find_all(exp.Join)) and any(
+                not column.table for column in argument.find_all(exp.Column)
+            ):
+                raise BusinessRuleCompileError(
+                    "business_rule_query_unqualified_measure_with_join"
+                )
+            measure_matches = True
+            break
     else:
         measure_matches = any(
-            _canonical_ast(node) == measure_key
+            _canonical_ast(
+                node, table_aliases=table_aliases, scope=scope
+            ) == measure_key
             for node in select.walk()
             if isinstance(node, exp.Expression)
         )
@@ -373,7 +424,9 @@ def validate_query_uses_business_rule(
         if actual_where is None:
             raise BusinessRuleCompileError("business_rule_query_required_filter_missing")
         actual_terms = [
-            _canonical_ast(item)
+            _canonical_ast(
+                item, table_aliases=table_aliases, scope=scope
+            )
             for item in _flatten_conjunction(actual_where.this)
         ]
         remaining = list(actual_terms)
