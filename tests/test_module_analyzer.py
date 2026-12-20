@@ -148,3 +148,160 @@ def test_analyzer_extracts_arithmetic_and_case_structure_without_claiming_semant
     assert facts["contains_case_expression"] is True
     assert facts["formula_candidate"] is True
     assert facts["business_meaning_validated"] is False
+
+
+def test_analyzer_resolves_join_equality_pairs_and_projection_lineage_by_alias():
+    result = analyze_module_definitions([{
+        "schema_name": "reporting",
+        "name": "vw_invoice_totals",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW reporting.vw_invoice_totals AS
+            SELECT SUM(i.TotalAmount) AS InvoiceTotal,
+                   c.CustomerName AS Customer
+            FROM dbo.Invoice AS i
+            INNER JOIN dbo.Customer AS c
+                ON c.CustomerID = i.CustomerID
+            GROUP BY c.CustomerName
+        """,
+    }])
+    module = result["modules"][0]
+    total = next(p for p in module["projections"] if p["alias"] == "InvoiceTotal")
+    customer = next(p for p in module["projections"] if p["alias"] == "Customer")
+
+    assert total["lineage_status"] == "resolved"
+    assert total["source_tables"] == ["dbo.Invoice"]
+    assert {column["column"] for column in total["source_columns"]} == {"TotalAmount"}
+    assert customer["lineage_status"] == "resolved"
+    assert customer["source_tables"] == ["dbo.Customer"]
+
+    join = module["join_evidence"][0]
+    assert "INNER" in join["join_type"]
+    assert len(join["equality_pairs"]) == 1
+    pair = join["equality_pairs"][0]
+    assert pair["left"]["column"] == "CustomerID"
+    assert pair["right"]["column"] == "CustomerID"
+    assert {pair["left"]["source_table"], pair["right"]["source_table"]} == {
+        "dbo.Customer", "dbo.Invoice"
+    }
+    assert join["relationship_validated"] is False
+    assert join["cardinality_validated"] is False
+
+
+def test_analyzer_tracks_both_source_tables_for_multi_table_projection():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_combined",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_combined AS
+            SELECT i.TotalAmount + c.CreditLimit AS CombinedValue
+            FROM dbo.Invoice i
+            LEFT JOIN dbo.Customer c ON c.CustomerID = i.CustomerID
+        """,
+    }])
+    projection = result["modules"][0]["projections"][0]
+
+    assert projection["lineage_status"] == "resolved"
+    assert set(projection["source_tables"]) == {"dbo.Invoice", "dbo.Customer"}
+    assert {item["column"] for item in projection["source_columns"]} == {
+        "TotalAmount", "CreditLimit"
+    }
+    assert len(projection["join_path"]) == 2
+    assert "LEFT" in result["modules"][0]["join_evidence"][0]["join_type"]
+
+
+def test_analyzer_does_not_guess_unqualified_column_owner_in_join_scope():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_ambiguous",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_ambiguous AS
+            SELECT Amount AS Total
+            FROM dbo.Invoice i
+            JOIN dbo.Adjustment a ON a.InvoiceID = i.InvoiceID
+        """,
+    }])
+    projection = result["modules"][0]["projections"][0]
+
+    assert projection["lineage_status"] == "unresolved"
+    assert projection["source_tables"] == []
+    assert projection["source_columns"][0]["status"] == "unresolved"
+
+
+def test_analyzer_marks_ambiguous_alias_as_ambiguous_lineage():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_alias_collision",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_alias_collision AS
+            SELECT x.Amount AS Total
+            FROM dbo.Invoice x
+            JOIN dbo.Adjustment x ON x.InvoiceID = x.InvoiceID
+        """,
+    }])
+    projection = result["modules"][0]["projections"][0]
+
+    assert projection["lineage_status"] == "ambiguous"
+    assert projection["source_tables"] == []
+    assert projection["source_columns"][0]["status"] == "ambiguous"
+
+
+def test_analyzer_keeps_non_equality_join_predicate_without_claiming_relationship():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_effective",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_effective AS
+            SELECT a.Amount
+            FROM dbo.Activity a
+            JOIN dbo.Rate r ON a.EventDate >= r.StartDate
+        """,
+    }])
+    join = result["modules"][0]["join_evidence"][0]
+
+    assert ">=" in join["condition"]
+    assert join["equality_pairs"] == []
+    assert join["relationship_validated"] is False
+
+
+def test_analyzer_redacts_string_literals_from_join_predicates():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_private_join",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_private_join AS
+            SELECT a.Amount
+            FROM dbo.Activity a
+            JOIN dbo.Status s
+              ON s.Code = a.StatusCode AND s.Secret = 'PRIVATE-JOIN-VALUE'
+        """,
+    }])
+    condition = result["modules"][0]["join_evidence"][0]["condition"]
+
+    assert "PRIVATE-JOIN-VALUE" not in condition
+    assert "[REDACTED_STRING_LITERAL]" in condition
+
+
+def test_analyzer_keeps_nested_select_sources_in_their_own_scope():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_nested",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_nested AS
+            SELECT q.Amount AS OuterAmount
+            FROM (SELECT i.Amount FROM dbo.Invoice i) q
+        """,
+    }])
+    module = result["modules"][0]
+    outer = next(p for p in module["projections"] if p["alias"] == "OuterAmount")
+
+    assert outer["lineage_status"] == "unresolved"
+    assert outer["source_tables"] == []
+    assert any(p["select_id"] == "select:2" for p in module["projections"])
+
