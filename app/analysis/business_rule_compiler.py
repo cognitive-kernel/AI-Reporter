@@ -382,6 +382,7 @@ def validate_query_uses_business_rule(
     )
     measure_key = _canonical_ast(expected_measure)
     aggregate_nodes = list(select.find_all(exp.AggFunc))
+    has_join = bool(list(select.find_all(exp.Join)))
     if aggregate_nodes:
         measure_matches = False
         for aggregate in aggregate_nodes:
@@ -392,7 +393,7 @@ def validate_query_uses_business_rule(
                 argument, table_aliases=table_aliases, scope=scope
             ) != measure_key:
                 continue
-            if list(select.find_all(exp.Join)) and any(
+            if has_join and any(
                 not column.table for column in argument.find_all(exp.Column)
             ):
                 raise BusinessRuleCompileError(
@@ -401,13 +402,22 @@ def validate_query_uses_business_rule(
             measure_matches = True
             break
     else:
-        measure_matches = any(
-            _canonical_ast(
+        measure_matches = False
+        for node in select.walk():
+            if not isinstance(node, exp.Expression):
+                continue
+            if _canonical_ast(
                 node, table_aliases=table_aliases, scope=scope
-            ) == measure_key
-            for node in select.walk()
-            if isinstance(node, exp.Expression)
-        )
+            ) != measure_key:
+                continue
+            if has_join and any(
+                not column.table for column in node.find_all(exp.Column)
+            ):
+                raise BusinessRuleCompileError(
+                    "business_rule_query_unqualified_measure_with_join"
+                )
+            measure_matches = True
+            break
     if not measure_matches:
         raise BusinessRuleCompileError("business_rule_query_measure_mismatch")
 
@@ -423,6 +433,13 @@ def validate_query_uses_business_rule(
         actual_where = select.args.get("where")
         if actual_where is None:
             raise BusinessRuleCompileError("business_rule_query_required_filter_missing")
+        if has_join and any(
+            not column.table
+            for column in actual_where.this.find_all(exp.Column)
+        ):
+            raise BusinessRuleCompileError(
+                "business_rule_query_unqualified_filter_with_join"
+            )
         actual_terms = [
             _canonical_ast(
                 item, table_aliases=table_aliases, scope=scope
