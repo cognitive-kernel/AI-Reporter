@@ -941,6 +941,12 @@ class DatabaseAssistant:
                         + json.dumps(business_rule_intent, ensure_ascii=False, default=str)
                         + "\\n"
                         + f"Question:\n{question}\n\n"
+                        "Approved rule definitions and compiler fragments:\\n"
+                        + json.dumps(
+                            approved_business_rules_context,
+                            ensure_ascii=False, default=str
+                        )
+                        + "\\n"
                         f"Current database catalog:\n{schema_context}\n\n"
                         "Read-only semantic discovery evidence (hypotheses are not facts):\n"
                         f"{json.dumps(query_evidence, ensure_ascii=False, default=str)}"
