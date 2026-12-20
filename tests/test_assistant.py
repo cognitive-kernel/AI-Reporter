@@ -507,13 +507,12 @@ def test_discovery_runs_read_only_business_concept_validation():
         {"tables": [{"table_id": "T1"}]}, profile, snapshot, connection, 13,
     )
 
-    validation = analysis["business_concept_validation"]["results"][0]
-    assert validation["status"] == "live_sql_verified"
-    assert validation["row_count"] == 5
-    assert validation["validated"] is False
-    assert connection.timeout == 13
-    assert "COUNT_BIG(*)" in connection.value.sql
-    assert connection.value.closed is True
+    # Legacy role labels and recognizable object names must not manufacture
+    # a business concept or trigger validation when no data-derived candidate
+    # exists. Names and role labels are deliberately treated as opaque.
+    assert analysis["business_concept_validation"]["results"] == []
+    assert connection.value.sql is None
+    assert connection.value.closed is False
 
 
 
