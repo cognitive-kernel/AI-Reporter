@@ -395,6 +395,41 @@ class DatabaseAssistant:
             return None
 
 
+    def _augment_profile_candidates_with_embeddings(
+        self, profile, question, candidates, limit=30
+    ):
+        """Add snapshot-scoped dense-retrieval candidates without replacing evidence ranks."""
+        if (
+            not self.embedding_model
+            or not callable(getattr(self.ollama, "embed", None))
+            or not self.knowledge_store
+            or self.snapshot_id is None
+        ):
+            return candidates
+        try:
+            from app.analysis.semantic_embedding_retrieval import (
+                rank_profile_tables_by_embedding,
+            )
+            embedded_candidates = rank_profile_tables_by_embedding(
+                profile, question, self.ollama, self.embedding_model,
+                self.knowledge_store, self.snapshot_id, limit=limit,
+            )
+        except (OllamaError, ValueError, TypeError):
+            # Dense retrieval is an optional recall signal. Existing retrieval
+            # remains usable if the embedding endpoint or cache is unavailable.
+            return candidates
+
+        existing_ids = {
+            str(item.get("table_id")) for item in candidates
+            if isinstance(item, dict) and item.get("table_id")
+        }
+        for candidate in embedded_candidates:
+            table_id = str(candidate.get("table_id") or "")
+            if table_id and table_id not in existing_ids:
+                candidates.append(candidate)
+                existing_ids.add(table_id)
+        return candidates
+
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
@@ -457,30 +492,10 @@ class DatabaseAssistant:
                     approved_business_rules_context
                 )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
-                # Optional dense retrieval complements structural and lexical evidence.
-                # It embeds only safe schema/profile descriptors, never sampled cell values.
-                if self.embedding_model and callable(getattr(self.ollama, "embed", None)):
-                    try:
-                        from app.analysis.semantic_embedding_retrieval import (
-                            rank_profile_tables_by_embedding,
-                        )
-                        embedded_candidates = rank_profile_tables_by_embedding(
-                            profile, question, self.ollama, self.embedding_model,
-                            self.knowledge_store, self.snapshot_id, limit=30,
-                        )
-                        existing_ids = {
-                            str(item.get("table_id")) for item in profile_candidates
-                            if item.get("table_id")
-                        }
-                        for candidate in embedded_candidates:
-                            table_id = str(candidate.get("table_id") or "")
-                            if table_id and table_id not in existing_ids:
-                                profile_candidates.append(candidate)
-                                existing_ids.add(table_id)
-                    except (OllamaError, ValueError, TypeError):
-                        # Embeddings are an optional recall signal; lexical and
-                        # structural retrieval remain available on model failure.
-                        pass
+                # Dense retrieval complements structural and lexical evidence.
+                profile_candidates = self._augment_profile_candidates_with_embeddings(
+                    profile, question, profile_candidates, limit=30
+                )
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
                 semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
                 semantic_map = (
@@ -1490,7 +1505,7 @@ class DatabaseAssistant:
         )
         from app.analysis.question_dictionary import question_fingerprint
         cache_key = (
-            "semantic_discovery_v8:" + question_fingerprint(question)
+            "semantic_discovery_v9_embedding_retrieval:" + question_fingerprint(question)
             + ":" + correction_fingerprint
         )
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
@@ -1581,6 +1596,12 @@ class DatabaseAssistant:
         candidate_limit = self._discovery_candidate_limit(profile)
         ranked_candidates = self._rank_profile_tables(
             profile, question, limit=candidate_limit
+        )
+        # Apply the same dense retrieval path used by ordinary SQL planning.
+        # This is especially important when the model initially abstains and
+        # triggers autonomous schema discovery.
+        ranked_candidates = self._augment_profile_candidates_with_embeddings(
+            profile, question, ranked_candidates, limit=min(max(candidate_limit, 30), 80)
         )
         # Open-vocabulary expansion searches the full profile, not only the
         # structurally ranked top-N. The model supplies terms, never object IDs.
