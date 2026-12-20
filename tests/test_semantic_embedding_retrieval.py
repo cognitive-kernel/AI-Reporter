@@ -56,7 +56,7 @@ def test_descriptor_excludes_object_names_semantic_labels_and_raw_values():
 def test_embedding_retrieval_uses_generic_shape_and_persists_snapshot_scoped_vectors():
     store, ollama = FakeStore(), FakeOllama()
     result = rank_profile_tables_by_embedding(
-        _profile(), "numeric column structure", ollama, "nomic-embed-text", store, 10,
+        _profile(), "int numeric structure", ollama, "nomic-embed-text", store, 10,
     )
     assert [item["table_id"] for item in result] == ["T1", "T2"]
     assert result[0]["retrieval_evidence"]["raw_cell_values_embedded"] is False
