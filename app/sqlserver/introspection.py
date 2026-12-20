@@ -160,6 +160,7 @@ def inspect_database(connection):
     result["module_analysis"] = analyze_module_definitions(
         module_rows,
         result["catalog"].get("dependencies", []),
+        result["catalog"].get("foreign_keys", []),
     )
     # Module definitions may contain embedded literals or confidential business
     # logic. Keep only the bounded, redacted AST evidence in the snapshot; never
