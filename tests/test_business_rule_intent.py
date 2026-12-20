@@ -53,6 +53,12 @@ def test_intent_parser_rejects_missing_duplicate_or_unknown_rule_ids():
 def test_intent_parser_rejects_malformed_or_extra_fields():
     with pytest.raises(BusinessRuleIntentError):
         parse_business_rule_intent("not-json", RULES)
+    valid = {"id": 7, "relevance": "relevant", "confidence": "high",
+             "reason": "Match."}
+    other = {"id": 11, "relevance": "not_relevant", "confidence": "high",
+             "reason": "Different."}
+    with pytest.raises(BusinessRuleIntentError, match="trailing_content"):
+        parse_business_rule_intent(_payload([valid, other]) + " trailing", RULES)
     extra = {"id": 7, "relevance": "relevant", "confidence": "high",
              "reason": "Match.", "sql": "SELECT 1"}
     other = {"id": 11, "relevance": "not_relevant", "confidence": "high",
