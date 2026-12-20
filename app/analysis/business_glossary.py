@@ -11,32 +11,34 @@ def build_business_glossary(concept_evidence):
     entries = []
     for concept, candidates in sorted(concepts.items()):
         objects = []
+        terms_by_language = {"fa": [], "en": []}
         for candidate in candidates:
             if not isinstance(candidate, dict):
                 continue
             terms = candidate.get("terms")
-            if not isinstance(terms, dict) or not (
-                terms.get("fa") or terms.get("en")
-            ):
+            if not isinstance(terms, dict):
                 continue
-            objects.append({
-                "schema": candidate.get("schema"),
-                "table": candidate.get("table"),
-                "table_id": candidate.get("table_id"),
-                "confidence": candidate.get("confidence", "low"),
-                "evidence": candidate.get("evidence", []),
-                "validated": False,
-            })
+            for language in terms_by_language:
+                values = terms.get(language) or []
+                if isinstance(values, list):
+                    terms_by_language[language].extend(
+                        str(value) for value in values if str(value).strip()
+                    )
+            if terms.get("fa") or terms.get("en"):
+                objects.append({
+                    "schema": candidate.get("schema"),
+                    "table": candidate.get("table"),
+                    "table_id": candidate.get("table_id"),
+                    "confidence": candidate.get("confidence", "low"),
+                    "evidence": candidate.get("evidence", []),
+                    "validated": False,
+                })
         if objects:
             entries.append({
                 "concept": concept,
                 "terms": {
-                    "fa": list(dict.fromkeys(str(x) for x in
-                        (next((c.get("terms", {}).get("fa", []) for c in candidates
-                               if isinstance(c, dict) and c.get("terms")), [])))),
-                    "en": list(dict.fromkeys(str(x) for x in
-                        (next((c.get("terms", {}).get("en", []) for c in candidates
-                               if isinstance(c, dict) and c.get("terms")), [])))),
+                    language: list(dict.fromkeys(values))
+                    for language, values in terms_by_language.items()
                 },
                 "objects": objects,
                 "validated": False,
