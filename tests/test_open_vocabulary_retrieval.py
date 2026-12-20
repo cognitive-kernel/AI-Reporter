@@ -11,50 +11,24 @@ def test_normalize_terms_preserves_persian_and_deduplicates():
     assert normalize_terms(["لوله", "Pipe", "pipe", "", None]) == ["لوله", "pipe"]
 
 
-def test_open_vocabulary_retrieval_finds_english_object_for_persian_question():
+def test_open_vocabulary_retrieval_never_matches_object_names():
     profile = {
-        "tables": [
-            {
-                "table_id": "T00001",
-                "schema": "dbo",
-                "table": "PipeRegister",
-                "columns": [
-                    {"column": "PipeCode", "semantic_tokens": ["pipe", "code"]},
-                    {"column": "Diameter", "semantic_tokens": ["diameter"]},
-                ],
-            },
-            {
-                "table_id": "T00002",
-                "schema": "dbo",
-                "table": "Customer",
-                "columns": [{"column": "CustomerName", "semantic_tokens": ["customer", "name"]}],
-            },
-        ]
+        "tables": [{
+            "table_id": "T00001",
+            "schema": "dbo",
+            "table": "PipeRegister",
+            "semantic_tokens": ["pipe", "register"],
+            "columns": [
+                {"column": "PipeCode", "semantic_tokens": ["pipe", "code"]},
+                {"column": "Diameter", "semantic_tokens": ["diameter"]},
+            ],
+        }]
     }
 
-    result = rank_profile_tables_by_terms(profile, ["لوله", "pipe", "tube"])
-
-    assert [item["table_id"] for item in result] == ["T00001"]
-    evidence = result[0]["retrieval_evidence"]
-    assert evidence["matched_table_terms"] == ["pipe"]
-    assert evidence["live_validation_required"] is True
-    assert evidence["model_output_used_as_vocabulary_only"] is True
+    assert rank_profile_tables_by_terms(profile, ["لوله", "pipe", "tube"]) == []
 
 
-def test_open_vocabulary_retrieval_splits_camel_case_object_names():
-    profile = {"tables": [{
-        "table_id": "T00004",
-        "schema": "dbo",
-        "table": "PipeRegister",
-        "columns": [],
-    }]}
-
-    result = rank_profile_tables_by_terms(profile, ["pipe"])
-
-    assert [item["table_id"] for item in result] == ["T00004"]
-
-
-def test_open_vocabulary_retrieval_uses_allowlisted_sample_semantics():
+def test_open_vocabulary_retrieval_matches_only_explicit_profiled_value_evidence():
     profile = {
         "tables": [{
             "table_id": "T00003",
@@ -62,7 +36,9 @@ def test_open_vocabulary_retrieval_uses_allowlisted_sample_semantics():
             "table": "X019",
             "columns": [{
                 "column": "C7",
-                "sample_value_semantics": {"matched_terms": {"inventory": ["pipe", "tube"]}},
+                "sample_value_semantics": {
+                    "matched_terms": {"arbitrary_concept": ["pipe", "tube"]},
+                },
             }],
         }]
     }
@@ -70,7 +46,9 @@ def test_open_vocabulary_retrieval_uses_allowlisted_sample_semantics():
     result = rank_profile_tables_by_terms(profile, ["لوله", "pipe"])
 
     assert len(result) == 1
-    assert result[0]["retrieval_evidence"]["matched_columns"][0]["matched_terms"] == ["pipe"]
+    evidence = result[0]["retrieval_evidence"]
+    assert evidence["matched_columns"][0]["matched_terms"] == ["pipe"]
+    assert evidence["object_names_used_as_evidence"] is False
 
 
 def test_model_expansion_returns_terms_only_and_caps_vocabulary():

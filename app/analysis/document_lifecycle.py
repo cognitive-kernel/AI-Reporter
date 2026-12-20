@@ -106,18 +106,13 @@ def discover_document_lifecycle(profile, snapshot=None):
             item for item in table.get("columns", [])
             if isinstance(item, dict)
         ]
-        document_columns = [
-            column for column in columns
-            if "document" in (column.get("semantic_roles") or [])
-        ]
-        status_columns = [
-            column for column in columns
-            if "status" in (column.get("semantic_roles") or [])
-            and not SENSITIVE_NAME.search(str(column.get("column") or ""))
-        ]
+        # Temporal type and categorical distribution are generic observations,
+        # not predefined document/status roles.
+        document_columns = []
+        status_columns = []
         date_columns = [
             column for column in columns
-            if "date" in (column.get("semantic_roles") or [])
+            if str(column.get("data_type") or "").casefold() in DATE_TYPES
         ]
         numeric_columns = [
             column for column in columns
@@ -145,17 +140,14 @@ def discover_document_lifecycle(profile, snapshot=None):
             len(neighbors),
         )
 
-        # A document role is direct but may depend on names. Opaque tables can
-        # still qualify from a date + numeric measure + independently observed
-        # relationship + low-cardinality categorical shape.
-        explicit_document_shape = bool(document_columns)
+        # This is only a generic process-shape candidate; no document or status
+        # business meaning is assigned by this module.
         opaque_process_shape = (
-            not document_columns
-            and bool(date_columns)
+            bool(date_columns)
             and bool(numeric_columns)
             and relationship_count > 0
         )
-        if not (explicit_document_shape or opaque_process_shape):
+        if not opaque_process_shape:
             continue
 
         state_candidates = [
@@ -182,20 +174,16 @@ def discover_document_lifecycle(profile, snapshot=None):
                     "matched_sample_count": int(
                         semantics.get("matched_sample_count") or 0
                     ),
-                    "evidence_scope": "bounded_sample_allowlisted_tokens",
+                    "evidence_scope": "bounded_sample_generic_value_shape",
                     "validated": False,
                 })
 
         state_column_evidence = []
         for column in state_candidates:
             name_value = str(column.get("column") or "")
-            explicit = column in status_columns
             state_column_evidence.append({
                 "column": name_value,
-                "evidence": (
-                    "semantic_role_status"
-                    if explicit else "low_cardinality_categorical_shape"
-                ),
+                "evidence": "low_cardinality_categorical_shape",
                 "data_type": column.get("data_type"),
                 "sample_non_null_count": column.get("sample_non_null_count"),
                 "sample_distinct_count": column.get("sample_distinct_count"),
@@ -203,17 +191,13 @@ def discover_document_lifecycle(profile, snapshot=None):
                 "validated": False,
             })
 
-        if not explicit_document_shape and not opaque_process_shape:
+        if not opaque_process_shape:
             continue
         candidate = {
             "table_id": table_id,
             "schema": schema,
             "table": name,
-            "candidate_role": (
-                "document_lifecycle_candidate"
-                if explicit_document_shape
-                else "opaque_process_lifecycle_candidate"
-            ),
+            "candidate_role": "opaque_process_lifecycle_candidate",
             "status_columns": [
                 item.get("column") for item in status_columns
             ],
@@ -235,27 +219,15 @@ def discover_document_lifecycle(profile, snapshot=None):
             "relationship_count": relationship_count,
             "evidence": [
                 *(
-                    ["document_semantic_column_role"]
-                    if explicit_document_shape else []
-                ),
-                *(
                     ["date_numeric_relationship_shape"]
                     if opaque_process_shape else []
-                ),
-                *(
-                    ["status_semantic_column_role"]
-                    if status_columns else []
                 ),
                 *(
                     ["low_cardinality_categorical_column_shape"]
                     if categorical_state_columns else []
                 ),
                 *(
-                    ["sampled_allowlisted_status_value_semantics"]
-                    if observed_status_semantics else []
-                ),
-                *(
-                    ["date_semantic_column_role"]
+                    ["temporal_sql_type_shape"]
                     if date_columns else []
                 ),
                 *(

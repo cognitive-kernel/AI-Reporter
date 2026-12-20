@@ -431,7 +431,9 @@ def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
 
     answer = DatabaseAssistant._format_discovery_answer(analysis, profile)
 
-    assert "واژه‌نامه موقت" in answer
+    assert "واژه‌نامه موقت «sales»" in answer
+    assert "فرضیه مفهومی «sales»" in answer
+    assert "واژه‌نامه موقت «فروش»" not in answer
     assert "فاکتور" in answer
     assert "invoice" in answer
     assert "[dbo].[invoice_header]" in answer
@@ -507,13 +509,12 @@ def test_discovery_runs_read_only_business_concept_validation():
         {"tables": [{"table_id": "T1"}]}, profile, snapshot, connection, 13,
     )
 
-    validation = analysis["business_concept_validation"]["results"][0]
-    assert validation["status"] == "live_sql_verified"
-    assert validation["row_count"] == 5
-    assert validation["validated"] is False
-    assert connection.timeout == 13
-    assert "COUNT_BIG(*)" in connection.value.sql
-    assert connection.value.closed is True
+    # Legacy role labels and recognizable object names must not manufacture
+    # a business concept or trigger validation when no data-derived candidate
+    # exists. Names and role labels are deliberately treated as opaque.
+    assert analysis["business_concept_validation"]["results"] == []
+    assert connection.value.sql is None
+    assert connection.value.closed is False
 
 
 
@@ -721,7 +722,7 @@ def test_profile_table_ranking_is_independent_of_question_words_and_uses_structu
     assert first[0]["retrieval_method"] == "structural_profile_and_relationship_graph"
 
 
-def test_profile_table_ranking_uses_exact_name_overlap_only_as_optional_evidence():
+def test_profile_table_ranking_ignores_all_object_name_terms():
     profile = {
         "tables": [
             {"table_id": "T_INVOICE", "table": "X17",
@@ -743,14 +744,11 @@ def test_profile_table_ranking_uses_exact_name_overlap_only_as_optional_evidence
     matched = DatabaseAssistant._rank_profile_tables(profile, "invoice", limit=2)
     unmatched = DatabaseAssistant._rank_profile_tables(profile, "unrelated wording", limit=2)
 
-    assert matched[0]["table_id"] == "T_INVOICE"
-    assert matched[0]["retrieval_evidence"]["optional_exact_name_matches"] == ["invoice"]
-    assert matched[0]["retrieval_evidence"]["optional_exact_name_score"] == 1
-    assert {item["table_id"] for item in unmatched} == {"T_INVOICE", "T_OTHER"}
-    assert all(
-        item["retrieval_evidence"]["optional_exact_name_score"] == 0
-        for item in unmatched
-    )
+    assert [item["table_id"] for item in matched] == [item["table_id"] for item in unmatched]
+    assert all("optional_exact_name_matches" not in item["retrieval_evidence"]
+               for item in matched)
+    assert all("optional_exact_name_score" not in item["retrieval_evidence"]
+               for item in matched)
 
 
 def test_profile_table_ranking_includes_connected_tables_for_semantic_join_reasoning():

@@ -1283,13 +1283,8 @@ class DatabaseAssistant:
         numeric_types = {"tinyint", "smallint", "int", "bigint", "decimal", "numeric",
                          "money", "smallmoney", "float", "real"}
         text_types = {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}
-        # Exact lexical overlap is a small, optional signal. It never expands
-        # synonyms or gates a table; opaque schemas remain ranked by data evidence.
-        question_tokens = {
-            token for token in re.findall(
-                r"[\w]+", str(question or "").replace("ي", "ی").replace("ك", "ک").casefold()
-            ) if len(token) >= 3
-        }
+        # Business meaning is never ranked from schema, table, or column names.
+        # Identifiers are retained only for catalog lookup and SQL construction.
         ranked, by_id = [], {}
         for table in profile.get("tables", []):
             table_id = table.get("table_id")
@@ -1297,17 +1292,6 @@ class DatabaseAssistant:
                 continue
             by_id[table_id] = table
             columns = table.get("columns", [])
-            object_tokens = set(table.get("semantic_tokens") or [])
-            object_tokens.update(re.findall(
-                r"[\w]+", str(table.get("table") or "").casefold()
-            ))
-            for column in columns:
-                object_tokens.update(column.get("semantic_tokens") or [])
-                object_tokens.update(re.findall(
-                    r"[\w]+", str(column.get("column") or "").casefold()
-                ))
-            lexical_hits = sorted(question_tokens & object_tokens)
-            lexical_score = min(len(lexical_hits), 2)
             date_count = sum(
                 str(c.get("data_type") or "").casefold() in date_types
                 or bool({"date", "date_like"} & set((c.get("sample_value_kinds") or {}).keys()))
@@ -1333,8 +1317,6 @@ class DatabaseAssistant:
                 "declared_relationships": declared_links,
                 "sampled_rows": int(table.get("sampled_rows") or 0),
                 "profiling_error": bool(table.get("profiling_error")),
-                "optional_exact_name_matches": lexical_hits,
-                "optional_exact_name_score": lexical_score,
             }
             score = (
                 min(date_count, 4) * 3 + min(numeric_count, 8) * 3
@@ -1342,7 +1324,6 @@ class DatabaseAssistant:
                 + min(populated, 12) + min(sampled_links, 8) * 4
                 + min(declared_links, 8) * 3
                 + min(int(table.get("sampled_rows") or 0), 8)
-                + lexical_score
             )
             if table.get("profiling_error"):
                 score = 0
@@ -1749,7 +1730,16 @@ class DatabaseAssistant:
         relationship_graph = relationship_evidence["direct_relationships"]
         compact_candidates = []
         for candidate in selected_tables:
-            compact_candidates.append({**candidate, "columns": candidate.get("columns", [])[:40]})
+            compact_candidates.append({
+                **candidate,
+                "semantic_tokens": [],
+                "columns": [
+                    {key: value for key, value in column.items()
+                     if key != "semantic_tokens"}
+                    for column in candidate.get("columns", [])[:40]
+                    if isinstance(column, dict)
+                ],
+            })
         all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
 
         prompt = {
@@ -1791,10 +1781,11 @@ class DatabaseAssistant:
                 "truncated": relationship_evidence["truncated"],
             },
             "instructions": (
-                "Identify the requested business-data table(s). Table, schema and column "
-                "names are meaningful semantic evidence and must be considered together "
-                "with data types, sampled value kinds, row counts, cardinality and FK links. "
-                "Do not rely on names alone. Sampled-value overlaps between columns with "
+                "Identify the requested business-data table(s) from database contents and "
+                "name-independent evidence. Schema, table and column names are opaque identifiers "
+                "only: do not use their words, spelling, or naming conventions as evidence of business "
+                "meaning. Use data types, sampled value patterns, distributions, row counts, "
+                "cardinality, query/module logic and validated relationships. Sampled-value overlaps between columns with "
                 "different names are independent probabilistic join evidence; consider them "
                 "alongside row shapes, cardinality, dates, measures and graph structure. "
                 "Interpret the requested meaning with open-vocabulary semantic reasoning; do not require "
@@ -1816,9 +1807,10 @@ class DatabaseAssistant:
             prompt_json = self._fit_discovery_prompt(prompt, max_chars=16000)
             raw = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
-                    "You are a database forensic analyst. Analyze semantic object names, "
-                    "column names, SQL types, actual sampled value-overlap evidence, "
-                    "value-shape evidence and relationships. Names are evidence, not proof. "
+                    "You are a database forensic analyst. Treat schema, table and column names "
+                    "as opaque identifiers, never as evidence of business meaning. Analyze actual "
+                    "profiled data distributions, value patterns, row shapes, SQL types, sampled "
+                    "value-overlap evidence, query/module logic and relationships. "
                     "Apply user-confirmed semantic corrections only to the exact database objects; "
                     "do not generalize a correction to other objects. "
                     "A sampled overlap is probabilistic, not a verified foreign key. "
@@ -2038,8 +2030,8 @@ class DatabaseAssistant:
                 columns.append({
                     key: column.get(key)
                     for key in (
-                        "column", "data_type", "is_nullable", "semantic_tokens",
-                        "semantic_roles", "sample_value_kinds",
+                        "column", "data_type", "is_nullable",
+                        "sample_value_kinds",
                         "sample_value_semantics", "sample_distinct_count",
                         "sample_distinct_ratio",
                     ) if column.get(key) is not None

@@ -59,63 +59,43 @@ def expand_question_terms(ollama, model, question):
 
 
 def rank_profile_tables_by_terms(profile, terms, limit=30):
-    """Rank every profiled table by query-term evidence, without arbitrary top-N gating."""
-    query_terms = normalize_terms(terms)
+    """Rank only from explicit value-derived evidence; never inspect object names."""
+    query_terms = set(normalize_terms(terms))
     if not query_terms:
         return []
     ranked = []
     for table in (profile or {}).get("tables", []):
         if not isinstance(table, dict) or not table.get("table_id"):
             continue
-        fields = []
-        fields.extend([table.get("schema"), table.get("table")])
-        fields.extend(table.get("semantic_tokens") or [])
-        matched = []
         column_evidence = []
+        matched = set()
         for column in table.get("columns", []):
             if not isinstance(column, dict):
                 continue
-            column_fields = [
-                column.get("column"), *(column.get("semantic_tokens") or [])
-            ]
             semantics = column.get("sample_value_semantics") or {}
+            observed = set(normalize_terms(semantics.get("observed_tokens") or []))
             for values in (semantics.get("matched_terms") or {}).values():
-                column_fields.extend(values if isinstance(values, list) else [])
-            normalized_fields = normalize_terms([
-                str(value) for value in column_fields if value is not None
-            ])
-            hits = [term for term in query_terms if any(
-                term == field or term in field.split() or field in term.split()
-                for field in normalized_fields
-            )]
+                observed.update(normalize_terms(values if isinstance(values, list) else []))
+            hits = sorted(query_terms & observed)
             if hits:
-                matched.extend(hits)
+                matched.update(hits)
                 column_evidence.append({
                     "column": column.get("column"),
-                    "matched_terms": sorted(set(hits)),
-                    "evidence": "column_name_or_allowlisted_sample_semantics",
+                    "matched_terms": hits,
+                    "evidence": "profiled_cell_value_terms",
                 })
-        normalized_table_fields = normalize_terms([
-            str(value) for value in fields if value is not None
-        ])
-        table_hits = [term for term in query_terms if any(
-            term == field or term in field.split() or field in term.split()
-            for field in normalized_table_fields
-        )]
-        matched.extend(table_hits)
-        matched = sorted(set(matched))
         if not matched:
             continue
-        score = len(matched) * 5 + len(column_evidence) * 2 + len(table_hits) * 3
+        score = len(matched) * 5 + len(column_evidence) * 2
         ranked.append((score, {
             **table,
-            "retrieval_method": "open_vocabulary_profile_term_match",
+            "retrieval_method": "open_vocabulary_profiled_value_match",
             "retrieval_evidence": {
-                "matched_query_terms": matched,
-                "matched_table_terms": sorted(set(table_hits)),
+                "matched_query_terms": sorted(matched),
                 "matched_columns": column_evidence[:20],
                 "score": score,
                 "model_output_used_as_vocabulary_only": True,
+                "object_names_used_as_evidence": False,
                 "live_validation_required": True,
             },
         }))

@@ -66,41 +66,29 @@ def assess_relationship_hypothesis(link):
     }
 
 
-def assess_column_role_hypothesis(column, role):
-    """Assess a semantic column-role hypothesis without treating its label as proof."""
+def assess_column_role_hypothesis(column, role=None):
+    """Compatibility shim: generic statistics cannot validate a predefined role."""
     column = column if isinstance(column, dict) else {}
-    role = str(role or "")
-    evidence = []
-    roles = set(column.get("semantic_roles") or [])
-    concepts = set(
-        (column.get("sample_value_semantics") or {}).get("concepts") or []
-    )
-    data_type = str(column.get("data_type") or "").casefold()
-    type_compatible = (
-        (role == "date" and data_type in _DATE_TYPES)
-        or (role in {"amount", "quantity", "discount", "tax"} and data_type in _NUMERIC_TYPES)
-        or (role in {"customer", "supplier", "product", "warehouse", "document", "status"}
-            and data_type in (_TEXT_TYPES | _NUMERIC_TYPES))
-    )
-    if role in roles:
-        evidence.append({"kind": "semantic_column_roles"})
-    if role in concepts or (role == "finance" and "payment" in concepts):
-        evidence.append({"kind": "column_value_semantics"})
-    if type_compatible:
-        evidence.append({"kind": "sampled_type_shape"})
     non_null = column.get("sample_non_null_count")
+    evidence = []
     if non_null is not None:
         evidence.append({"kind": "sample_coverage"})
     if (column.get("sample_distinct_count") is not None
             or column.get("sample_distinct_ratio") is not None):
         evidence.append({"kind": "column_cardinality"})
-    sampled_rows = max(0, int(non_null or 0))
+    if column.get("sample_min") is not None or column.get("sample_max") is not None:
+        evidence.append({"kind": "observed_value_range"})
+    if column.get("sample_value_kinds"):
+        evidence.append({"kind": "sampled_value_pattern_distribution"})
     assessment = assess_evidence_confidence(
-        evidence, sampled_rows=sampled_rows, validated=False,
+        evidence, sampled_rows=max(0, int(non_null or 0)), validated=False,
     )
     return {
-        "confidence": assessment["level"],
+        "confidence": "unverified",
         "confidence_score": assessment["score"],
         "confidence_assessment": assessment,
         "evidence_kinds": sorted({item["kind"] for item in evidence}),
+        "requested_role": str(role or ""),
+        "role_assessed": False,
+        "reason": "No predefined role taxonomy is used; business meaning requires open-vocabulary analysis and independent validation.",
     }

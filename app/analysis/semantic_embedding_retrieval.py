@@ -7,33 +7,42 @@ import hashlib
 import math
 
 
-INDEX_VERSION = "profile_embedding_v1"
+INDEX_VERSION = "profile_embedding_v2_data_shape"
 
 
 def _safe_descriptor(table):
-    parts = [
-        str(table.get("schema") or ""),
-        str(table.get("table") or ""),
-        "table_tokens " + " ".join(str(x) for x in table.get("semantic_tokens", []) if isinstance(x, str)),
+    """Describe only generic, name-independent profile features."""
+    columns = [
+        item for item in table.get("columns", [])
+        if isinstance(item, dict)
     ]
-    for column in table.get("columns", []):
-        if not isinstance(column, dict):
-            continue
-        semantics = column.get("sample_value_semantics") or {}
-        matched = []
-        if isinstance(semantics, dict):
-            for values in (semantics.get("matched_terms") or {}).values():
-                if isinstance(values, list):
-                    matched.extend(x for x in values if isinstance(x, str))
-        parts.append("column " + " ".join([
-            str(column.get("column") or ""),
-            str(column.get("data_type") or ""),
-            " ".join(str(x) for x in column.get("semantic_roles", []) if isinstance(x, str)),
-            " ".join(str(x) for x in column.get("semantic_tokens", []) if isinstance(x, str)),
-            " ".join(matched),
+    type_counts = {}
+    for column in columns:
+        data_type = str(column.get("data_type") or "unknown").casefold()
+        type_counts[data_type] = type_counts.get(data_type, 0) + 1
+    parts = [
+        "profiled_column_count " + str(len(columns)),
+        "sampled_rows " + str(table.get("sampled_rows") or 0),
+        "approximate_row_count " + str(table.get("approximate_row_count") or 0),
+        "declared_relationship_count " + str(table.get("relationship_count") or 0),
+        "data_type_distribution " + " ".join(
+            f"{kind} {count}" for kind, count in sorted(type_counts.items())
+        ),
+    ]
+    for index, column in enumerate(columns):
+        shape = (column.get("sample_value_semantics") or {}).get("value_shape", {})
+        parts.append("column_profile " + str(index) + " " + " ".join([
+            "data_type " + str(column.get("data_type") or "unknown"),
+            "nonnull " + str(column.get("sample_non_null_count") or 0),
+            "null_ratio " + str(column.get("sample_null_ratio")),
+            "distinct_count " + str(column.get("sample_distinct_count")),
+            "distinct_ratio " + str(column.get("sample_distinct_ratio")),
+            "minimum " + str(column.get("sample_min")),
+            "maximum " + str(column.get("sample_max")),
+            "mean " + str(column.get("sample_mean")),
+            "value_patterns " + str(shape.get("pattern_counts") or column.get("sample_value_kinds") or {}),
         ]))
-    return "\n".join(part for part in parts if part.strip())[:8192]
-
+    return "\\n".join(parts)[:8192]
 
 def _cosine(left, right):
     if not left or len(left) != len(right):

@@ -4,67 +4,57 @@ from app.analysis import document_lifecycle
 from app.analysis.document_lifecycle import discover_document_lifecycle
 
 
-def test_lifecycle_candidate_requires_document_and_status_roles():
+def test_lifecycle_candidate_uses_generic_temporal_numeric_and_categorical_shapes():
     profile = {
-        "tables": [
-            {
-                "table_id": "T1",
-                "schema": "sales",
-                "table": "SalesDocument",
-                "columns": [
-                    {"column": "DocumentId", "semantic_roles": ["document"]},
-                    {"column": "DocumentStatus", "semantic_roles": ["status"]},
-                    {"column": "CreatedDate", "semantic_roles": ["date"]},
-                ],
-            },
-            {
-                "table_id": "T2",
-                "schema": "sales",
-                "table": "Customer",
-                "columns": [
-                    {"column": "CustomerStatus", "semantic_roles": ["status"]},
-                ],
-            },
-        ],
-        "table_identity_map": {},
+        "tables": [{
+            "table_id": "T1", "schema": "s", "table": "X_001",
+            "sampled_rows": 8, "relationship_count": 1,
+            "columns": [
+                {"column": "C1", "data_type": "datetime2"},
+                {"column": "C2", "data_type": "decimal"},
+                {"column": "C3", "data_type": "nvarchar",
+                 "sample_non_null_count": 8, "sample_distinct_count": 2,
+                 "sample_distinct_ratio": 0.25},
+            ],
+        }],
+        "data_relationships": {"relationships": [{
+            "from_table_id": "T1", "to_table_id": "T2",
+        }]},
     }
     result = discover_document_lifecycle(profile)
 
     assert result["candidate_count"] == 1
     candidate = result["candidates"][0]
-    assert candidate["table"] == "SalesDocument"
+    assert candidate["table"] == "X_001"
+    assert candidate["candidate_role"] == "opaque_process_lifecycle_candidate"
     assert candidate["validated"] is False
-    assert "read_only_distinct_status_values" in candidate["required_validation"]
-
-
+    assert "date_numeric_relationship_shape" in candidate["evidence"]
+    assert "low_cardinality_categorical_column_shape" in candidate["evidence"]
 def test_lifecycle_reports_fk_neighbors_without_claiming_transitions():
     profile = {
         "tables": [{
-            "table_id": "T1",
-            "schema": "dbo",
-            "table": "PurchaseOrder",
+            "table_id": "T1", "schema": "dbo", "table": "X_001",
             "columns": [
-                {"column": "OrderId", "semantic_roles": ["document"]},
-                {"column": "Status", "semantic_roles": ["status"]},
+                {"column": "C1", "data_type": "datetime2"},
+                {"column": "C2", "data_type": "decimal"},
+                {"column": "C3", "data_type": "nvarchar",
+                 "sample_non_null_count": 8, "sample_distinct_count": 2,
+                 "sample_distinct_ratio": 0.25},
             ],
         }],
         "table_identity_map": {},
     }
     snapshot = {"catalog": {"foreign_keys": [{
-        "parent_schema": "dbo",
-        "parent_table": "PurchaseOrder",
-        "referenced_schema": "dbo",
-        "referenced_table": "Supplier",
-        "foreign_key_name": "FK_Order_Supplier",
+        "parent_schema": "dbo", "parent_table": "X_001",
+        "referenced_schema": "dbo", "referenced_table": "X_002",
+        "foreign_key_name": "FK_X1_X2",
     }]}}
     result = discover_document_lifecycle(profile, snapshot)
 
     candidate = result["candidates"][0]
-    assert candidate["foreign_key_neighbors"][0]["table"] == "Supplier"
+    assert candidate["foreign_key_neighbors"][0]["table"] == "X_002"
     assert candidate["validated"] is False
     assert result["validated_transition_count"] == 0
-
-
 def test_empty_or_incomplete_metadata_produces_no_lifecycle_claims():
     assert discover_document_lifecycle({})["candidates"] == []
     result = discover_document_lifecycle({
@@ -77,43 +67,33 @@ def test_empty_or_incomplete_metadata_produces_no_lifecycle_claims():
     assert result["candidate_count"] == 0
 
 
-def test_lifecycle_exposes_allowlisted_sampled_status_semantics_as_unverified():
+def test_lifecycle_does_not_invent_status_semantics_from_sampled_values():
     profile = {
         "tables": [{
-            "table_id": "T1",
-            "schema": "dbo",
-            "table": "SalesDocument",
+            "table_id": "T1", "schema": "s", "table": "X_001",
+            "sampled_rows": 8, "relationship_count": 1,
             "columns": [
-                {"column": "DocumentId", "semantic_roles": ["document"]},
-                {
-                    "column": "Status",
-                    "semantic_roles": ["status"],
-                    "sample_value_semantics": {
-                        "concepts": ["status"],
-                        "matched_terms": {"status": ["approved", "draft"]},
-                        "matched_sample_count": 4,
-                    },
-                },
+                {"column": "C1", "data_type": "datetime2"},
+                {"column": "C2", "data_type": "decimal"},
+                {"column": "C3", "data_type": "nvarchar",
+                 "sample_non_null_count": 8, "sample_distinct_count": 2,
+                 "sample_distinct_ratio": 0.25,
+                 "sample_value_semantics": {
+                     "concepts": [], "matched_terms": {},
+                     "value_shape": {"pattern_counts": {"text": 8}},
+                 }},
             ],
         }],
-        "table_identity_map": {},
+        "data_relationships": {"relationships": [{
+            "from_table_id": "T1", "to_table_id": "T2",
+        }]},
     }
 
     candidate = discover_document_lifecycle(profile)["candidates"][0]
 
-    assert candidate["observed_status_semantics"] == [{
-        "column": "Status",
-        "recognized_concepts": ["status"],
-        "matched_terms": {"status": ["approved", "draft"]},
-        "matched_sample_count": 4,
-        "evidence_scope": "bounded_sample_allowlisted_tokens",
-        "validated": False,
-    }]
+    assert candidate["observed_status_semantics"] == []
+    assert candidate["categorical_state_candidate_columns"] == ["C3"]
     assert candidate["validated"] is False
-    assert "read_only_distinct_status_values" in candidate["required_validation"]
-
-
-
 def test_discovers_opaque_state_column_from_low_cardinality_shape_and_relationship():
     profile = {
         "tables": [{
