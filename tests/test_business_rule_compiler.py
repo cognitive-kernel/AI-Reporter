@@ -322,3 +322,21 @@ def test_query_conformance_rejects_unqualified_required_filter_columns_when_join
         match="business_rule_query_unqualified_filter_with_join",
     ):
         validate_query_uses_business_rule(sql, ["Approved"], compiled)
+
+
+def test_query_conformance_rejects_ambiguous_table_alias_lineage():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(ph.UnitPrice * ph.Quantity) AS Total "
+        "FROM dbo.OrderLine AS ph "
+        "JOIN dbo.PriceHistory AS OrderLine ON OrderLine.OrderLineId = ph.Id "
+        "WHERE ph.Status = ?"
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError,
+        match="business_rule_query_table_alias_is_ambiguous",
+    ):
+        validate_query_uses_business_rule(sql, ["Approved"], compiled)
