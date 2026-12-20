@@ -199,3 +199,55 @@ def test_reports_source_side_row_multiplication_for_sampled_join_values():
     assert validation["source_row_multiplication_detected"] is True
     assert validation["sampled_join_shape"] == "many_to_one"
     assert validation["join_cardinality"]["max_source_rows_per_value"] == 4
+
+
+def test_builds_live_validation_candidates_from_local_static_sql_join_lineage():
+    from app.analysis.relationship_validator import build_static_sql_join_hypotheses
+
+    module_analysis = {"modules": [{
+        "schema": "dbo", "name": "vw_opaque", "parse_status": "parsed",
+        "join_evidence": [{
+            "join_type": "INNER", "select_id": "select:1",
+            "equality_pairs": [{
+                "left": {"source_schema": "s", "source_name": "x", "column": "A1"},
+                "right": {"source_schema": "s", "source_name": "y", "column": "B7"},
+            }],
+        }],
+    }]}
+    identities = {
+        "T1": {"schema": "s", "table": "x"},
+        "T2": {"schema": "s", "table": "y"},
+    }
+    sampled = [
+        {"table_id": "T1", "schema": "s", "table": "x", "column": "A1", "data_type": "int"},
+        {"table_id": "T2", "schema": "s", "table": "y", "column": "B7", "data_type": "bigint"},
+    ]
+
+    result = build_static_sql_join_hypotheses(module_analysis, identities, sampled)
+
+    assert len(result) == 1
+    assert result[0]["evidence_type"] == "static_sql_join"
+    assert result[0]["validation_status"] == "static_sql_join_pending_live_validation"
+    assert result[0]["from_table_id"] == "T1"
+    assert result[0]["to_table_id"] == "T2"
+    assert result[0]["static_sql_join_evidence"]["module_name"] == "vw_opaque"
+
+
+def test_static_sql_join_candidate_builder_rejects_external_database_and_missing_samples():
+    from app.analysis.relationship_validator import build_static_sql_join_hypotheses
+
+    module_analysis = {"modules": [{
+        "parse_status": "parsed", "join_evidence": [{"equality_pairs": [
+            {"left": {"source_schema": "s", "source_name": "x", "column": "A1",
+                      "source_database": "ExternalDb"},
+             "right": {"source_schema": "s", "source_name": "y", "column": "B7"}},
+            {"left": {"source_schema": "s", "source_name": "x", "column": "A1"},
+             "right": {"source_schema": "s", "source_name": "y", "column": "Missing"}},
+        ]}],
+    }]}
+    identities = {"T1": {"schema": "s", "table": "x"},
+                  "T2": {"schema": "s", "table": "y"}}
+    sampled = [{"table_id": "T1", "schema": "s", "table": "x", "column": "A1"},
+               {"table_id": "T2", "schema": "s", "table": "y", "column": "B7"}]
+
+    assert build_static_sql_join_hypotheses(module_analysis, identities, sampled) == []
