@@ -232,6 +232,7 @@ class DatabaseAssistant:
                 ) if module.get(key) is not None
             } | {
                 "projections": (module.get("projections") or [])[:20],
+                "join_evidence": (module.get("join_evidence") or [])[:20],
                 "catalog_dependencies": dependencies[:20],
                 "live_validation": live_validation.get(
                     (str(module.get("schema") or "").casefold(),
