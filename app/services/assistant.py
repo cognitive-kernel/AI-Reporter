@@ -871,10 +871,17 @@ class DatabaseAssistant:
                     },
                 )
                 raise
-            payload["business_rule_ids"] = sorted(set(
-                payload.get("business_rule_ids", [])
-                if isinstance(payload.get("business_rule_ids", []), list) else []
-            ) | set(business_rule_intent["relevant_rule_ids"]))
+            planner_rule_ids = payload.get("business_rule_ids", [])
+            if (
+                isinstance(planner_rule_ids, list)
+                and all(
+                    isinstance(item, int) and not isinstance(item, bool)
+                    for item in planner_rule_ids
+                )
+            ):
+                payload["business_rule_ids"] = sorted(
+                    set(planner_rule_ids) | set(business_rule_intent["relevant_rule_ids"])
+                )
             sql = payload.get("sql")
             if not isinstance(sql, str) or not sql.strip():
                 # A model abstention is a trigger for evidence gathering, not
@@ -941,10 +948,17 @@ class DatabaseAssistant:
                     self.model, retry_messages, response_format="json", max_output_tokens=768
                 )
                 payload = self._parse(retry_raw)
-                payload["business_rule_ids"] = sorted(set(
-                    payload.get("business_rule_ids", [])
-                    if isinstance(payload.get("business_rule_ids", []), list) else []
-                ) | set(business_rule_intent["relevant_rule_ids"]))
+                planner_rule_ids = payload.get("business_rule_ids", [])
+                if (
+                    isinstance(planner_rule_ids, list)
+                    and all(
+                        isinstance(item, int) and not isinstance(item, bool)
+                        for item in planner_rule_ids
+                    )
+                ):
+                    payload["business_rule_ids"] = sorted(
+                        set(planner_rule_ids) | set(business_rule_intent["relevant_rule_ids"])
+                    )
                 sql = payload.get("sql")
                 if not isinstance(sql, str) or not sql.strip():
                     dictionary_entry = self._save_unresolved_dictionary(
