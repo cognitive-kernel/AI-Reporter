@@ -345,21 +345,27 @@ def health():
 @app.post("/api/database/scan")
 def scan_database(request: ConnectionRequest):
     connection = None
+    scan_stage = "connect"
     try:
         connection = connect(_credentials(request))
+        scan_stage = "catalog_inspection"
         snapshot = inspect_database(connection)
+        scan_stage = "constraint_validation"
         snapshot["constraint_validation"] = validate_database_constraints(
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(request)
         # Complete profiling and semantic indexing before publishing a snapshot;
         # a failed scan must not leave a seemingly usable partial snapshot.
+        scan_stage = "data_profiling"
         profile = DataProfiler().profile(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions
+        scan_stage = "module_live_validation"
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
+        scan_stage = "semantic_map_build"
         semantic_map = build_semantic_map(profile, snapshot)
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
             "candidate_count": 0,
@@ -367,14 +373,18 @@ def scan_database(request: ConnectionRequest):
             "transitions": [],
             "raw_values_disclosed": False,
         }
+        scan_stage = "snapshot_persistence"
         snapshot_id = store.save_snapshot(snapshot)
+        scan_stage = "business_rule_discovery"
         business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
             snapshot["source"], snapshot, profile
         )
+        scan_stage = "profile_cache_persistence"
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile
         )
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+        scan_stage = "semantic_map_cache_persistence"
         store.save_cached_analysis(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
@@ -403,6 +413,16 @@ def scan_database(request: ConnectionRequest):
             "unavailable": snapshot.get("unavailable", [])}
     except (SqlServerError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Database scan failed at stage=%s", scan_stage)
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "database_scan_failed",
+                "stage": scan_stage,
+                "error_type": type(exc).__name__,
+            },
+        ) from exc
     finally:
         if connection is not None:
             connection.close()
