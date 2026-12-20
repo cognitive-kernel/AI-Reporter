@@ -1,5 +1,3 @@
-import math
-
 from app.analysis.semantic_embedding_retrieval import (
     _safe_descriptor,
     rank_profile_tables_by_embedding,
