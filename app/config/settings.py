@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     app_port: int = Field(default=8765, ge=1, le=65535)
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    ollama_embedding_model: str = ""
     sql_query_timeout_seconds: int = Field(default=30, ge=1, le=300)
     sql_max_rows: int = Field(default=500, ge=1, le=10000)
     sql_encrypt: bool = True
