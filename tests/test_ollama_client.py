@@ -166,7 +166,7 @@ def test_embed_accepts_single_text(monkeypatch):
 @pytest.mark.parametrize("payload", [
     {},
     {"embeddings": []},
-    {"embeddings": [[0.1], [0.2]]},
+    {"embeddings": [[0.1], [0.2], [0.3]]},
     {"embeddings": [[]]},
     {"embeddings": [[0.1, "bad"]]},
     {"embeddings": [[float("nan")]]},
