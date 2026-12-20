@@ -7,6 +7,7 @@ independently confirmed.
 """
 from collections import defaultdict
 import re
+import time
 
 
 CONCEPT_ROLES = {
@@ -56,15 +57,16 @@ def _safe_database_error(exc):
 
 
 def validate_business_concept_candidates(
-    connection, concept_evidence, profile, snapshot, timeout=30, max_candidates=50
+    connection, concept_evidence, profile, snapshot, timeout=30, max_candidates=50,
+    max_elapsed_seconds=60,
 ):
     """Run bounded aggregate-only SELECTs for concept candidates.
 
     No raw cell values are selected, persisted, or returned. A successful query
     validates only row presence and semantic-column coverage, not business meaning.
     """
-    if timeout < 1 or max_candidates < 1:
-        raise ValueError("timeout and max_candidates must be positive")
+    if timeout < 1 or max_candidates < 1 or max_elapsed_seconds < 1:
+        raise ValueError("timeout, max_candidates and max_elapsed_seconds must be positive")
 
     identities = profile.get("table_identity_map", {})
     tables_by_id = {
@@ -86,13 +88,29 @@ def validate_business_concept_candidates(
         for item in items:
             if isinstance(item, dict):
                 candidates.append((str(concept), item))
+    candidate_count = len(candidates)
     candidates = candidates[:max_candidates]
 
     results = []
+    started_at = time.monotonic()
+    deadline = started_at + max_elapsed_seconds
     connection.timeout = timeout
-    cursor = connection.cursor()
+    cursor = None
+    budget_exhausted = False
     try:
-        for concept, candidate in candidates:
+        for index, (concept, candidate) in enumerate(candidates):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                budget_exhausted = True
+                results.extend({
+                    "concept": pending_concept,
+                    "table_id": str(pending_candidate.get("table_id") or ""),
+                    "status": "not_attempted_time_budget",
+                    "validated": False,
+                    "reason": "concept_validation_time_budget_exhausted",
+                } for pending_concept, pending_candidate in candidates[index:])
+                break
+            connection.timeout = max(1, min(timeout, int(remaining)))
             table_id = str(candidate.get("table_id") or "")
             identity = identities.get(table_id, {})
             schema = str(identity.get("schema") or "")
@@ -158,6 +176,8 @@ def validate_business_concept_candidates(
                 _quote(schema) + "." + _quote(table_name)
             )
             try:
+                if cursor is None:
+                    cursor = connection.cursor()
                 cursor.execute(sql)
                 row = cursor.fetchone()
                 if row is None:
@@ -199,11 +219,20 @@ def validate_business_concept_candidates(
                     **_safe_database_error(exc),
                 })
     finally:
-        cursor.close()
+        if cursor is not None:
+            cursor.close()
 
     return {
-        "method": "business_concept_read_only_aggregate_validation_v1",
-        "candidate_count": len(candidates),
+        "method": "business_concept_read_only_aggregate_validation_v2_budgeted",
+        "candidate_count": candidate_count,
+        "attempted_candidate_count": sum(
+            item.get("status") in {"live_sql_verified", "empty_table", "query_failed"}
+            for item in results
+        ),
+        "candidate_limit_truncated_count": max(0, candidate_count - len(candidates)),
+        "time_budget_seconds": max_elapsed_seconds,
+        "elapsed_seconds": round(time.monotonic() - started_at, 3),
+        "time_budget_exhausted": budget_exhausted,
         "validated_concept_count": 0,
         "results": results,
         "raw_values_disclosed": False,
