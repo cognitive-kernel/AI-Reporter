@@ -9,17 +9,12 @@ def format_discovery_answer(analysis, profile):
         return "با شواهد نمایه کامل دیتابیس نمی‌توان نقش جدول درخواستی را با اطمینان تعیین کرد. " + str(analysis.get("uncertainty") or analysis.get("evidence") or "شواهد کافی وجود ندارد.")
     lines = ["نتیجه جست‌وجو و تحلیل نمایه کامل دیتابیس:"]
     identity_map = profile.get("table_identity_map", {})
-    concept_labels = {
-        "sales": "فروش", "purchase": "خرید", "inventory": "انبار و موجودی",
-        "finance": "مالی", "customer": "مشتری", "supplier": "تأمین‌کننده",
-        "product": "کالا",
-    }
     for concept, candidates in concept_evidence.get("concepts", {}).items():
         for candidate in candidates[:5]:
             identity = identity_map.get(str(candidate.get("table_id") or ""))
             if identity:
                 lines.append(
-                    f"- فرضیه مفهومی «{concept_labels.get(concept, concept)}»: "
+                    f"- فرضیه مفهومی «{concept}»: "
                     f"[{identity['schema']}].[{identity['table']}] "
                     f"(اطمینان {candidate.get('confidence', 'پایین')}؛ نیازمند اعتبارسنجی)"
                 )
