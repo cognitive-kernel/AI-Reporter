@@ -243,8 +243,6 @@ class DataProfiler:
                                     extract_value_semantics(values)
                                     if data_type in TEXT_TYPES else {}
                                 ),
-                                    r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(col["column_name"]).replace("_", " ")).casefold()
-                                ))),
                             })
                     except Exception as exc:
                         failures.append({
@@ -258,8 +256,6 @@ class DataProfiler:
                     "table_id": f"T{table_index:05d}",
                     "schema": schema,
                     "table": name,
-                        r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", f"{schema} {name}".replace("_", " ")).casefold()
-                    ))),
                     "column_count": len(table_columns),
                     "profiled_column_count": len(value_profiles),
                     "sampled_rows": sampled_rows,
