@@ -371,11 +371,15 @@ def validate_query_uses_business_rule(
         alias = table.args.get("alias")
         alias_name = str(alias.this.name if alias and alias.this else table.name)
         identity = (str(table.db or ""), str(table.name or ""))
-        key = alias_name.casefold()
-        if key in table_aliases and table_aliases[key] != identity:
-            raise BusinessRuleCompileError("business_rule_query_table_alias_is_ambiguous")
-        table_aliases[key] = identity
-        table_aliases.setdefault(str(table.name).casefold(), identity)
+        for candidate_name in {alias_name.casefold(), str(table.name).casefold()}:
+            if (
+                candidate_name in table_aliases
+                and table_aliases[candidate_name] != identity
+            ):
+                raise BusinessRuleCompileError(
+                    "business_rule_query_table_alias_is_ambiguous"
+                )
+            table_aliases[candidate_name] = identity
 
     expected_measure = sqlglot.parse_one(
         compiled_rule["measure_sql"], read="tsql"
