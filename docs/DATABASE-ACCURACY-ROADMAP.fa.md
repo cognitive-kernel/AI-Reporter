@@ -756,6 +756,6 @@ AI-Reporter باید دیتابیس را از روی ساختار و رفتار 
 - برای هر projection، ستون‌های مبدأ، qualifier، شناسه منبع، جدول resolveشده و وضعیت lineage ثبت می‌شود. ستون بدون qualifier در query چندمنبعی و alias مبهم بدون حدس unresolved/ambiguous باقی می‌ماند.
 - شرط ON به‌شکل SQL پوشانده‌شده ذخیره می‌شود؛ literalهای رشته‌ای افشا نمی‌شوند. equality pairهای ستون‌به‌ستون جداگانه استخراج می‌شوند و شرط‌های غیر equality نیز در متن شرط باقی می‌مانند.
 - join type و source IDs ثبت می‌شوند؛ این شواهد صرفاً ساختاری‌اند و relationship/cardinality را تأیید نمی‌کنند.
-- تست‌های مستقل برای alias، SUM، projection چندجدولی، alias collision، ستون بدون qualifier، LEFT/INNER JOIN، شرط غیر equality، redaction و scope تو در تو اضافه شدند.
+- هشت تست مستقل برای alias، SUM، projection چندجدولی، alias collision، ستون بدون qualifier، LEFT/INNER JOIN، شرط غیر equality، redaction و جداسازی scopeهای subquery/CTE اضافه شدند.
 - CI روی push run `50583917061` و PR run `50583921008` در چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد؛ در هر محیط 540 passed و 6 skipped، Ruff موفق و پوشش 85٪ بود.
 - این گام هنوز discovery چندجدولیِ candidateهای تجاری، اثبات رابطه و cardinality سراسری، و اتصال lineage به compiler را تکمیل نمی‌کند؛ تا طراحی و پذیرش مستقل آن‌ها، اجرای قواعد چندجدولی همچنان محدود/مسدود است.
