@@ -1730,7 +1730,16 @@ class DatabaseAssistant:
         relationship_graph = relationship_evidence["direct_relationships"]
         compact_candidates = []
         for candidate in selected_tables:
-            compact_candidates.append({**candidate, "columns": candidate.get("columns", [])[:40]})
+            compact_candidates.append({
+                **candidate,
+                "semantic_tokens": [],
+                "columns": [
+                    {key: value for key, value in column.items()
+                     if key != "semantic_tokens"}
+                    for column in candidate.get("columns", [])[:40]
+                    if isinstance(column, dict)
+                ],
+            })
         all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
 
         prompt = {
@@ -2021,8 +2030,8 @@ class DatabaseAssistant:
                 columns.append({
                     key: column.get(key)
                     for key in (
-                        "column", "data_type", "is_nullable", "semantic_tokens",
-                        "semantic_roles", "sample_value_kinds",
+                        "column", "data_type", "is_nullable",
+                        "sample_value_kinds",
                         "sample_value_semantics", "sample_distinct_count",
                         "sample_distinct_ratio",
                     ) if column.get(key) is not None
