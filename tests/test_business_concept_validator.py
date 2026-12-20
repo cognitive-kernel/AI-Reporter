@@ -128,7 +128,7 @@ def test_validator_accepts_new_concept_without_claiming_its_business_meaning():
         "candidate_table_row_presence_and_profiled_column_coverage_only"
     )
     assert {column["role"] for column in item["column_evidence"]} == {
-        "candidate_feature"
+        "profiled_column"
     }
 
     try:
