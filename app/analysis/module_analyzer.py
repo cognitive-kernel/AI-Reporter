@@ -139,7 +139,7 @@ def _select_scope(select, select_id, cte_names):
     sources = []
     aliases = {}
     ambiguous_aliases = set()
-    for position, (role, source, join) in enumerate(_direct_source_nodes(select)):
+    for position, (role, source, _join) in enumerate(_direct_source_nodes(select)):
         identity = _source_identity(source)
         identity["source_id"] = f"{select_id}:source:{position}"
         identity["source_role"] = role
@@ -207,7 +207,7 @@ def _column_lineage(column, sources, aliases, ambiguous_aliases):
     }
 
 
-def _join_evidence(select_id, sources, aliases, ambiguous_aliases):
+def _join_evidence(select, select_id, sources, aliases, ambiguous_aliases):
     evidence = []
     joins = select.args.get("joins") or []
     source_by_alias = {
@@ -367,7 +367,7 @@ def analyze_module_definitions(modules, dependencies=None):
                     select, select_id, cte_names
                 )
                 joins = _join_evidence(
-                    select_id, sources, aliases, ambiguous_aliases
+                    select, select_id, sources, aliases, ambiguous_aliases
                 )
                 join_evidence.extend(joins)
                 item["join_count"] += len(select.args.get("joins") or [])
