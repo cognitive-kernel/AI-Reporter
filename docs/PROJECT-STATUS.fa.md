@@ -847,6 +847,6 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - projectionها علاوه بر facts قبلی، `select_id`، `source_tables`، `source_columns`، `join_path` و `lineage_status` دارند. مالکیت ستون‌های unqualified در query چندمنبعی حدس زده نمی‌شود.
 - `join_evidence` شامل نوع JOIN، مقصد، شرط ON پوشانده‌شده و equality pairهای قابل resolve است. هیچ‌یک به‌تنهایی FK، صحت رابطه یا cardinality را اثبات نمی‌کند.
 - برای جلوگیری از نشت اطلاعات، literalهای رشته‌ای در شرط JOIN نیز redact می‌شوند. CTE/derived sourceها بدون lineage مستقل به جدول فیزیکی تبدیل نمی‌شوند.
-- هفت تست جدید برای lineage تک‌جدولی و چندجدولی، aliasهای مبهم، شرط‌های غیر equality، redaction و scope nested اضافه شد.
+- هشت تست جدید برای lineage تک‌جدولی و چندجدولی، aliasهای مبهم، شرط‌های غیر equality، redaction و جداسازی scopeهای subquery/CTE اضافه شد.
 - CI روی push run `50583917061` و PR run `50583921008` در چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد؛ در هر محیط 540 passed، 6 skipped، Ruff موفق و coverage برابر 85٪ بود.
 - محدودیت باز: این خروجی هنوز فقط شواهد AST است؛ اتصال آن به کشف چندجدولی، FK/data relationship validation، fanout و multi-table formula candidates باید جداگانه پیاده و آزموده شود.
