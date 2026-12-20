@@ -269,10 +269,19 @@ def build_static_sql_join_hypotheses(module_analysis, table_identity_map, sample
         for table_id, item in (table_identity_map or {}).items()
         if isinstance(item, dict) and item.get("schema") and item.get("table")
     }
+    sampled_items = [item for item in sampled_columns or [] if isinstance(item, dict)]
     sampled = {
         (str(item.get("table_id") or ""), str(item.get("column") or "").casefold()): item
-        for item in sampled_columns or [] if isinstance(item, dict)
+        for item in sampled_items
     }
+    value_columns = {}
+    for item in sampled_items:
+        column_identity = (
+            str(item.get("table_id") or ""),
+            str(item.get("column") or "").casefold(),
+        )
+        for signature in item.get("values") or ():
+            value_columns.setdefault(str(signature), set()).add(column_identity)
     results, seen = [], set()
     for module in (module_analysis or {}).get("modules", []):
         if not isinstance(module, dict) or module.get("parse_status") != "parsed":
@@ -307,6 +316,13 @@ def build_static_sql_join_hypotheses(module_analysis, table_identity_map, sample
                 if identity in seen:
                     continue
                 seen.add(identity)
+                shared_values = set(left_sample.get("values") or ()) & set(
+                    right_sample.get("values") or ()
+                )
+                max_shared_fanout = max(
+                    (len(value_columns.get(str(value), ())) for value in shared_values),
+                    default=0,
+                )
                 results.append({
                     "from_table_id": left_id,
                     "to_table_id": right_id,
@@ -326,6 +342,7 @@ def build_static_sql_join_hypotheses(module_analysis, table_identity_map, sample
                     "verified": False,
                     "confidence": "structural",
                     "validation_status": "static_sql_join_pending_live_validation",
+                    "max_shared_value_fanout": max_shared_fanout,
                     "static_sql_join_evidence": {
                         "module_schema": module.get("schema"),
                         "module_name": module.get("name"),
