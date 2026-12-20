@@ -23,13 +23,13 @@ def format_discovery_answer(analysis, profile):
         if item.get("status") == "live_sql_verified":
             lines.append(
                 f"- بررسی فقط‌خواندنی [{item.get('schema')}].[{item.get('table')}] "
-                f"برای مفهوم «{concept_labels.get(item.get('concept'), item.get('concept'))}»: "
+                f"برای مفهوم «{item.get('concept')}»: "
                 f"{item.get('row_count', 0):,} ردیف؛ این نتیجه فقط وجود داده و پوشش ستون‌ها را "
                 "تأیید می‌کند و معنای تجاری همچنان تأییدنشده است."
             )
         elif item.get("status") in {"empty_table", "query_failed", "rejected"}:
             lines.append(
-                f"- اعتبارسنجی زنده مفهوم «{concept_labels.get(item.get('concept'), item.get('concept'))}» "
+                f"- اعتبارسنجی زنده مفهوم «{item.get('concept')}» "
                 f"برای شناسه {item.get('table_id')}: {item.get('status')}؛ فرضیه تأیید نشد."
             )
     for candidate in lifecycle.get("candidates", [])[:10]:
@@ -51,7 +51,7 @@ def format_discovery_answer(analysis, profile):
         ]
         if fa_terms or en_terms:
             lines.append(
-                f"- واژه‌نامه موقت «{concept_labels.get(entry.get('concept'), entry.get('concept'))}»: "
+                f"- واژه‌نامه موقت «{entry.get('concept')}»: "
                 f"{fa_terms} / {en_terms}"
                 + (f"؛ اشیای مرتبط: {', '.join(object_names)}" if object_names else "")
                 + " (فرضیه، تأییدنشده)"
