@@ -204,6 +204,7 @@ def _column_lineage(column, sources, aliases, ambiguous_aliases):
         "source_id": source["source_id"] if source else None,
         "source_table": source["qualified_name"] if source else None,
         "source_schema": source["schema"] if source else None,
+        "source_database": source["database"] if source else None,
         "source_name": source["name"] if source else None,
         "status": resolution["status"],
     }
