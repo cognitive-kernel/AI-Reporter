@@ -6,9 +6,7 @@ from app.analysis.business_concept_validator import (
 class FakeCursor:
     def __init__(self, row=(12, 10, 9)):
         self.row = row
-        self.description = [("row_count",), ("nonnull_0",), ("nonnull_1",)]
         self.executed = []
-        self.timeout = None
         self.closed = False
 
     def execute(self, sql):
@@ -24,6 +22,7 @@ class FakeCursor:
 class FakeConnection:
     def __init__(self, cursor):
         self._cursor = cursor
+        self.timeout = None
 
     def cursor(self):
         return self._cursor
@@ -40,12 +39,14 @@ def _inputs():
             ],
         }],
     }
-    snapshot = {"catalog": {"table_details": [{
-        "schema_name": "dbo", "table_name": "SalesHeader",
-    }]}}
-    concepts = {"concepts": {"sales": [{
-        "table_id": "T1", "validated": False,
-    }]}}
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "dbo", "table_name": "SalesHeader"}],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "DocumentDate"},
+            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "NetAmount"},
+        ],
+    }}
+    concepts = {"concepts": {"sales": [{"table_id": "T1", "validated": False}]}}
     return concepts, profile, snapshot
 
 
@@ -53,19 +54,20 @@ def test_validator_runs_aggregate_only_select_and_never_marks_business_meaning_v
     cursor = FakeCursor()
     concepts, profile, snapshot = _inputs()
 
+    connection = FakeConnection(cursor)
     result = validate_business_concept_candidates(
-        FakeConnection(cursor), concepts, profile, snapshot, timeout=17,
+        connection, concepts, profile, snapshot, timeout=17,
     )
 
     item = result["results"][0]
     assert item["status"] == "live_sql_verified"
     assert item["row_count"] == 12
     assert item["validated"] is False
-    assert item["column_evidence"][0]["nonnull_count"] == 9
+    assert item["column_evidence"][0]["nonnull_count"] == 10
     assert "COUNT_BIG(*)" in cursor.executed[0]
     assert "DocumentDate" in cursor.executed[0]
     assert "SELECT *" not in cursor.executed[0]
-    assert cursor.timeout == 17
+    assert connection.timeout == 17
     assert cursor.closed is True
     assert result["raw_values_disclosed"] is False
 
@@ -84,6 +86,19 @@ def test_validator_rejects_candidate_not_backed_by_catalog_without_querying():
     assert cursor.closed is True
 
 
+def test_validator_ignores_columns_absent_from_catalog():
+    cursor = FakeCursor()
+    concepts, profile, snapshot = _inputs()
+    snapshot["catalog"]["columns"] = []
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    assert result["results"][0]["status"] == "insufficient_evidence"
+    assert cursor.executed == []
+
+
 def test_validator_reports_empty_table_as_unvalidated():
     cursor = FakeCursor(row=(0, 0, 0))
     concepts, profile, snapshot = _inputs()
@@ -96,15 +111,24 @@ def test_validator_reports_empty_table_as_unvalidated():
     assert result["results"][0]["validated"] is False
 
 
-def test_validator_rejects_unknown_concept_and_invalid_limits():
+def test_validator_accepts_new_concept_without_claiming_its_business_meaning():
     cursor = FakeCursor()
     concepts, profile, snapshot = _inputs()
-    concepts["concepts"]["unknown"] = [{"table_id": "T1"}]
+    concepts["concepts"]["newly_inferred_concept"] = [{"table_id": "T1"}]
 
     result = validate_business_concept_candidates(
         FakeConnection(cursor), concepts, profile, snapshot,
     )
-    assert result["results"][1]["status"] == "rejected"
+    item = result["results"][1]
+    assert item["status"] == "live_sql_verified"
+    assert item["validated"] is False
+    assert item["concept_role_mapping_available"] is False
+    assert item["validation_scope"] == (
+        "candidate_table_row_presence_and_profiled_column_coverage_only"
+    )
+    assert {column["role"] for column in item["column_evidence"]} == {
+        "candidate_feature"
+    }
 
     try:
         validate_business_concept_candidates(
@@ -114,3 +138,31 @@ def test_validator_rejects_unknown_concept_and_invalid_limits():
         pass
     else:
         raise AssertionError("invalid timeout must be rejected")
+
+
+
+class DriverError(Exception):
+    pass
+
+
+class FailingCursor(FakeCursor):
+    def execute(self, sql):
+        self.executed.append(sql)
+        raise DriverError("HYT00", "query timeout expired")
+
+
+def test_validator_exposes_bounded_sql_diagnostics_without_marking_hypothesis_valid():
+    cursor = FailingCursor()
+    concepts, profile, snapshot = _inputs()
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    item = result["results"][0]
+    assert item["status"] == "query_failed"
+    assert item["error_type"] == "DriverError"
+    assert item["sqlstate"] == "HYT00"
+    assert item["error_message"] == "query timeout expired"
+    assert item["validated"] is False
+    assert cursor.closed is True

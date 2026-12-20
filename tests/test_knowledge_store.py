@@ -1,0 +1,251 @@
+from app.knowledge import KnowledgeStore
+
+
+def test_snapshot_round_trip(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot = {"catalog": {"tables": [{"name": "Orders"}]}}
+    store.save_snapshot(snapshot)
+    assert store.latest_snapshot() == snapshot
+
+
+def test_empty_store(tmp_path):
+    assert KnowledgeStore(tmp_path / "empty.sqlite3").latest_snapshot() is None
+
+
+def test_analysis_cache_round_trip_and_key_isolation(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot({"source": {"host": "db", "database": "sales"}, "catalog": {}})
+    profile = {"profiled_table_count": 12, "candidates": [{"table_id": "T00001"}]}
+    store.save_cached_analysis(snapshot_id, "table_profile", "all_tables", profile)
+
+    assert store.get_cached_analysis(snapshot_id, "table_profile", "all_tables") == profile
+    assert store.get_cached_analysis(snapshot_id, "semantic_discovery", "all_tables") is None
+
+
+def test_new_scan_preserves_previous_snapshot_and_its_cache(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "db", "port": 1433, "database": "sales"}
+    old_id = store.save_snapshot({"source": source, "catalog": {"version": 1}})
+    store.save_cached_analysis(old_id, "table_profile", "all_tables", {"version": 1})
+
+    new_id = store.save_snapshot({"source": source, "catalog": {"version": 2}})
+
+    assert store.latest_snapshot_record() == {
+        "id": new_id, "snapshot": {"source": source, "catalog": {"version": 2}}
+    }
+    assert store.get_cached_analysis(old_id, "table_profile", "all_tables") == {"version": 1}
+    assert store.get_snapshot_record(old_id)["snapshot"] == {
+        "source": source, "catalog": {"version": 1}
+    }
+    assert store.get_cached_analysis(new_id, "table_profile", "all_tables") is None
+    assert store.latest_snapshot() == {"source": source, "catalog": {"version": 2}}
+
+
+def test_snapshots_for_different_databases_are_not_replaced(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first = store.save_snapshot({"source": {"host": "db1"}, "catalog": {}})
+    second = store.save_snapshot({"source": {"host": "db2"}, "catalog": {}})
+
+    assert first != second
+    assert store.latest_snapshot()["source"]["host"] == "db2"
+
+
+def test_semantic_corrections_are_database_scoped_and_latest_wins(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first_db = {"host": "sql01", "port": 1433, "database": "Reporting"}
+    other_db = {"host": "sql02", "port": 1433, "database": "Reporting"}
+
+    first_id = store.save_semantic_correction(
+        first_db, "table", "dbo.T041", "sales_header", "confirmed by review"
+    )
+    second_id = store.save_semantic_correction(
+        first_db, "table", "dbo.T041", "purchase_header", "corrected role"
+    )
+    store.save_semantic_correction(
+        other_db, "table", "dbo.T041", "inventory_header"
+    )
+
+    corrections = store.get_semantic_corrections(first_db)
+
+    assert len(corrections) == 1
+    assert corrections[0]["id"] == second_id
+    assert corrections[0]["confirmed_role"] == "purchase_header"
+    assert corrections[0]["note"] == "corrected role"
+    assert first_id < second_id
+    assert store.get_semantic_corrections(other_db)[0]["confirmed_role"] == "inventory_header"
+
+
+def test_semantic_corrections_reject_invalid_objects_and_empty_roles(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Reporting"}
+
+    import pytest
+    with pytest.raises(ValueError, match="Unsupported"):
+        store.save_semantic_correction(source, "database", "dbo.T1", "sales")
+    with pytest.raises(ValueError, match="Confirmed role"):
+        store.save_semantic_correction(source, "table", "dbo.T1", "")
+
+
+def test_semantic_memory_preserves_case_sensitive_database_identity(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    upper = {"host": "sql01", "port": 1433, "database": "Sales"}
+    lower = {"host": "sql01", "port": 1433, "database": "sales"}
+
+    store.save_semantic_correction(upper, "table", "dbo.T1", "sales_header")
+
+    assert store.get_semantic_corrections(lower) == []
+
+
+
+def test_latest_snapshot_is_selected_independently_for_each_database(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first_source = {"host": "SQL01", "port": 1433, "database": "Finance"}
+    second_source = {"host": "sql02", "port": 1433, "database": "Finance"}
+    first_id = store.save_snapshot({"source": first_source, "catalog": {"version": 1}})
+    store.save_snapshot({"source": second_source, "catalog": {"version": 2}})
+    newest_first_id = store.save_snapshot(
+        {"source": {"host": "sql01", "port": 1433, "database": "Finance"},
+         "catalog": {"version": 3}}
+    )
+
+    record = store.latest_snapshot_record_for_source(first_source)
+
+    assert record["id"] == newest_first_id
+    assert record["id"] != first_id
+    assert record["snapshot"]["catalog"]["version"] == 3
+    assert store.latest_snapshot_record_for_source(second_source)["snapshot"]["catalog"] == {
+        "version": 2
+    }
+
+
+def test_latest_snapshot_for_source_does_not_match_another_database_or_case(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    store.save_snapshot({
+        "source": {"host": "sql01", "port": 1433, "database": "Finance"},
+        "catalog": {},
+    })
+
+    assert store.latest_snapshot_record_for_source({
+        "host": "sql01", "port": 1433, "database": "finance"
+    }) is None
+    assert store.latest_snapshot_record_for_source({
+        "host": "sql02", "port": 1433, "database": "Finance"
+    }) is None
+
+
+def test_business_formulas_are_versioned_and_scoped_to_catalog_fingerprint(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    first = store.save_business_formula(
+        source, "a" * 64, "dbo", "OrderLine", "line_total",
+        "[UnitPrice] * [Quantity]", ["UnitPrice", "Quantity"],
+        note="Confirmed by the finance owner",
+    )
+    second = store.save_business_formula(
+        source, "a" * 64, "dbo", "OrderLine", "line_total",
+        "[UnitPrice] * [Quantity]", ["UnitPrice", "Quantity"],
+        note="Reconfirmed",
+    )
+
+    current = store.get_business_formulas(source, "a" * 64)
+    stale = store.get_business_formulas(source, "b" * 64)
+
+    assert first < second
+    assert len(current) == 1
+    assert current[0]["version"] == 2
+    assert current[0]["status"] == "user_confirmed"
+    assert current[0]["referenced_columns"] == ["Quantity", "UnitPrice"]
+    assert stale == []
+
+
+def test_business_formula_memory_is_isolated_by_database_identity(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    first = {"host": "sql01", "port": 1433, "database": "Sales"}
+    second = {"host": "sql02", "port": 1433, "database": "Sales"}
+    store.save_business_formula(
+        first, "a" * 64, "dbo", "OrderLine", "line_total",
+        "[UnitPrice] * [Quantity]", ["UnitPrice", "Quantity"],
+    )
+
+    assert store.get_business_formulas(second, "a" * 64) == []
+
+
+def test_business_rule_candidates_are_versioned_database_scoped_and_pending_approval(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "number", "value": 1},
+    }
+    evidence = {"source": "static_sql_analysis", "confidence": "candidate"}
+    first = store.save_business_rule_candidate(
+        source, "a" * 64, definition, evidence, "line_total",
+    )
+    repeated = store.save_business_rule_candidate(
+        source, "a" * 64, definition, evidence, "line_total",
+    )
+    changed_definition = {
+        **definition, "measure": {"op": "number", "value": 2},
+    }
+    second = store.save_business_rule_candidate(
+        source, "a" * 64, changed_definition, evidence, "line_total",
+    )
+
+    candidates = store.get_business_rule_candidates(source, "a" * 64)
+    assert repeated == first
+    assert first < second
+    assert len(candidates) == 1
+    assert candidates[0]["id"] == second
+    assert candidates[0]["version"] == 2
+    assert candidates[0]["status"] == "candidate"
+    assert candidates[0]["approved_by"] == ""
+    assert store.get_business_rule_candidates(
+        {"host": "sql02", "port": 1433, "database": "Sales"}, "a" * 64
+    ) == []
+    assert store.get_business_rule_candidates(source, "b" * 64) == []
+
+
+def test_business_rule_candidate_approval_requires_current_fingerprint_and_pending_state(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    candidate_id = store.save_business_rule_candidate(
+        source, "a" * 64,
+        {"scope": {"schema": "dbo", "table": "OrderLine"}},
+        {"review": "required"},
+    )
+
+    assert not store.set_business_rule_candidate_status(
+        source, candidate_id, "b" * 64, "approved", "data-owner"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, candidate_id, "a" * 64, "approved", "data-owner"
+    )
+    assert not store.set_business_rule_candidate_status(
+        source, candidate_id, "a" * 64, "rejected", "data-owner"
+    )
+    approved = store.get_business_rule_candidates(
+        source, "a" * 64, statuses=("approved",)
+    )
+    assert len(approved) == 1
+    assert approved[0]["approved_by"] == "data-owner"
+
+
+def test_pending_business_rule_candidates_are_automatically_staled_on_schema_change(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    definition = {"scope": {"schema": "dbo", "table": "OrderLine"}}
+    candidate_id = store.save_business_rule_candidate(source, "a" * 64, definition)
+    approved_id = store.save_business_rule_candidate(
+        source, "a" * 64, definition, candidate_name="approved_rule"
+    )
+    assert store.set_business_rule_candidate_status(
+        source, approved_id, "a" * 64, "approved", "data-owner"
+    )
+    changed = store.mark_stale_business_rule_candidates(source, "b" * 64)
+
+    assert changed == 2
+    stale = store.get_business_rule_candidates(source, statuses=("stale",))
+    assert {item["id"] for item in stale} == {candidate_id, approved_id}
+    assert all(item["status"] == "stale" for item in stale)
+    assert store.mark_stale_business_rule_candidates(source, "b" * 64) == 0

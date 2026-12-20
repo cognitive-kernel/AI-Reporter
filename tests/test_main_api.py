@@ -1,0 +1,476 @@
+import pytest
+from fastapi.testclient import TestClient
+
+import app.main as main
+from app.knowledge import KnowledgeStore
+from app.settings_store import SettingsStore
+
+
+@pytest.fixture
+def client(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "store", KnowledgeStore(tmp_path / "test.sqlite3"))
+    return TestClient(main.app)
+
+
+def test_home_serves_local_ui(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "AI-Reporter" in response.text
+    assert "حافظه معنایی و اصلاح تشخیص‌ها" in response.text
+    assert "saveSemanticCorrection" in response.text
+    assert "loadBusinessRuleCandidates" in response.text
+    assert "بررسی فرضیه‌های قواعد تجاری" in response.text
+    assert "پروفایل و شناخت معنایی" in response.text
+    assert "/api/database/profile" in response.text
+
+
+def test_knowledge_requires_a_completed_scan(client):
+    response = client.get("/api/database/knowledge")
+    assert response.status_code == 404
+
+
+def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
+    class FakeConnection:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    fake = FakeConnection()
+    monkeypatch.setattr(main, "connect", lambda credentials: fake)
+    monkeypatch.setattr(main, "inspect_database", lambda connection: {
+        "catalog": {"objects": [{"name": "Orders"}]},
+        "coverage": {"unavailable_count": 0}
+    })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda connection, snapshot, timeout: {
+        "method": "test", "results": [], "raw_values_disclosed": False
+    })
+    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot: {
+        "method": main.DataProfiler.VERSION, "indexed_table_count": 0,
+        "profiled_table_count": 0, "failed_table_count": 0,
+        "truncated": False, "raw_values_disclosed": False, "tables": [],
+    })
+    import app.analysis.semantic_map as semantic_map_module
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot: {
+        "method": semantic_map_module.VERSION, "table_count": 0,
+        "business_concept_hypothesis_count": 0,
+        "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
+    })
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "not-persisted"
+    })
+    assert response.status_code == 200
+    snapshot = main.store.latest_snapshot()
+    assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
+    assert "password" not in snapshot
+    assert snapshot["constraint_validation"]["method"] == "test"
+    assert main.store.get_cached_analysis(
+        response.json()["snapshot_id"], "table_profile", main.DataProfiler.VERSION
+    )["method"] == main.DataProfiler.VERSION
+    assert main.store.get_cached_analysis(
+        response.json()["snapshot_id"], "semantic_map",
+        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
+    )["table_count"] == 0
+    assert response.json()["profile_summary"]["semantic_map_version"] == (
+        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
+    )
+    profile_response = client.get("/api/database/profile")
+    assert profile_response.status_code == 200
+    assert profile_response.json()["profile_summary"]["indexed_table_count"] == 0
+    assert fake.closed is True
+
+
+def test_question_rejects_snapshot_for_another_database(client):
+    main.store.save_snapshot({"source": {
+        "host": "sql01", "port": 1433, "database": "Reporting"
+    }, "catalog": {}})
+    response = client.post("/api/assistant/ask", json={
+        "host": "sql02", "port": 1433, "database": "Other",
+        "username": "reader", "password": "secret",
+        "model": "installed-model", "question": "تعداد سفارش‌ها"
+    })
+    assert response.status_code == 409
+
+
+def test_question_rejects_uninstalled_model(client, monkeypatch):
+    main.store.save_snapshot({"source": {
+        "host": "sql01", "port": 1433, "database": "Reporting"
+    }, "catalog": {}})
+    monkeypatch.setattr(main.ollama, "health", lambda: {
+        "available": True, "models": [{"name": "known-model"}]
+    })
+    response = client.post("/api/assistant/ask", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "secret",
+        "model": "missing-model", "question": "تعداد سفارش‌ها"
+    })
+    assert response.status_code == 400
+
+
+
+def test_scan_returns_bad_request_when_sql_connection_fails(client, monkeypatch):
+    monkeypatch.setattr(
+        main, "connect",
+        lambda credentials: (_ for _ in ()).throw(main.SqlServerError("connection failed"))
+    )
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password"
+    })
+    assert response.status_code == 400
+    assert response.json()["detail"] == "connection failed"
+
+
+def test_saved_preferences_keep_password_only_in_os_credential_vault(
+    client, tmp_path, monkeypatch,
+):
+    class FakeVault:
+        password = None
+
+        def set_password(self, service, username, password):
+            self.password = password
+
+        def get_password(self, service, username):
+            return self.password
+
+    vault = FakeVault()
+    monkeypatch.setattr(main, "preferences", SettingsStore(tmp_path / "prefs.sqlite3"))
+    monkeypatch.setattr(main, "_vault", lambda: vault)
+    monkeypatch.setattr(main, "ollama", object())
+
+    response = client.put("/api/settings", json={
+        "host": "sql01",
+        "database": "Reporting",
+        "username": "reader",
+        "password": "do-not-store-in-sqlite",
+    })
+
+    assert response.status_code == 200
+    assert response.json()["has_password"] is True
+    assert vault.password == "do-not-store-in-sqlite"
+    saved = main.preferences.load()
+    assert "password" not in saved
+    assert "do-not-store-in-sqlite" not in repr(saved)
+
+
+def test_semantic_correction_api_is_database_scoped_and_persistent(client):
+    payload = {
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "object_type": "table", "object_key": "dbo.T041",
+        "confirmed_role": "sales_header", "note": "confirmed by data owner",
+    }
+
+    saved = client.post("/api/database/semantic-memory", json=payload)
+
+    assert saved.status_code == 200
+    assert saved.json()["saved"] is True
+    assert saved.json()["corrections"][0]["confirmed_role"] == "sales_header"
+
+    loaded = client.get(
+        "/api/database/semantic-memory",
+        params={"host": "sql01", "port": 1433, "database": "Reporting"},
+    )
+
+    assert loaded.status_code == 200
+    assert loaded.json()["corrections"][0]["object_key"] == "dbo.T041"
+
+    isolated = client.get(
+        "/api/database/semantic-memory",
+        params={"host": "sql02", "port": 1433, "database": "Reporting"},
+    )
+    assert isolated.json()["corrections"] == []
+
+
+def test_semantic_correction_api_rejects_unknown_object_type(client):
+    response = client.post("/api/database/semantic-memory", json={
+        "host": "sql01", "database": "Reporting",
+        "object_type": "database", "object_key": "Reporting",
+        "confirmed_role": "sales",
+    })
+    assert response.status_code == 422
+
+
+def test_scan_does_not_publish_snapshot_when_profiling_fails(client, monkeypatch):
+    class FakeConnection:
+        closed = False
+        def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+    monkeypatch.setattr(main, "connect", lambda credentials: connection)
+    monkeypatch.setattr(main, "inspect_database", lambda conn: {
+        "catalog": {"table_details": [], "columns": [], "foreign_keys": []},
+        "coverage": {"unavailable_count": 0},
+    })
+    monkeypatch.setattr(main, "validate_database_constraints", lambda *args, **kwargs: {})
+    monkeypatch.setattr(
+        main.DataProfiler, "profile",
+        lambda *args, **kwargs: (_ for _ in ()).throw(ValueError("profile failed")),
+    )
+
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password",
+    })
+
+    assert response.status_code == 400
+    assert main.store.latest_snapshot() is None
+    assert connection.closed is True
+
+
+def test_business_formula_api_requires_current_catalog_and_persists_confirmed_definition(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+            ],
+        },
+    })
+    payload = {
+        **source, "schema_name": "dbo", "table_name": "OrderLine",
+        "formula_name": "line_total",
+        "expression": "[UnitPrice] * [Quantity]",
+        "note": "تأییدشده توسط مالک داده",
+    }
+
+    saved = client.post("/api/database/business-formulas", json=payload)
+
+    assert saved.status_code == 201
+    assert saved.json()["saved"] is True
+    assert saved.json()["formula"]["status"] == "user_confirmed"
+    assert saved.json()["formula"]["referenced_columns"] == ["Quantity", "UnitPrice"]
+
+    loaded = client.get("/api/database/business-formulas", params=source)
+
+    assert loaded.status_code == 200
+    assert len(loaded.json()["formulas"]) == 1
+    assert loaded.json()["formulas"][0]["formula_name"] == "line_total"
+
+
+def test_business_formula_api_rejects_columns_outside_current_catalog(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [{"schema_name": "dbo", "object_name": "OrderLine",
+                         "column_name": "Amount", "data_type": "decimal"}],
+        },
+    })
+    response = client.post("/api/database/business-formulas", json={
+        **source, "schema_name": "dbo", "table_name": "OrderLine",
+        "formula_name": "invalid", "expression": "Amount * Missing",
+    })
+
+    assert response.status_code == 422
+
+
+def test_business_rule_validation_api_binds_rule_to_exact_catalog_table(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "IsDeleted", "data_type": "bit"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    })
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "multiply",
+                    "left": {"op": "column", "name": "UnitPrice"},
+                    "right": {"op": "column", "name": "Quantity"}},
+        "conditions": [{"op": "eq", "left": {"op": "column", "name": "Status"},
+                        "right": "Approved"}],
+        "effective_date": {"column": "EffectiveAt"},
+        "status": {"column": "Status", "included_values": ["Approved"]},
+        "unit": {"code": "item"},
+        "currency": {"code": "USD", "conversion_policy": "none"},
+        "scale": "1",
+    }
+
+    response = client.post("/api/database/business-rules/validate", json={
+        **source, "definition": definition,
+    })
+
+    assert response.status_code == 200
+    assert response.json()["valid"] is True
+    assert response.json()["execution_ready"] is False
+    assert response.json()["status"] == "validation_only"
+    assert response.json()["validated_definition"]["scope"] == definition["scope"]
+
+
+def test_business_rule_validation_api_rejects_table_outside_current_catalog(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [],
+        },
+    })
+    response = client.post("/api/database/business-rules/validate", json={
+        **source,
+        "definition": {
+            "dsl_version": 1,
+            "scope": {"schema": "dbo", "table": "OtherTable"},
+        },
+    })
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "business_rule_scope_not_in_current_catalog"
+
+
+def _business_rule_candidate_fixture(source):
+    return {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "multiply",
+                    "left": {"op": "column", "name": "UnitPrice"},
+                    "right": {"op": "column", "name": "Quantity"}},
+        "conditions": [{"op": "eq", "left": {"op": "column", "name": "Status"},
+                        "right": "Approved"}],
+        "effective_date": {"column": "EffectiveAt"},
+        "status": {"column": "Status", "included_values": ["Approved"]},
+        "unit": {"code": "item"},
+        "currency": {"code": "USD", "conversion_policy": "none"},
+        "scale": "1",
+    }
+
+
+def _save_business_rule_catalog_snapshot(source):
+    main.store.save_snapshot({
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "int"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    })
+
+
+def test_business_rule_candidate_api_requires_explicit_approval(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    _save_business_rule_catalog_snapshot(source)
+    payload = {
+        **source,
+        "candidate_name": "approved_line_total",
+        "definition": _business_rule_candidate_fixture(source),
+        "evidence": {"kind": "static_sql_projection", "review_required": True},
+    }
+
+    created = client.post("/api/database/business-rules/candidates", json=payload)
+    assert created.status_code == 201
+    assert created.json()["status"] == "candidate"
+    assert created.json()["execution_ready"] is False
+
+    listed = client.get("/api/database/business-rules/candidates", params=source)
+    assert listed.status_code == 200
+    assert len(listed.json()["candidates"]) == 1
+    assert listed.json()["candidates"][0]["status"] == "candidate"
+
+    approved = client.post(
+        f"/api/database/business-rules/candidates/{created.json()['candidate_id']}/approve",
+        json={**source, "approved_by": "data-owner"},
+    )
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["execution_ready"] is False
+
+
+def test_business_rule_candidate_is_marked_stale_after_schema_change(client):
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    _save_business_rule_catalog_snapshot(source)
+    created = client.post("/api/database/business-rules/candidates", json={
+        **source,
+        "candidate_name": "line_total",
+        "definition": _business_rule_candidate_fixture(source),
+    })
+    assert created.status_code == 201
+
+    changed_snapshot = {
+        "source": source,
+        "catalog": {
+            "objects": [{"schema_name": "dbo", "name": "OrderLine"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Quantity", "data_type": "bigint"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "Status", "data_type": "nvarchar"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "UnitPrice", "data_type": "decimal"},
+                {"schema_name": "dbo", "object_name": "OrderLine",
+                 "column_name": "EffectiveAt", "data_type": "datetime2"},
+            ],
+        },
+    }
+    main.store.save_snapshot(changed_snapshot)
+    approval = client.post(
+        f"/api/database/business-rules/candidates/{created.json()['candidate_id']}/approve",
+        json=source,
+    )
+
+    assert approval.status_code == 409
+    assert approval.json()["detail"] == "business_rule_candidate_schema_changed"
+    stale = main.store.get_business_rule_candidates(
+        source, statuses=("stale",)
+    )
+    assert stale[0]["id"] == created.json()["candidate_id"]
+
+
+def test_scan_candidate_discovery_persists_only_reviewable_hypotheses(tmp_path, monkeypatch):
+    from app.analysis import business_rule_discovery
+
+    store = KnowledgeStore(tmp_path / "candidate-scan.sqlite3")
+    monkeypatch.setattr(main, "store", store)
+    source = {"host": "sql01", "port": 1433, "database": "Sales"}
+    definition = {
+        "dsl_version": 1,
+        "scope": {"schema": "dbo", "table": "OrderLine"},
+        "measure": {"op": "number", "value": 1},
+    }
+    monkeypatch.setattr(
+        business_rule_discovery, "discover_business_rule_candidates",
+        lambda snapshot, profile: [{
+            "candidate_name": "view_line_total",
+            "definition": definition,
+            "evidence": {"sources": ["visible_sql_module_ast", "current_sqlserver_catalog",
+                                     "current_data_profile"]},
+            "proposed_by": "automated_static_analysis",
+        }],
+    )
+
+    count = main._discover_and_persist_business_rule_candidates(
+        source, {"source": source, "catalog": {}}, {"tables": []}
+    )
+
+    assert count == 1
+    candidates = store.get_business_rule_candidates(source)
+    assert len(candidates) == 1
+    assert candidates[0]["status"] == "candidate"
+    assert candidates[0]["evidence"]["sources"][0] == "visible_sql_module_ast"
