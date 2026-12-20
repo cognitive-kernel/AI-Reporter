@@ -134,3 +134,74 @@ def test_chat_clamps_unreasonably_large_output_budget(monkeypatch):
         max_output_tokens=9000,
     )
     assert captured["options"]["num_predict"] == 2048
+
+
+def test_embed_posts_batch_and_returns_finite_vectors(monkeypatch):
+    captured = {}
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured.update(kwargs["json"])
+        return FakeResponse({"embeddings": [[0.1, 0.2], [0.3, 0.4]]})
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    result = OllamaClient().embed("nomic-embed-text", ["فروش", "sales"])
+
+    assert captured["url"].endswith("/api/embed")
+    assert captured["model"] == "nomic-embed-text"
+    assert captured["input"] == ["فروش", "sales"]
+    assert result == [[0.1, 0.2], [0.3, 0.4]]
+
+
+def test_embed_accepts_single_text(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda url, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({"embeddings": [[1, 0, -1]]})
+    ))
+
+    assert OllamaClient().embed("embedding-model", "inventory") == [[1.0, 0.0, -1.0]]
+    assert captured["input"] == ["inventory"]
+
+
+@pytest.mark.parametrize("payload", [
+    {},
+    {"embeddings": []},
+    {"embeddings": [[0.1], [0.2]]},
+    {"embeddings": [[]]},
+    {"embeddings": [[0.1, "bad"]]},
+    {"embeddings": [[float("nan")]]},
+    {"embeddings": [[float("inf")]]},
+    {"embeddings": [[True]]},
+])
+def test_embed_rejects_invalid_vectors(monkeypatch, payload):
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse(payload))
+    with pytest.raises(OllamaError):
+        OllamaClient().embed("embedding-model", ["one", "two"] if len(
+            payload.get("embeddings", [])
+        ) == 2 else "one")
+
+
+@pytest.mark.parametrize("model,inputs", [
+    ("", "text"),
+    ("model", ""),
+    ("model", []),
+    ("model", ["valid", ""]),
+    ("model", ["x" * 8193]),
+    ("model", ["x"] * 129),
+    ("model", [None]),
+])
+def test_embed_rejects_invalid_inputs(model, inputs):
+    with pytest.raises(ValueError):
+        OllamaClient().embed(model, inputs)
+
+
+def test_embed_includes_http_error_details(monkeypatch):
+    request = httpx.Request("POST", "http://127.0.0.1:11434/api/embed")
+    response = httpx.Response(404, request=request, text='{"error":"model not found"}')
+
+    def fail(*args, **kwargs):
+        raise httpx.HTTPStatusError("Not Found", request=request, response=response)
+
+    monkeypatch.setattr(httpx, "post", fail)
+    with pytest.raises(OllamaError, match=r"HTTP 404.*model not found"):
+        OllamaClient().embed("missing-embedding-model", "text")
