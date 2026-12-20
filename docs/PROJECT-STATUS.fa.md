@@ -839,3 +839,14 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - بودجه prompt قواعد محدود شده و سقف خروجی متناسب با تعداد قواعد تعیین می‌شود.
 - تست parser برای پوشش کامل شناسه‌ها، duplicate، ambiguity، confidence و ساختار نامعتبر اضافه شد؛ تست انتها‌به‌انتهای دستیار نیز مرحله preflight را در مسیر واقعی بررسی می‌کند.
 - طبقه‌بندی همچنان LLM-based است و ممکن است false-negative داشته باشد؛ CI و آزمون زنده Ollama/SQL Server روی محیط مقصد باید پیش از ارتقای وضعیت roadmap تأیید شوند.
+
+
+### استخراج lineage و شرط‌های JOIN در تحلیل ایستای ماژول‌ها — 2026-12-20
+
+- `app/analysis/module_analyzer.py` اکنون برای هر SELECT منابع مستقیم FROM/JOIN را جداگانه ثبت و aliasها را در همان scope resolve می‌کند.
+- projectionها علاوه بر facts قبلی، `select_id`، `source_tables`، `source_columns`، `join_path` و `lineage_status` دارند. مالکیت ستون‌های unqualified در query چندمنبعی حدس زده نمی‌شود.
+- `join_evidence` شامل نوع JOIN، مقصد، شرط ON پوشانده‌شده و equality pairهای قابل resolve است. هیچ‌یک به‌تنهایی FK، صحت رابطه یا cardinality را اثبات نمی‌کند.
+- برای جلوگیری از نشت اطلاعات، literalهای رشته‌ای در شرط JOIN نیز redact می‌شوند. CTE/derived sourceها بدون lineage مستقل به جدول فیزیکی تبدیل نمی‌شوند.
+- هفت تست جدید برای lineage تک‌جدولی و چندجدولی، aliasهای مبهم، شرط‌های غیر equality، redaction و scope nested اضافه شد.
+- CI روی push run `50583917061` و PR run `50583921008` در چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد؛ در هر محیط 540 passed، 6 skipped، Ruff موفق و coverage برابر 85٪ بود.
+- محدودیت باز: این خروجی هنوز فقط شواهد AST است؛ اتصال آن به کشف چندجدولی، FK/data relationship validation، fanout و multi-table formula candidates باید جداگانه پیاده و آزموده شود.
