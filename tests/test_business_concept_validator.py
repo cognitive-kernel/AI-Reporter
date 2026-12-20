@@ -30,20 +30,20 @@ class FakeConnection:
 
 def _inputs():
     profile = {
-        "table_identity_map": {"T1": {"schema": "dbo", "table": "SalesHeader"}},
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "X_001"}},
         "tables": [{
             "table_id": "T1",
             "columns": [
-                {"column": "DocumentDate", "semantic_roles": ["date"]},
-                {"column": "NetAmount", "semantic_roles": ["amount"]},
+                {"column": "C_01"},
+                {"column": "C_02"},
             ],
         }],
     }
     snapshot = {"catalog": {
-        "table_details": [{"schema_name": "dbo", "table_name": "SalesHeader"}],
+        "table_details": [{"schema_name": "dbo", "table_name": "X_001"}],
         "columns": [
-            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "DocumentDate"},
-            {"schema_name": "dbo", "object_name": "SalesHeader", "column_name": "NetAmount"},
+            {"schema_name": "dbo", "object_name": "X_001", "column_name": "C_01"},
+            {"schema_name": "dbo", "object_name": "X_001", "column_name": "C_02"},
         ],
     }}
     concepts = {"concepts": {"sales": [{"table_id": "T1", "validated": False}]}}
@@ -65,7 +65,7 @@ def test_validator_runs_aggregate_only_select_and_never_marks_business_meaning_v
     assert item["validated"] is False
     assert item["column_evidence"][0]["nonnull_count"] == 10
     assert "COUNT_BIG(*)" in cursor.executed[0]
-    assert "DocumentDate" in cursor.executed[0]
+    assert "C_01" in cursor.executed[0]
     assert "SELECT *" not in cursor.executed[0]
     assert connection.timeout == 17
     assert cursor.closed is True
