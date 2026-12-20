@@ -1632,7 +1632,16 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
         "SELECT SUM(UnitPrice * Quantity) AS Total "
         "FROM dbo.OrderLine WHERE Status = ?"
     )
+    intent = json.dumps({
+        "rules": [{
+            "id": rule_id,
+            "relevance": "relevant",
+            "confidence": "high",
+            "reason": "The requested approved line total matches this measure and status condition.",
+        }]
+    })
     ollama = FakeOllama([
+        intent,
         json.dumps({
             "sql": sql,
             "parameters": ["Approved"],
@@ -1651,8 +1660,11 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     assert executed[0] == (sql, ["Approved"])
     assert result["data"]["business_rule_validation"][0]["id"] == rule_id
     assert result["data"]["business_rule_validation"][0]["conformance"]["valid"] is True
+    assert "Current-schema owner-approved rules" in ollama.messages[0][1]["content"]
     assert any("Approved business-rule definitions" in message["content"]
-               for message in ollama.messages[0] if message["role"] == "user")
+               for message in ollama.messages[1] if message["role"] == "user")
+    assert any("pre-SQL semantic intent extraction" in message["content"]
+               for message in ollama.messages[1] if message["role"] == "user")
 
 
 
