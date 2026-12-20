@@ -850,3 +850,13 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - هشت تست جدید برای lineage تک‌جدولی و چندجدولی، aliasهای مبهم، شرط‌های غیر equality، redaction و جداسازی scopeهای subquery/CTE اضافه شد.
 - CI روی push run `50583917061` و PR run `50583921008` در چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد؛ در هر محیط 540 passed، 6 skipped، Ruff موفق و coverage برابر 85٪ بود.
 - محدودیت باز: این خروجی هنوز فقط شواهد AST است؛ اتصال آن به کشف چندجدولی، FK/data relationship validation، fanout و multi-table formula candidates باید جداگانه پیاده و آزموده شود.
+
+
+## تطبیق شواهد JOIN ماژول‌ها با Foreign Key کاتالوگ — 2026-12-20
+
+- مسیر introspection اکنون ردیف‌های `sys.foreign_keys` و `sys.foreign_key_columns` را به تحلیل ایستای تعریف ماژول‌ها تحویل می‌دهد.
+- هر equality pair در شرط JOIN با هویت کامل schema/table/column تطبیق داده می‌شود. FK مرکب فقط زمانی match می‌شود که تمام ستون‌های آن در همان JOIN حاضر باشند؛ تطبیق یک جزء از FK مرکب پذیرفته نمی‌شود.
+- وضعیت FKهای trusted، untrusted و disabled در `declared_fk_evidence` و `declared_fk_match_status` ثبت می‌شود. نبود match فقط به معنی نبود FK منطبق در این شرط است، نه نبود رابطه واقعی.
+- حتی FK trusted نیز به‌عنوان اثبات معنای تجاری، cardinality کل داده یا مجوز اجرای فرمول چندجدولی تلقی نمی‌شود؛ فیلدهای `relationship_validated` و `cardinality_validated` همچنان false هستند.
+- سه تست جدید برای FK مرکب کامل، تطبیق ناقص و FK untrusted اضافه شده‌اند.
+- وضعیت CI این تغییر هنوز باید از GitHub Actions تأیید شود. پذیرش زنده با SQL Server مقصد نیز جداگانه لازم است.
