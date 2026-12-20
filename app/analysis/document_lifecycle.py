@@ -181,12 +181,9 @@ def discover_document_lifecycle(profile, snapshot=None):
         state_column_evidence = []
         for column in state_candidates:
             name_value = str(column.get("column") or "")
-            explicit = column in status_columns
             state_column_evidence.append({
                 "column": name_value,
-                "evidence": (
-                    "low_cardinality_categorical_shape"
-                ),
+                "evidence": "low_cardinality_categorical_shape",
                 "data_type": column.get("data_type"),
                 "sample_non_null_count": column.get("sample_non_null_count"),
                 "sample_distinct_count": column.get("sample_distinct_count"),
@@ -194,17 +191,13 @@ def discover_document_lifecycle(profile, snapshot=None):
                 "validated": False,
             })
 
-        if not explicit_document_shape and not opaque_process_shape:
+        if not opaque_process_shape:
             continue
         candidate = {
             "table_id": table_id,
             "schema": schema,
             "table": name,
-            "candidate_role": (
-                "document_lifecycle_candidate"
-                if explicit_document_shape
-                else "opaque_process_lifecycle_candidate"
-            ),
+            "candidate_role": "opaque_process_lifecycle_candidate",
             "status_columns": [
                 item.get("column") for item in status_columns
             ],
@@ -226,24 +219,12 @@ def discover_document_lifecycle(profile, snapshot=None):
             "relationship_count": relationship_count,
             "evidence": [
                 *(
-                    ["document_semantic_column_role"]
-                    if explicit_document_shape else []
-                ),
-                *(
                     ["date_numeric_relationship_shape"]
                     if opaque_process_shape else []
                 ),
                 *(
-                    ["status_semantic_column_role"]
-                    if status_columns else []
-                ),
-                *(
                     ["low_cardinality_categorical_column_shape"]
                     if categorical_state_columns else []
-                ),
-                *(
-                    ["sampled_allowlisted_status_value_semantics"]
-                    if observed_status_semantics else []
                 ),
                 *(
                     ["date_semantic_column_role"]
