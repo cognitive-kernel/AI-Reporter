@@ -254,3 +254,53 @@ def test_measure_scope_relevance_can_be_checked_before_required_filters():
     assert result["valid"] is True
     assert result["measure_validated"] is True
     assert result["required_filters_validated"] is False
+
+
+def test_query_conformance_accepts_measure_qualified_by_scope_table_alias():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(ol.UnitPrice * ol.Quantity) AS Total "
+        "FROM dbo.OrderLine AS ol WHERE ol.Status = ?"
+    )
+
+    result = validate_query_uses_business_rule(sql, ["Approved"], compiled)
+
+    assert result["valid"] is True
+    assert result["required_filters_validated"] is True
+
+
+def test_query_conformance_rejects_same_named_measure_from_joined_table():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(ph.UnitPrice * ph.Quantity) AS Total "
+        "FROM dbo.OrderLine AS ol "
+        "JOIN dbo.PriceHistory AS ph ON ph.OrderLineId = ol.Id "
+        "WHERE ol.Status = ?"
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError, match="business_rule_query_measure_mismatch"
+    ):
+        validate_query_uses_business_rule(sql, ["Approved"], compiled)
+
+
+def test_query_conformance_rejects_unqualified_measure_columns_when_joined():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(UnitPrice * Quantity) AS Total "
+        "FROM dbo.OrderLine AS ol "
+        "JOIN dbo.PriceHistory AS ph ON ph.OrderLineId = ol.Id "
+        "WHERE ol.Status = ?"
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError,
+        match="business_rule_query_unqualified_measure_with_join",
+    ):
+        validate_query_uses_business_rule(sql, ["Approved"], compiled)
