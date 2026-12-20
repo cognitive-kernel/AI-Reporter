@@ -220,12 +220,16 @@ def test_builds_live_validation_candidates_from_local_static_sql_join_lineage():
     }
     sampled = [
         {"table_id": "T1", "schema": "s", "table": "x", "column": "A1", "data_type": "int"},
-        {"table_id": "T2", "schema": "s", "table": "y", "column": "B7", "data_type": "bigint"},
+        {"table_id": "T2", "schema": "s", "table": "y", "column": "B7", "data_type": "bigint",
+         "values": {"101", "102", "103"}},
+        {"table_id": "T3", "schema": "s", "table": "z", "column": "C9",
+         "values": {"101", "102", "103"}},
     ]
 
     result = build_static_sql_join_hypotheses(module_analysis, identities, sampled)
 
     assert len(result) == 1
+    assert result[0]["max_shared_value_fanout"] == 2
     assert result[0]["evidence_type"] == "static_sql_join"
     assert result[0]["validation_status"] == "static_sql_join_pending_live_validation"
     assert result[0]["from_table_id"] == "T1"
