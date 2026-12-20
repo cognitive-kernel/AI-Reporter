@@ -1802,3 +1802,70 @@ def test_assistant_blocks_missing_required_filter_after_semantic_rule_preflight(
     assert result["data"]["business_rule_id"] == rule_id
     assert result["data"]["execution_blocked"] is True
     assert executed == []
+
+
+def test_embedding_retrieval_augments_autonomous_discovery_candidates(monkeypatch):
+    from app.analysis import semantic_embedding_retrieval
+
+    calls = []
+
+    def fake_rank(profile, question, ollama, model, store, snapshot_id, limit):
+        calls.append((profile, question, model, store, snapshot_id, limit))
+        return [
+            {"table_id": "T2", "retrieval_method": "snapshot_scoped_semantic_embedding"},
+            {"table_id": "T1", "retrieval_method": "snapshot_scoped_semantic_embedding"},
+        ]
+
+    monkeypatch.setattr(
+        semantic_embedding_retrieval, "rank_profile_tables_by_embedding", fake_rank
+    )
+
+    class EmbeddingOllama:
+        def embed(self, model, inputs):
+            return [[1.0]]
+
+    store = object()
+    assistant = DatabaseAssistant(
+        EmbeddingOllama(), "chat-model", knowledge_store=store,
+        snapshot_id=17, embedding_model="embedding-model",
+    )
+    candidates = [{"table_id": "T1", "retrieval_method": "structural"}]
+
+    result = assistant._augment_profile_candidates_with_embeddings(
+        {"tables": []}, "find unknown business records", candidates, limit=40
+    )
+
+    assert result is candidates
+    assert [item["table_id"] for item in result] == ["T1", "T2"]
+    assert calls == [
+        ({"tables": []}, "find unknown business records",
+         "embedding-model", store, 17, 40)
+    ]
+
+
+def test_embedding_retrieval_failure_preserves_existing_discovery_candidates(monkeypatch):
+    from app.analysis import semantic_embedding_retrieval
+    from app.ollama import OllamaError
+
+    def fail_rank(*args, **kwargs):
+        raise OllamaError("embedding service unavailable")
+
+    monkeypatch.setattr(
+        semantic_embedding_retrieval, "rank_profile_tables_by_embedding", fail_rank
+    )
+
+    class EmbeddingOllama:
+        def embed(self, model, inputs):
+            return [[1.0]]
+
+    candidates = [{"table_id": "T1", "retrieval_method": "structural"}]
+    assistant = DatabaseAssistant(
+        EmbeddingOllama(), "chat-model", knowledge_store=object(),
+        snapshot_id=17, embedding_model="embedding-model",
+    )
+
+    result = assistant._augment_profile_candidates_with_embeddings(
+        {"tables": []}, "question", candidates
+    )
+
+    assert result == candidates
