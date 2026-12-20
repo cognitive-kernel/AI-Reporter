@@ -304,3 +304,21 @@ def test_query_conformance_rejects_unqualified_measure_columns_when_joined():
         match="business_rule_query_unqualified_measure_with_join",
     ):
         validate_query_uses_business_rule(sql, ["Approved"], compiled)
+
+
+def test_query_conformance_rejects_unqualified_required_filter_columns_when_joined():
+    from app.analysis.business_rule_compiler import validate_query_uses_business_rule
+
+    compiled = compile_business_rule(_definition(), COLUMNS)
+    sql = (
+        "SELECT SUM(ol.UnitPrice * ol.Quantity) AS Total "
+        "FROM dbo.OrderLine AS ol "
+        "JOIN dbo.PriceHistory AS ph ON ph.OrderLineId = ol.Id "
+        "WHERE Status = ?"
+    )
+
+    with pytest.raises(
+        BusinessRuleCompileError,
+        match="business_rule_query_unqualified_filter_with_join",
+    ):
+        validate_query_uses_business_rule(sql, ["Approved"], compiled)
