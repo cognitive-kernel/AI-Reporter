@@ -161,6 +161,8 @@ def _select_scope(select, select_id, cte_names):
 
 def _column_owner(column, projection, owner_select):
     """Reject columns nested under another SELECT; their lineage belongs there."""
+    if column is projection:
+        return True
     node = column.parent
     while node is not None and node is not projection:
         if isinstance(node, exp.Select) and node is not owner_select:
