@@ -1744,6 +1744,7 @@ class DatabaseAssistant:
         relationship_evidence = build_relationship_evidence(
             snapshot, id_by_identity, candidate_ids, max_hops=4, max_paths=200,
             data_relationships=profile.get("data_relationships"),
+            module_analysis=snapshot.get("module_analysis"),
         )
         relationship_graph = relationship_evidence["direct_relationships"]
         compact_candidates = []
