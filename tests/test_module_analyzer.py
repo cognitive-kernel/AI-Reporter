@@ -328,3 +328,76 @@ def test_analyzer_keeps_cte_sources_in_their_own_select_scope():
     assert outer["source_tables"] == []
     assert inner["lineage_status"] == "resolved"
     assert inner["source_tables"] == ["dbo.Invoice"]
+
+
+
+def test_analyzer_matches_complete_composite_fk_to_join_evidence():
+    result = analyze_module_definitions([{
+        "schema_name": "reporting", "name": "vw_join", "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW reporting.vw_join AS
+            SELECT d.Value
+            FROM dbo.Detail d
+            JOIN dbo.Header h
+              ON d.TenantID = h.TenantID AND d.HeaderID = h.HeaderID
+        """,
+    }], foreign_keys=[
+        {"parent_schema": "dbo", "parent_table": "Detail", "parent_column": "TenantID",
+         "referenced_schema": "dbo", "referenced_table": "Header", "referenced_column": "TenantID",
+         "foreign_key_name": "FK_Detail_Header", "constraint_column_id": 1,
+         "is_disabled": False, "is_not_trusted": False},
+        {"parent_schema": "dbo", "parent_table": "Detail", "parent_column": "HeaderID",
+         "referenced_schema": "dbo", "referenced_table": "Header", "referenced_column": "HeaderID",
+         "foreign_key_name": "FK_Detail_Header", "constraint_column_id": 2,
+         "is_disabled": False, "is_not_trusted": False},
+    ])
+    join = result["modules"][0]["join_evidence"][0]
+    assert join["declared_fk_match_status"] == "matched_trusted_declared_fk"
+    assert join["declared_fk_evidence"] == [{
+        "foreign_key_name": "FK_Detail_Header", "column_count": 2,
+        "is_disabled": False, "is_not_trusted": False,
+        "catalog_status": "trusted",
+        "relationship_validated": False, "cardinality_validated": False,
+    }]
+
+
+def test_analyzer_does_not_match_partial_composite_fk_or_claim_missing_relationship():
+    result = analyze_module_definitions([{
+        "schema_name": "reporting", "name": "vw_partial", "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW reporting.vw_partial AS
+            SELECT d.Value FROM dbo.Detail d JOIN dbo.Header h
+              ON d.HeaderID = h.HeaderID
+        """,
+    }], foreign_keys=[
+        {"parent_schema": "dbo", "parent_table": "Detail", "parent_column": "TenantID",
+         "referenced_schema": "dbo", "referenced_table": "Header", "referenced_column": "TenantID",
+         "foreign_key_name": "FK_Detail_Header", "constraint_column_id": 1},
+        {"parent_schema": "dbo", "parent_table": "Detail", "parent_column": "HeaderID",
+         "referenced_schema": "dbo", "referenced_table": "Header", "referenced_column": "HeaderID",
+         "foreign_key_name": "FK_Detail_Header", "constraint_column_id": 2},
+    ])
+    join = result["modules"][0]["join_evidence"][0]
+    assert join["declared_fk_evidence"] == []
+    assert join["declared_fk_match_status"] == "no_declared_fk_match"
+    assert join["relationship_validated"] is False
+
+
+def test_analyzer_reports_untrusted_fk_without_promoting_it_to_validated_relationship():
+    result = analyze_module_definitions([{
+        "schema_name": "reporting", "name": "vw_untrusted", "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW reporting.vw_untrusted AS
+            SELECT d.Value FROM dbo.Detail d JOIN dbo.Header h
+              ON d.HeaderID = h.HeaderID
+        """,
+    }], foreign_keys=[{
+        "parent_schema": "dbo", "parent_table": "Detail", "parent_column": "HeaderID",
+        "referenced_schema": "dbo", "referenced_table": "Header", "referenced_column": "HeaderID",
+        "foreign_key_name": "FK_Detail_Header", "constraint_column_id": 1,
+        "is_disabled": False, "is_not_trusted": True,
+    }])
+    join = result["modules"][0]["join_evidence"][0]
+    assert join["declared_fk_match_status"] == "matched_untrusted_declared_fk"
+    assert join["declared_fk_evidence"][0]["catalog_status"] == "untrusted"
+    assert join["declared_fk_evidence"][0]["relationship_validated"] is False
