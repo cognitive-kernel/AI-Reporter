@@ -472,4 +472,3 @@ def analyze_module_definitions(modules, dependencies=None):
             "Definitions are parsed but never executed.",
         ],
     }
-}
