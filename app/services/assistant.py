@@ -1772,10 +1772,11 @@ class DatabaseAssistant:
                 "truncated": relationship_evidence["truncated"],
             },
             "instructions": (
-                "Identify the requested business-data table(s). Table, schema and column "
-                "names are meaningful semantic evidence and must be considered together "
-                "with data types, sampled value kinds, row counts, cardinality and FK links. "
-                "Do not rely on names alone. Sampled-value overlaps between columns with "
+                "Identify the requested business-data table(s) from database contents and "
+                "name-independent evidence. Schema, table and column names are opaque identifiers "
+                "only: do not use their words, spelling, or naming conventions as evidence of business "
+                "meaning. Use data types, sampled value patterns, distributions, row counts, "
+                "cardinality, query/module logic and validated relationships. Sampled-value overlaps between columns with "
                 "different names are independent probabilistic join evidence; consider them "
                 "alongside row shapes, cardinality, dates, measures and graph structure. "
                 "Interpret the requested meaning with open-vocabulary semantic reasoning; do not require "
@@ -1797,9 +1798,10 @@ class DatabaseAssistant:
             prompt_json = self._fit_discovery_prompt(prompt, max_chars=16000)
             raw = self.ollama.chat(self.model, [
                 {"role": "system", "content": (
-                    "You are a database forensic analyst. Analyze semantic object names, "
-                    "column names, SQL types, actual sampled value-overlap evidence, "
-                    "value-shape evidence and relationships. Names are evidence, not proof. "
+                    "You are a database forensic analyst. Treat schema, table and column names "
+                    "as opaque identifiers, never as evidence of business meaning. Analyze actual "
+                    "profiled data distributions, value patterns, row shapes, SQL types, sampled "
+                    "value-overlap evidence, query/module logic and relationships. "
                     "Apply user-confirmed semantic corrections only to the exact database objects; "
                     "do not generalize a correction to other objects. "
                     "A sampled overlap is probabilistic, not a verified foreign key. "
