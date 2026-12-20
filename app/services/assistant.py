@@ -151,12 +151,13 @@ def resolve_persian_month_ranges(question):
 
 
 class DatabaseAssistant:
-    def __init__(self, ollama: OllamaClient, model: str, max_rows=500, timeout=30, knowledge_store=None, snapshot_id=None):
+    def __init__(self, ollama: OllamaClient, model: str, max_rows=500, timeout=30, knowledge_store=None, snapshot_id=None, embedding_model=""):
         if not model.strip():
             raise ValueError("An installed Ollama model must be selected")
         self.ollama, self.model = ollama, model
         self.max_rows, self.timeout = max_rows, timeout
         self.knowledge_store, self.snapshot_id = knowledge_store, snapshot_id
+        self.embedding_model = str(embedding_model or "").strip()
 
     def _semantic_memory_context(self, source):
         if not self.knowledge_store or not source:
@@ -456,6 +457,30 @@ class DatabaseAssistant:
                     approved_business_rules_context
                 )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
+                # Optional dense retrieval complements structural and lexical evidence.
+                # It embeds only safe schema/profile descriptors, never sampled cell values.
+                if self.embedding_model and callable(getattr(self.ollama, "embed", None)):
+                    try:
+                        from app.analysis.semantic_embedding_retrieval import (
+                            rank_profile_tables_by_embedding,
+                        )
+                        embedded_candidates = rank_profile_tables_by_embedding(
+                            profile, question, self.ollama, self.embedding_model,
+                            self.knowledge_store, self.snapshot_id, limit=30,
+                        )
+                        existing_ids = {
+                            str(item.get("table_id")) for item in profile_candidates
+                            if item.get("table_id")
+                        }
+                        for candidate in embedded_candidates:
+                            table_id = str(candidate.get("table_id") or "")
+                            if table_id and table_id not in existing_ids:
+                                profile_candidates.append(candidate)
+                                existing_ids.add(table_id)
+                    except (OllamaError, ValueError, TypeError):
+                        # Embeddings are an optional recall signal; lexical and
+                        # structural retrieval remain available on model failure.
+                        pass
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
                 semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
                 semantic_map = (
