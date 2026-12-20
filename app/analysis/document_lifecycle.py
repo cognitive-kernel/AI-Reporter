@@ -227,7 +227,7 @@ def discover_document_lifecycle(profile, snapshot=None):
                     if categorical_state_columns else []
                 ),
                 *(
-                    ["date_semantic_column_role"]
+                    ["temporal_sql_type_shape"]
                     if date_columns else []
                 ),
                 *(
