@@ -52,6 +52,7 @@ AI-Reporter با هدف شناخت دیتابیس‌های ناشناخته SQL 
 - Python 3.11 یا جدیدتر
 - Microsoft ODBC Driver for SQL Server
 - Ollama محلی با حداقل یک مدل chat نصب‌شده
+- در صورت نیاز به بازیابی معنایی برداری، یک مدل embedding سازگار با Ollama و تنظیم اختیاری `OLLAMA_EMBEDDING_MODEL`
 - حساب SQL Server اختصاصی با مجوزهای حداقلی metadata و SELECT
 
 اجرای محیط توسعه از PowerShell:
