@@ -38,7 +38,7 @@ def _safe_descriptor(table):
 def _cosine(left, right):
     if not left or len(left) != len(right):
         raise ValueError("Embedding dimensions do not match")
-    dot = sum(a * b for a, b in zip(left, right))
+    dot = sum(a * b for a, b in zip(left, right, strict=True))
     left_norm = math.sqrt(sum(value * value for value in left))
     right_norm = math.sqrt(sum(value * value for value in right))
     if not left_norm or not right_norm:
@@ -81,7 +81,7 @@ def rank_profile_tables_by_embedding(
     for offset in range(0, len(missing), 128):
         batch = missing[offset:offset + 128]
         vectors = ollama.embed(model, [item[1] for item in batch])
-        for (table, descriptor, digest), vector in zip(batch, vectors):
+        for (table, _descriptor, digest), vector in zip(batch, vectors, strict=True):
             key = {"table_id": str(table["table_id"]), "descriptor": digest}
             knowledge_store.save_cached_analysis(
                 snapshot_id, cache_type, key,
