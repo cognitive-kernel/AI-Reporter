@@ -405,3 +405,56 @@ def test_profiler_stops_when_global_time_budget_is_exhausted(monkeypatch):
     assert result["processed_table_count"] == 0
     assert result["truncated"] is True
     assert result["tables"] == []
+
+
+def test_profiler_routes_static_sql_join_hypotheses_through_live_validator(monkeypatch):
+    from app.analysis import relationship_validator
+
+    captured = {}
+
+    def static_candidates(module_analysis, identity_map, sampled_columns):
+        captured["module_analysis"] = module_analysis
+        captured["identities"] = identity_map
+        return [{
+            "from_table_id": "T00001", "to_table_id": "T00002",
+            "from_table": {"schema": "s", "table": "x", "column": "A1"},
+            "to_table": {"schema": "s", "table": "y", "column": "B7"},
+            "evidence_type": "static_sql_join", "verified": False,
+        }]
+
+    def validate(connection, sampled, evidence, snapshot, **kwargs):
+        captured["validation_evidence"] = evidence
+        captured["validation_budget"] = kwargs["max_relationships"]
+        return evidence
+
+    monkeypatch.setattr(
+        relationship_validator, "build_static_sql_join_hypotheses", static_candidates
+    )
+    monkeypatch.setattr(
+        relationship_validator, "validate_sample_value_relationships", validate
+    )
+    module_analysis = {"modules": [{"name": "vw_x_y"}]}
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "x"},
+            {"schema_name": "s", "table_name": "y"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": "x", "column_name": "A1",
+             "data_type": "int"},
+            {"schema_name": "s", "object_name": "y", "column_name": "B7",
+             "data_type": "int"},
+        ],
+        "foreign_keys": [],
+    }, "module_analysis": module_analysis}
+
+    result = DataProfiler().profile(FakeConnection(), snapshot)
+
+    assert captured["module_analysis"] is module_analysis
+    assert captured["identities"]["T00001"] == {"schema": "s", "table": "x"}
+    assert captured["validation_evidence"]["relationships"][0]["evidence_type"] == (
+        "static_sql_join"
+    )
+    assert captured["validation_budget"] == 20
+    assert result["data_relationships"]["static_sql_join_candidate_count"] == 1
+    assert result["data_relationships"]["static_sql_join_validation_candidate_count"] == 1
