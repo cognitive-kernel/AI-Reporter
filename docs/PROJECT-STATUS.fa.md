@@ -859,4 +859,4 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - وضعیت FKهای trusted، untrusted و disabled در `declared_fk_evidence` و `declared_fk_match_status` ثبت می‌شود. نبود match فقط به معنی نبود FK منطبق در این شرط است، نه نبود رابطه واقعی.
 - حتی FK trusted نیز به‌عنوان اثبات معنای تجاری، cardinality کل داده یا مجوز اجرای فرمول چندجدولی تلقی نمی‌شود؛ فیلدهای `relationship_validated` و `cardinality_validated` همچنان false هستند.
 - سه تست جدید برای FK مرکب کامل، تطبیق ناقص و FK untrusted اضافه شده‌اند.
-- وضعیت CI این تغییر هنوز باید از GitHub Actions تأیید شود. پذیرش زنده با SQL Server مقصد نیز جداگانه لازم است.
+- CI روی commit `266e3cdc068bb838e36b86ea73a22f1b5dfaa74d` در push run `50584755935` در هر چهار محیط Ubuntu/Windows × Python 3.11/3.12 موفق شد؛ هر محیط 544 passed، 6 skipped، Ruff موفق و coverage برابر 85.05٪ بود. شش تست skipشده به SQL Server و Ollama زنده نیاز دارند. پذیرش زنده با SQL Server مقصد همچنان جداگانه لازم است.
