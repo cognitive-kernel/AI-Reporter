@@ -1869,3 +1869,41 @@ def test_embedding_retrieval_failure_preserves_existing_discovery_candidates(mon
     )
 
     assert result == candidates
+
+
+def test_static_module_join_lineage_is_available_to_query_planner():
+    profile_candidates = [{"schema": "dbo", "table": "OpaqueHeader"}]
+    join = {
+        "select_id": "select:1",
+        "join_type": "INNER",
+        "target_table": "dbo.OpaqueLine",
+        "equality_pairs": [{
+            "left": {
+                "source_schema": "dbo", "source_name": "OpaqueHeader",
+                "column": "A1", "status": "resolved",
+            },
+            "right": {
+                "source_schema": "dbo", "source_name": "OpaqueLine",
+                "column": "B7", "status": "resolved",
+            },
+        }],
+        "relationship_validated": False,
+        "cardinality_validated": False,
+    }
+    snapshot = {"module_analysis": {"modules": [{
+        "schema": "dbo",
+        "name": "vw_Opaque",
+        "parse_status": "parsed",
+        "tables": [{"schema": "dbo", "name": "OpaqueHeader"}],
+        "join_evidence": [join],
+    }]}}
+
+    result = DatabaseAssistant._relevant_static_module_evidence(
+        profile_candidates, snapshot
+    )
+
+    assert result["module_count"] == 1
+    assert result["modules"][0]["join_evidence"] == [join]
+    assert result["modules"][0]["evidence_status"] == (
+        "live_binding_check_is_not_business_semantic_validation"
+    )
