@@ -1716,7 +1716,7 @@ def test_approved_effective_date_rule_compiles_only_with_explicit_date_range(tmp
 
 
 
-def test_assistant_blocks_omitted_approved_rule_even_when_required_filter_is_missing(
+def test_assistant_blocks_missing_required_filter_after_semantic_rule_preflight(
     tmp_path, monkeypatch,
 ):
     from app.analysis.formula_registry import formula_fingerprint
@@ -1772,22 +1772,33 @@ def test_assistant_blocks_omitted_approved_rule_even_when_required_filter_is_mis
         assistant_module, "execute_select",
         lambda *args, **kwargs: executed.append((args, kwargs)),
     )
-    ollama = FakeOllama([json.dumps({
-        "sql": (
-            "SELECT SUM(UnitPrice * Quantity) AS Total "
-            "FROM dbo.OrderLine"
-        ),
-        "parameters": [],
-        "business_rule_ids": [],
-        "explanation": "Unfiltered line total",
-    })])
+    intent = json.dumps({
+        "rules": [{
+            "id": rule_id,
+            "relevance": "relevant",
+            "confidence": "high",
+            "reason": "The requested approved line total matches this measure and status condition.",
+        }]
+    })
+    ollama = FakeOllama([
+        intent,
+        json.dumps({
+            "sql": (
+                "SELECT SUM(UnitPrice * Quantity) AS Total "
+                "FROM dbo.OrderLine"
+            ),
+            "parameters": [],
+            "business_rule_ids": [],
+            "explanation": "Unfiltered line total",
+        }),
+    ])
 
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=store
     ).answer(FakeConnection(), "مجموع مبلغ ردیف‌های تأییدشده", snapshot)
 
     assert result["sql"] is None
-    assert result["data"]["validation"] == "approved_business_rule_omitted"
+    assert result["data"]["validation"] == "approved_business_rule_conformance_failed"
     assert result["data"]["business_rule_id"] == rule_id
     assert result["data"]["execution_blocked"] is True
     assert executed == []
