@@ -5,7 +5,6 @@ snapshot, embedding model, and descriptor version through KnowledgeStore cache.
 """
 import hashlib
 import math
-import json
 
 
 INDEX_VERSION = "profile_embedding_v1"
