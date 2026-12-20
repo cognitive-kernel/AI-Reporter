@@ -1,10 +1,10 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v5"
+VERSION = "semantic_map_v6"
 
 
 def build_semantic_map(profile, snapshot=None):
-    """Build a reusable semantic index without retaining raw sampled cell values."""
+    """Build a reusable evidence index without retaining raw sampled cell values."""
     profile = profile if isinstance(profile, dict) else {}
     identities = profile.get("table_identity_map", {})
     tables = []
@@ -17,23 +17,22 @@ def build_semantic_map(profile, snapshot=None):
         for column in item.get("columns", []):
             if not isinstance(column, dict):
                 continue
-            column_item = {
+            columns.append({
                 "column": column.get("column"),
                 "data_type": column.get("data_type"),
-                "semantic_roles": column.get("semantic_roles", []),
+                "semantic_roles": [],
                 "sample_value_semantics": column.get("sample_value_semantics", {}),
                 "sample_value_kinds": column.get("sample_value_kinds", {}),
                 "sample_non_null_count": column.get("sample_non_null_count"),
                 "sample_null_ratio": column.get("sample_null_ratio"),
                 "sample_distinct_count": column.get("sample_distinct_count"),
                 "sample_distinct_ratio": column.get("sample_distinct_ratio"),
-            }
-            from app.analysis.hypothesis_confidence import assess_column_role_hypothesis
-            column_item["semantic_role_confidence"] = {
-                role: assess_column_role_hypothesis(column, role)
-                for role in sorted(set(column.get("semantic_roles") or []))
-            }
-            columns.append(column_item)
+                "sample_min": column.get("sample_min"),
+                "sample_max": column.get("sample_max"),
+                "sample_mean": column.get("sample_mean"),
+                "sample_min_length": column.get("sample_min_length"),
+                "sample_max_length": column.get("sample_max_length"),
+            })
         tables.append({
             "table_id": table_id,
             "schema": identity.get("schema") or item.get("schema"),
