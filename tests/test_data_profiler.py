@@ -74,6 +74,8 @@ def test_profiles_tables_even_when_names_have_no_business_keywords():
     table = result["tables"][0]
     assert result["table_identity_map"][table["table_id"]]["table"] == "t_908"
     assert table["columns"][0]["column"] == "c_1"
+    assert "semantic_tokens" not in table
+    assert "semantic_tokens" not in table["columns"][0]
 
 
 class FailingCursor(FakeCursor):

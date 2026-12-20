@@ -116,7 +116,7 @@ def _sample_statistics(values, sampled_rows, data_type):
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v12"
+    VERSION = "database_wide_profile_v13"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
@@ -243,9 +243,6 @@ class DataProfiler:
                                     extract_value_semantics(values)
                                     if data_type in TEXT_TYPES else {}
                                 ),
-                                "semantic_tokens": sorted(set(re.findall(
-                                    r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", str(col["column_name"]).replace("_", " ")).casefold()
-                                ))),
                             })
                     except Exception as exc:
                         failures.append({
@@ -259,9 +256,6 @@ class DataProfiler:
                     "table_id": f"T{table_index:05d}",
                     "schema": schema,
                     "table": name,
-                    "semantic_tokens": sorted(set(re.findall(
-                        r"[\w]+", re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", f"{schema} {name}".replace("_", " ")).casefold()
-                    ))),
                     "column_count": len(table_columns),
                     "profiled_column_count": len(value_profiles),
                     "sampled_rows": sampled_rows,
