@@ -290,7 +290,89 @@ def _projection_lineage(projection, owner_select, select_id, sources, aliases, a
     }
 
 
-def analyze_module_definitions(modules, dependencies=None):
+
+
+def _declared_fk_evidence(join_evidence, foreign_keys):
+    """Match complete FK column sets to AST equality pairs without inferring FKs."""
+    grouped = {}
+    for row in foreign_keys or []:
+        if not isinstance(row, dict):
+            continue
+        name = _identifier(row.get("foreign_key_name"))
+        parent = (
+            _identifier(row.get("parent_schema")).casefold(),
+            _identifier(row.get("parent_table")).casefold(),
+        )
+        referenced = (
+            _identifier(row.get("referenced_schema")).casefold(),
+            _identifier(row.get("referenced_table")).casefold(),
+        )
+        parent_column = _identifier(row.get("parent_column")).casefold()
+        referenced_column = _identifier(row.get("referenced_column")).casefold()
+        ordinal = row.get("constraint_column_id")
+        if not name or not all(parent) or not all(referenced) or not parent_column or not referenced_column:
+            continue
+        key = (parent, referenced, name.casefold())
+        entry = grouped.setdefault(key, {
+            "foreign_key_name": name,
+            "parent": parent,
+            "referenced": referenced,
+            "columns": [],
+            "is_disabled": False,
+            "is_not_trusted": False,
+        })
+        entry["columns"].append((ordinal, parent_column, referenced_column))
+        entry["is_disabled"] = entry["is_disabled"] or bool(row.get("is_disabled"))
+        entry["is_not_trusted"] = entry["is_not_trusted"] or bool(row.get("is_not_trusted"))
+
+    for join in join_evidence or []:
+        observed = set()
+        for pair in join.get("equality_pairs") or []:
+            left, right = pair.get("left") or {}, pair.get("right") or {}
+            left_identity = (
+                str(left.get("source_schema") or "").casefold(),
+                str(left.get("source_name") or "").casefold(),
+                str(left.get("column") or "").casefold(),
+            )
+            right_identity = (
+                str(right.get("source_schema") or "").casefold(),
+                str(right.get("source_name") or "").casefold(),
+                str(right.get("column") or "").casefold(),
+            )
+            if all(left_identity) and all(right_identity):
+                observed.add(frozenset((left_identity, right_identity)))
+
+        matches = []
+        for entry in grouped.values():
+            expected = set()
+            for _ordinal, parent_column, referenced_column in entry["columns"]:
+                parent = (*entry["parent"], parent_column)
+                referenced = (*entry["referenced"], referenced_column)
+                expected.add(frozenset((parent, referenced)))
+            if expected and expected.issubset(observed):
+                matches.append({
+                    "foreign_key_name": entry["foreign_key_name"],
+                    "column_count": len(expected),
+                    "is_disabled": entry["is_disabled"],
+                    "is_not_trusted": entry["is_not_trusted"],
+                    "catalog_status": (
+                        "disabled" if entry["is_disabled"]
+                        else "untrusted" if entry["is_not_trusted"]
+                        else "trusted"
+                    ),
+                    "relationship_validated": False,
+                    "cardinality_validated": False,
+                })
+        join["declared_fk_evidence"] = matches
+        join["declared_fk_match_status"] = (
+            "matched_trusted_declared_fk"
+            if any(item["catalog_status"] == "trusted" for item in matches)
+            else "matched_untrusted_declared_fk" if matches
+            else "no_declared_fk_match"
+        )
+
+
+def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
     """Return bounded AST evidence for each visible SQL module definition."""
     dependency_index = _dependency_index(dependencies)
     analyzed = []
@@ -443,6 +525,7 @@ def analyze_module_definitions(modules, dependencies=None):
         )
         item["functions"] = sorted(function_names, key=str.casefold)
         item["projections"] = projections[:200]
+        _declared_fk_evidence(join_evidence, foreign_keys)
         item["join_evidence"] = join_evidence[:200]
         totals["parsed_modules"] += 1
         totals["tables_referenced"] += len(item["tables"])
@@ -468,7 +551,7 @@ def analyze_module_definitions(modules, dependencies=None):
             "Static AST references are evidence from visible SQL text, not proof that a query returns business data.",
             "Dynamic SQL, runtime-generated object names, encrypted definitions and unresolved synonyms may not be fully discoverable.",
             "Catalog dependencies are reported separately from AST references; neither is treated as a foreign-key relationship.",
-            "Join equality pairs are syntactic evidence only; they do not prove a foreign key or relationship cardinality.",
+            "Join equality pairs are syntactic evidence only. A complete match to SQL Server FK catalog rows is reported separately; even a trusted declared FK does not prove business meaning or global data cardinality.",
             "Unqualified columns in multi-source SELECT scopes remain unresolved; no table ownership is guessed.",
             "Derived tables, CTEs and nested SELECT scopes are not promoted to physical-table lineage without independent resolution.",
             "Definitions are parsed but never executed.",
