@@ -305,3 +305,26 @@ def test_analyzer_keeps_nested_select_sources_in_their_own_scope():
     assert outer["source_tables"] == []
     assert any(p["select_id"] == "select:2" for p in module["projections"])
 
+
+def test_analyzer_keeps_cte_sources_in_their_own_select_scope():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "vw_cte",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW dbo.vw_cte AS
+            WITH InvoiceRows AS (
+                SELECT i.Amount FROM dbo.Invoice i
+            )
+            SELECT r.Amount AS CteAmount
+            FROM InvoiceRows r
+        """,
+    }])
+    module = result["modules"][0]
+    outer = next(p for p in module["projections"] if p["alias"] == "CteAmount")
+    inner = next(p for p in module["projections"] if p["select_id"] != outer["select_id"])
+
+    assert outer["lineage_status"] == "unresolved"
+    assert outer["source_tables"] == []
+    assert inner["lineage_status"] == "resolved"
+    assert inner["source_tables"] == ["dbo.Invoice"]
