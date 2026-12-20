@@ -401,3 +401,21 @@ def test_analyzer_reports_untrusted_fk_without_promoting_it_to_validated_relatio
     assert join["declared_fk_match_status"] == "matched_untrusted_declared_fk"
     assert join["declared_fk_evidence"][0]["catalog_status"] == "untrusted"
     assert join["declared_fk_evidence"][0]["relationship_validated"] is False
+
+
+def test_analyzer_preserves_explicit_database_identity_in_join_lineage():
+    result = analyze_module_definitions([{
+        "schema_name": "reporting",
+        "name": "vw_external_join",
+        "type_desc": "VIEW",
+        "definition": """
+            CREATE VIEW reporting.vw_external_join AS
+            SELECT a.Id
+            FROM ExternalDb.dbo.Header a
+            JOIN dbo.Line b ON b.HeaderId = a.Id
+        """,
+    }])
+
+    pair = result["modules"][0]["join_evidence"][0]["equality_pairs"][0]
+    assert pair["left"]["source_database"] == ""
+    assert pair["right"]["source_database"] == "ExternalDb"
