@@ -18,13 +18,13 @@ def _value_pattern(value):
     text = str(value).strip()
     if not text:
         return "empty"
-    if re.fullmatch(r"[+-]?[\\d,]+(?:\\.\\d+)?", text):
+    if re.fullmatch(r"[+-]?[\d,]+(?:\.\d+)?", text):
         return "numeric_like"
-    if re.fullmatch(r"\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}", text):
+    if re.fullmatch(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", text):
         return "date_like"
-    if re.fullmatch(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", text):
+    if re.fullmatch(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", text):
         return "email_like"
-    if re.fullmatch(r"\\+?[\\d ()-]{7,}", text):
+    if re.fullmatch(r"\+?[\d ()-]{7,}", text):
         return "phone_like"
     if re.fullmatch(r"[0-9a-fA-F]{8}-[0-9a-fA-F-]{27,}", text):
         return "uuid_like"
