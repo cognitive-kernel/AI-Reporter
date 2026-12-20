@@ -70,7 +70,9 @@ def parse_business_rule_intent(raw: str, approved_rules: list[dict]) -> dict:
     if start < 0:
         raise BusinessRuleIntentError("business_rule_intent_json_missing")
     try:
-        payload, _ = json.JSONDecoder().raw_decode(text[start:])
+        payload, end = json.JSONDecoder().raw_decode(text[start:])
+        if text[start + end:].strip():
+            raise BusinessRuleIntentError("business_rule_intent_trailing_content")
     except json.JSONDecodeError as exc:
         raise BusinessRuleIntentError("business_rule_intent_json_invalid") from exc
     if not isinstance(payload, dict) or set(payload) != {"rules"}:
