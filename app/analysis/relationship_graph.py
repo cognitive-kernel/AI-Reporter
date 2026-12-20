@@ -3,7 +3,7 @@ from collections import defaultdict, deque
 
 def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
                                 max_hops=4, max_paths=200, max_explored=50000,
-                                data_relationships=None):
+                                data_relationships=None, module_analysis=None):
     """Build bounded paths from declared and data-discovered relationships.
 
     Declared foreign keys remain distinguishable from inferred links. Inferred
@@ -69,6 +69,57 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
             "verified": True,
             "foreign_key": metadata,
         }, "foreign_key")
+
+    # Static SQL JOINs are useful relationship hypotheses, but never
+    # equivalent to declared foreign keys or live-validated data joins.
+    for module in (module_analysis or {}).get("modules", []):
+        if not isinstance(module, dict) or module.get("parse_status") != "parsed":
+            continue
+        for join in module.get("join_evidence", []):
+            if not isinstance(join, dict):
+                continue
+            for pair in join.get("equality_pairs", []):
+                if not isinstance(pair, dict):
+                    continue
+                left, right = pair.get("left") or {}, pair.get("right") or {}
+                # Explicit database qualifiers are excluded until they can be
+                # resolved against a source-specific catalog identity.
+                if left.get("source_database") or right.get("source_database"):
+                    continue
+                left_identity = (
+                    str(left.get("source_schema") or "").casefold(),
+                    str(left.get("source_name") or "").casefold(),
+                )
+                right_identity = (
+                    str(right.get("source_schema") or "").casefold(),
+                    str(right.get("source_name") or "").casefold(),
+                )
+                source_id = id_by_identity.get(left_identity)
+                target_id = id_by_identity.get(right_identity)
+                if not source_id or not target_id or source_id == target_id:
+                    continue
+                add_edge({
+                    "from_table_id": str(source_id),
+                    "to_table_id": str(target_id),
+                    "direction": "static_sql_join",
+                    "evidence_type": "static_sql_join",
+                    "verified": False,
+                    "confidence": "structural",
+                    "validation_status": "static_sql_join_not_live_validated",
+                    "from_table": {
+                        "schema": left.get("source_schema"),
+                        "table": left.get("source_name"),
+                        "column": left.get("column"),
+                    },
+                    "to_table": {
+                        "schema": right.get("source_schema"),
+                        "table": right.get("source_name"),
+                        "column": right.get("column"),
+                    },
+                    "module": {"schema": module.get("schema"), "name": module.get("name")},
+                    "join_type": join.get("join_type"),
+                    "select_id": join.get("select_id"),
+                }, "evidence_type")
 
     for link in (data_relationships or {}).get("relationships", []):
         if not isinstance(link, dict):
