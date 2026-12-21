@@ -1460,13 +1460,9 @@ class DatabaseAssistant:
             "identify", "find", "related", "relationship", "structure",
             "describe", "explain"
         ))
-        # A domain-qualified table/column request is discovery even when the
-        # user phrases it as an imperative (for example: "tables related to sales").
-        domain_terms = (
-            "فروش", "فاکتور", "سفارش", "خرید", "انبار", "موجودی",
-            "sales", "invoice", "order", "purchase", "inventory", "stock"
-        )
-        return asks_table and (discovery_intent or any(term in normalized for term in domain_terms))
+        # Discovery routing is based on the user's requested operation,
+        # never on a predefined business-domain vocabulary.
+        return asks_table and discovery_intent
 
     @staticmethod
     def _ollama_endpoint_is_loopback(ollama):

@@ -351,9 +351,15 @@ def test_assistant_rejects_model_generated_mutation():
 
 
 
-def test_table_discovery_intent_is_language_aware_and_not_name_dependent():
+def test_table_discovery_intent_does_not_depend_on_business_vocabulary():
     assert DatabaseAssistant._asks_table_discovery("اسم جدول فروش چیه؟") is True
     assert DatabaseAssistant._asks_table_discovery("which table stores transactions?") is True
+    assert DatabaseAssistant._asks_table_discovery(
+        "identify tables related to an unfamiliar operational concept"
+    ) is True
+    assert DatabaseAssistant._asks_table_discovery(
+        "شناسایی جدول‌های مرتبط با یک مفهوم ناشناخته"
+    ) is True
     assert DatabaseAssistant._asks_table_discovery("show me sales totals") is False
 
 
