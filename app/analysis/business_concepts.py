@@ -9,7 +9,7 @@ from collections import defaultdict
 import math
 
 
-def discover_business_concepts(profile, snapshot=None, candidate_ids=None, ollama=None, model=None):
+def discover_business_concepts(profile, snapshot=None, candidate_ids=None, ollama=None, model=None, progress_callback=None):
     """Build generic evidence and optionally infer free-form concepts with Ollama."""
     profile = profile if isinstance(profile, dict) else {}
     allowed = ({str(value) for value in candidate_ids}
@@ -91,7 +91,7 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None, ollam
     }
     if ollama is not None and model:
         from app.analysis.autonomous_concept_discovery import discover_open_vocabulary_concepts
-        generated = discover_open_vocabulary_concepts(profile, ollama, model)
+        generated = discover_open_vocabulary_concepts(profile, ollama, model, progress_callback=progress_callback)
         result.update(generated)
         result["table_profile_evidence"] = table_evidence
         result["document_lifecycle"] = lifecycle
