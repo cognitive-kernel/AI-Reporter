@@ -70,7 +70,7 @@ def _validated_plan(plan, allowed_column_ids):
     if not isinstance(checks, list):
         return []
     result = []
-    for item in checks[:24]:
+    for item in checks[:12]:
         if not isinstance(item, dict):
             continue
         column_id = item.get("column_id")
