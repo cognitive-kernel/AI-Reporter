@@ -493,35 +493,10 @@ class DatabaseAssistant:
                     approved_business_rules_context
                 )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
-                # Dense retrieval complements structural evidence without reading object names.
+                # Dense retrieval complements structural and lexical evidence.
                 profile_candidates = self._augment_profile_candidates_with_embeddings(
                     profile, question, profile_candidates, limit=30
                 )
-                # Match question vocabulary against repeated lexical evidence extracted
-                # from actual categorical values; model terms never select object IDs.
-                if isinstance(self.ollama, OllamaClient):
-                    try:
-                        from app.analysis.open_vocabulary_retrieval import (
-                            expand_question_terms, rank_profile_tables_by_terms,
-                        )
-                        expanded_terms = expand_question_terms(
-                            self.ollama, self.model, question
-                        )
-                        value_candidates = rank_profile_tables_by_terms(
-                            profile, expanded_terms, limit=30
-                        )
-                        known_ids = {
-                            str(item.get("table_id")) for item in profile_candidates
-                            if item.get("table_id")
-                        }
-                        for candidate in value_candidates:
-                            table_id = str(candidate.get("table_id") or "")
-                            if table_id and table_id not in known_ids:
-                                profile_candidates.append(candidate)
-                                known_ids.add(table_id)
-                        profile_candidates = profile_candidates[:40]
-                    except (OllamaError, ValueError, TypeError, json.JSONDecodeError):
-                        pass
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
                 semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
                 semantic_map = (
@@ -628,7 +603,12 @@ class DatabaseAssistant:
                         if len(candidate_tables) >= 24:
                             break
                     context_payload["prior_semantic_question_dictionary"] = dictionary_entries
-                context_payload["database_wide_data_profile"] = profile_candidates
+                context_payload["database_wide_data_profile"] = (
+                    self._model_safe_profile_candidates(
+                        profile_candidates,
+                        allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
+                    )
+                )
                 context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(
                     profile_candidates, schema_snapshot
                 )
@@ -1499,6 +1479,31 @@ class DatabaseAssistant:
         return hostname in {"localhost", "127.0.0.1", "::1"}
 
     @staticmethod
+    def _model_safe_profile_candidates(candidates, allow_value_terms=False):
+        """Keep data-derived category tokens local unless Ollama is loopback."""
+        result = []
+        for table in candidates or []:
+            if not isinstance(table, dict):
+                continue
+            copied = dict(table)
+            columns = []
+            for column in table.get("columns", []):
+                if not isinstance(column, dict):
+                    continue
+                item = dict(column)
+                semantics = item.get("sample_value_semantics")
+                if isinstance(semantics, dict):
+                    semantics = dict(semantics)
+                    if not allow_value_terms:
+                        semantics.pop("observed_tokens", None)
+                        semantics.pop("observed_token_frequencies", None)
+                    item["sample_value_semantics"] = semantics
+                columns.append(item)
+            copied["columns"] = columns
+            result.append(copied)
+        return result
+
+    @staticmethod
     def _asks_document_lifecycle(question):
         """Detect document/process state and history questions without object-name assumptions."""
         normalized = (
@@ -1840,6 +1845,10 @@ class DatabaseAssistant:
                     if isinstance(column, dict)
                 ],
             })
+        compact_candidates = self._model_safe_profile_candidates(
+            compact_candidates,
+            allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
+        )
         all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
 
         prompt = {
