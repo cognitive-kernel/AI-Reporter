@@ -1577,6 +1577,110 @@ class DatabaseAssistant:
             "chart": None,
         }
 
+    @staticmethod
+    def _name_blind_discovery_projection(candidates, relationship_graph,
+                                         indirect_paths, sampled_relationships):
+        """Project database evidence to opaque IDs before it reaches the model.
+
+        Object names, SQL fragments, prior labels and semantic role taxonomies
+        are deliberately excluded. Data-derived profiles and relationship
+        validation facts remain available.
+        """
+        projected_tables = []
+        column_ids = {}
+        for table in candidates or []:
+            if not isinstance(table, dict):
+                continue
+            table_id = str(table.get("table_id") or "")
+            if not table_id:
+                continue
+            projected_columns = []
+            for index, column in enumerate(table.get("columns") or [], start=1):
+                if not isinstance(column, dict):
+                    continue
+                column_id = f"{table_id}:C{index:04d}"
+                original_name = str(column.get("column") or column.get("column_name") or "")
+                if original_name:
+                    column_ids[(table_id, original_name.casefold())] = column_id
+                projected_columns.append({
+                    "column_id": column_id,
+                    **{
+                        key: column[key] for key in (
+                            "data_type", "is_nullable", "is_identity",
+                            "sampled_rows", "sample_distinct_count",
+                            "sample_distinct_ratio", "sample_null_count",
+                            "sample_null_ratio", "sample_min", "sample_max",
+                            "sample_value_kinds", "sample_value_semantics",
+                            "sample_statistics", "sampled_value_patterns",
+                        ) if key in column
+                    },
+                })
+            projected_tables.append({
+                "table_id": table_id,
+                **{
+                    key: table[key] for key in (
+                        "column_count", "profiled_column_count", "sampled_rows",
+                        "approximate_row_count", "relationship_count",
+                        "profiling_error", "column_profile_truncated",
+                    ) if key in table
+                },
+                "columns": projected_columns,
+            })
+
+        def opaque_edge(edge):
+            if not isinstance(edge, dict):
+                return None
+            source_id = str(edge.get("from_table_id") or "")
+            target_id = str(edge.get("to_table_id") or "")
+            if not source_id or not target_id:
+                return None
+            source_column = (edge.get("from_table") or {}).get("column")
+            target_column = (edge.get("to_table") or {}).get("column")
+            return {
+                "from_table_id": source_id,
+                "to_table_id": target_id,
+                "from_column_id": column_ids.get((source_id, str(source_column).casefold()))
+                    if source_column is not None else None,
+                "to_column_id": column_ids.get((target_id, str(target_column).casefold()))
+                    if target_column is not None else None,
+                **{
+                    key: edge[key] for key in (
+                        "direction", "evidence_type", "verified", "confidence",
+                        "validation_status", "shared_distinct_value_count",
+                        "smaller_sample_coverage", "larger_sample_coverage",
+                    ) if key in edge
+                },
+            }
+
+        projected_graph = [
+            item for item in (opaque_edge(edge) for edge in relationship_graph or [])
+            if item is not None
+        ]
+        projected_samples = [
+            item for item in (opaque_edge(edge) for edge in sampled_relationships or [])
+            if item is not None
+        ]
+        projected_paths = []
+        for path in indirect_paths or []:
+            if not isinstance(path, dict):
+                continue
+            projected_paths.append({
+                key: path[key] for key in (
+                    "table_ids", "hop_count", "evidence_type",
+                    "evidence_types", "all_edges_verified",
+                ) if key in path
+            })
+        return {
+            "candidates": projected_tables,
+            "relationship_graph": projected_graph,
+            "indirect_relationship_paths": projected_paths,
+            "sampled_value_relationships": projected_samples,
+            "identity_mapping": {
+                "table_ids": sorted({item["table_id"] for item in projected_tables}),
+                "column_ids": sorted(column_ids.values()),
+            },
+        }
+
     def _discover_table_role(self, connection, question, snapshot):
         corrections = (
             self._semantic_memory_context(snapshot.get("source"))
@@ -1829,23 +1933,17 @@ class DatabaseAssistant:
             module_analysis=snapshot.get("module_analysis"),
         )
         relationship_graph = relationship_evidence["direct_relationships"]
-        compact_candidates = []
-        for candidate in selected_tables:
-            compact_candidates.append({
-                **candidate,
-                "semantic_tokens": [],
-                "columns": [
-                    {key: value for key, value in column.items()
-                     if key != "semantic_tokens"}
-                    for column in candidate.get("columns", [])[:40]
-                    if isinstance(column, dict)
-                ],
-            })
+        all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
+        opaque_evidence = self._name_blind_discovery_projection(
+            selected_tables,
+            relationship_graph,
+            relationship_evidence["indirect_paths"],
+            data_links,
+        )
         compact_candidates = self._model_safe_profile_candidates(
-            compact_candidates,
+            opaque_evidence["candidates"],
             allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
         )
-        all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
 
         prompt = {
             "question": question,
@@ -1856,31 +1954,13 @@ class DatabaseAssistant:
             "profiled_table_count": profile["profiled_table_count"],
             "total_table_count": profile["total_table_count"],
             "candidates": compact_candidates,
-            "prior_semantic_question_dictionary": dictionary_entries,
-            "relationship_graph": relationship_graph,
-            "indirect_relationship_paths": relationship_evidence["indirect_paths"],
-            "sampled_value_relationships": data_links,
-            "user_confirmed_semantic_corrections": corrections,
-            "unconstrained_relationships": __import__(
-                "app.analysis.unconstrained_relationships",
-                fromlist=["discover_unconstrained_relationships"],
-            ).discover_unconstrained_relationships(profile, candidate_ids, max_pairs=200),
-            "business_concept_hypotheses": [
-                item for item in all_concept_evidence.get("hypotheses", [])
-                if item.get("table_id") in candidate_ids
-            ],
-            "structural_role_hypotheses": [
-                item for item in (semantic_map.get("structural_role_evidence") or {}).get(
-                    "hypotheses", []
-                )
-                if item.get("table_id") in candidate_ids
-            ],
-            "data_shape_hypotheses": [
-                item for item in (semantic_map.get("data_shape_evidence") or {}).get(
-                    "hypotheses", []
-                )
-                if item.get("table_id") in candidate_ids
-            ],
+            "relationship_graph": opaque_evidence["relationship_graph"],
+            "indirect_relationship_paths": opaque_evidence["indirect_relationship_paths"],
+            "sampled_value_relationships": opaque_evidence["sampled_value_relationships"],
+            "identity_mapping": opaque_evidence["identity_mapping"],
+            "business_concept_hypotheses": [],
+            "structural_role_hypotheses": [],
+            "data_shape_hypotheses": [],
             "relationship_path_limits": {
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
@@ -1890,22 +1970,21 @@ class DatabaseAssistant:
                 "name-independent evidence. Schema, table and column names are opaque identifiers "
                 "only: do not use their words, spelling, or naming conventions as evidence of business "
                 "meaning. Use data types, sampled value patterns, distributions, row counts, "
-                "cardinality, query/module logic and validated relationships. Sampled-value overlaps between columns with "
+                "cardinality and independently validated relationships. Sampled-value overlaps between columns with "
                 "different names are independent probabilistic join evidence; consider them "
                 "alongside row shapes, cardinality, dates, measures and graph structure. "
                 "Interpret the requested meaning with open-vocabulary semantic reasoning; do not require "
                 "the question's words to occur in table or column names and do not use a fixed business-term "
                 "dictionary. Return JSON with role, operation, measures, dimensions, formula_components, "
-                "evidence_requirements, ambiguities, tables [{table_id,reason,confidence}], evidence, "
+                "evidence_requirements, ambiguities, tables [{table_id,reason,confidence}], and reference columns only by column_id; evidence, "
                 "and uncertainty. Describe measures and formula components as hypotheses unless independently "
                 "validated. Explicitly list missing evidence and unresolved alternative interpretations. "
                 "Confidence low/medium/high must describe support from supplied database evidence, not model "
                 "intuition. If evidence is insufficient return role unknown and empty tables. "
-                "Non-FK column-name/type matches are only probable hints, never proven joins; "
+                "Non-FK value overlaps are only probabilistic hints, never proven joins; "
                 "do not present them as verified relationships. Structural-role hypotheses "
                 "are unvalidated and must not be presented as confirmed business meaning. "
-                "Apply user_confirmed_semantic_corrections as human-confirmed labels for the "
-                "exact objects only; these labels override model hypotheses for those objects."
+                "Never infer meaning from object identifiers; return column references only as opaque column_id values."
             ),
         }
         try:
@@ -1916,8 +1995,7 @@ class DatabaseAssistant:
                     "as opaque identifiers, never as evidence of business meaning. Analyze actual "
                     "profiled data distributions, value patterns, row shapes, SQL types, sampled "
                     "value-overlap evidence, query/module logic and relationships. "
-                    "Apply user-confirmed semantic corrections only to the exact database objects; "
-                    "do not generalize a correction to other objects. "
+                    "Do not use schema, table, column, SQL module, prior dictionary, or human-label names; all object references are opaque IDs. "
                     "A sampled overlap is probabilistic, not a verified foreign key. "
                     "Infer the requested operation, measures, dimensions and possible formula components "
                     "using open-vocabulary semantics, not a fixed business taxonomy. Keep hypotheses separate "
@@ -2315,7 +2393,7 @@ class DatabaseAssistant:
             candidates = compact.get("candidates", [])
             changed = False
 
-            # First reduce column payloads but retain their names and SQL types.
+            # First reduce column payloads while preserving opaque IDs and data evidence.
             for item in candidates:
                 columns = item.get("columns", []) if isinstance(item, dict) else []
                 if len(columns) > 8:
@@ -2351,8 +2429,8 @@ class DatabaseAssistant:
                 if columns:
                     reduced_columns = [
                         {key: column.get(key) for key in
-                         ("column", "column_name", "data_type", "is_nullable",
-                          "semantic_tokens", "semantic_roles", "sample_value_kinds",
+                         ("column_id", "data_type", "is_nullable", "is_identity",
+                          "sample_value_kinds",
                           "sample_value_semantics", "sample_distinct_count",
                           "sample_distinct_ratio")
                          if key in column}
