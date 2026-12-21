@@ -1465,6 +1465,74 @@ class DatabaseAssistant:
         return asks_table and discovery_intent
 
     @staticmethod
+    def _name_blind_discovery_question(question, profile):
+        """Remove catalog identifiers from discovery text before any model call.
+
+        Qualified references are mapped to opaque table IDs. Unqualified names
+        are mapped only when unique; ambiguous identifiers are redacted rather
+        than arbitrarily associated with an object.
+        """
+        import re
+
+        replacements = {}
+        table_names = {}
+        column_names = {}
+        schema_names = set()
+
+        for table in (profile or {}).get("tables", []):
+            if not isinstance(table, dict):
+                continue
+            table_id = str(table.get("table_id") or "")
+            schema = str(table.get("schema") or "")
+            name = str(table.get("table") or "")
+            if not table_id:
+                continue
+            if schema:
+                schema_names.add(schema)
+            if name:
+                table_names.setdefault(name.casefold(), set()).add(table_id)
+            if schema and name:
+                qualified = f"{schema}.{name}"
+                replacements[qualified.casefold()] = table_id
+                replacements[f"[{schema}].[{name}]".casefold()] = table_id
+                replacements[f"[{schema}].{name}".casefold()] = table_id
+                replacements[f"{schema}.[{name}]".casefold()] = table_id
+
+            for index, column in enumerate(table.get("columns") or [], start=1):
+                if not isinstance(column, dict):
+                    continue
+                column_name = str(
+                    column.get("column") or column.get("column_name") or ""
+                )
+                if column_name:
+                    column_names.setdefault(column_name.casefold(), set()).add(
+                        f"{table_id}:C{index:04d}"
+                    )
+
+        for name, ids in table_names.items():
+            replacements[name] = (
+                next(iter(ids)) if len(ids) == 1
+                else "[AMBIGUOUS_TABLE_IDENTIFIER]"
+            )
+        for name, ids in column_names.items():
+            replacements[name] = (
+                next(iter(ids)) if len(ids) == 1
+                else "[AMBIGUOUS_COLUMN_IDENTIFIER]"
+            )
+        for schema in schema_names:
+            replacements.setdefault(schema.casefold(), "[SCHEMA_IDENTIFIER]")
+
+        result = str(question or "")
+        for identifier in sorted(replacements, key=len, reverse=True):
+            target = replacements[identifier]
+            pattern = re.compile(
+                rf"(?<![\\w]){re.escape(identifier)}(?![\\w])",
+                flags=re.IGNORECASE,
+            )
+            result = pattern.sub(lambda _match, value=target: value, result)
+        return result
+
+    @staticmethod
     def _ollama_endpoint_is_loopback(ollama):
         """Only send transient grouped lifecycle labels to a local Ollama endpoint."""
         base_url = str(getattr(ollama, "base_url", "") or "")
@@ -1779,6 +1847,10 @@ class DatabaseAssistant:
                 "data": {"profile": profile}, "chart": None,
             }
 
+        # Catalog identifiers are for local lookup/SQL only. The semantic model
+        # receives a question with any matching schema/table/column names redacted.
+        discovery_question = self._name_blind_discovery_question(question, profile)
+
         # Reuse the same evidence-ranked retrieval as ordinary SQL questions.
         candidate_limit = self._discovery_candidate_limit(profile)
         ranked_candidates = self._rank_profile_tables(
@@ -1798,7 +1870,7 @@ class DatabaseAssistant:
                 from app.analysis.open_vocabulary_retrieval import (
                     expand_question_terms, rank_profile_tables_by_terms,
                 )
-                expanded_terms = expand_question_terms(self.ollama, self.model, question)
+                expanded_terms = expand_question_terms(self.ollama, self.model, discovery_question)
             except (OllamaError, ValueError, TypeError, json.JSONDecodeError):
                 expanded_terms = []
         if expanded_terms:
@@ -1946,7 +2018,7 @@ class DatabaseAssistant:
         )
 
         prompt = {
-            "question": question,
+            "question": discovery_question,
             "analysis_method": profile["method"],
             "semantic_map_summary": semantic_map_summary,
             "search_scope": ("All indexed tables were profiled and ranked; detailed evidence is a bounded set of top structural candidates and their connected neighbors, not an exhaustive per-table payload."),
