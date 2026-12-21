@@ -166,7 +166,7 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
         raw_checks = raw_plan.get("checks", []) if isinstance(raw_plan, dict) else []
         safe_checks = []
         if isinstance(raw_checks, list):
-            for check in raw_checks[:24]:
+            for check in raw_checks[:12]:
                 if not isinstance(check, dict) or check.get("column_id") not in scoped_refs:
                     continue
                 metric = check.get("metric")
