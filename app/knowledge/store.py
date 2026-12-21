@@ -7,6 +7,11 @@ from pathlib import Path
 
 class KnowledgeStore:
     """Persists database metadata and reusable analysis results locally."""
+
+    # Semantic indexes for very large catalogs can exceed SQLite's per-value
+    # length limit. Keep the cache optional and bounded; analysis must continue
+    # even when an index is too large to persist.
+    MAX_CACHED_ANALYSIS_BYTES = 64 * 1024 * 1024
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -157,14 +162,18 @@ class KnowledgeStore:
 
     def save_cached_analysis(self, snapshot_id, cache_type, key, payload):
         digest = self._cache_key(key)
+        serialized = self._json(payload)
+        if len(serialized.encode("utf-8")) > self.MAX_CACHED_ANALYSIS_BYTES:
+            return False
         with self._connect() as db:
             db.execute(
                 "INSERT INTO analysis_cache(snapshot_id,cache_type,cache_key,payload,created_at) "
                 "VALUES(?,?,?,?,?) ON CONFLICT(snapshot_id,cache_type,cache_key) "
                 "DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at",
-                (snapshot_id, cache_type, digest, self._json(payload),
+                (snapshot_id, cache_type, digest, serialized,
                  datetime.now(timezone.utc).isoformat()),
             )
+        return True
 
 
     @staticmethod
