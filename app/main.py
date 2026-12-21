@@ -1,3 +1,4 @@
+import inspect
 import logging
 import threading
 import uuid
@@ -42,6 +43,14 @@ CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
 _scan_context = threading.local()
 _scan_jobs = {}
 _scan_jobs_lock = threading.Lock()
+
+
+def _profile_database(connection, snapshot):
+    profiler = DataProfiler()
+    method = profiler.profile
+    if "progress_callback" in inspect.signature(method).parameters:
+        return method(connection, snapshot, progress_callback=_scan_progress)
+    return method(connection, snapshot)
 
 
 def _scan_progress(event):
@@ -567,7 +576,7 @@ def scan_database(request: ConnectionRequest):
         # a failed scan must not leave a seemingly usable partial snapshot.
         scan_stage = "data_profiling"
         _scan_progress({"stage": scan_stage, "status": "running"})
-        profile = DataProfiler().profile(connection, snapshot, progress_callback=_scan_progress)
+        profile = _profile_database(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions
         scan_stage = "module_live_validation"
         _scan_progress({"stage": scan_stage, "status": "running"})
@@ -699,7 +708,7 @@ def scan_registered_source(source_id: str):
         )
         snapshot["source"] = _database_identity(profile)
         _scan_progress({"stage": "data_profiling", "status": "running"})
-        profile_data = DataProfiler().profile(connection, snapshot, progress_callback=_scan_progress)
+        profile_data = _profile_database(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
