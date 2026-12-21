@@ -1186,7 +1186,7 @@ def test_discovery_runs_live_aggregate_validation_for_selected_concept_hypothese
         timeout=17,
     )
 
-    assert calls == [({"concepts": {"sales": [{"table_id": "T1"}]}}, 17, 50)]
+    assert calls == [({"concepts": {"sales": [{"table_id": "T1", "column_ids": []}]}}, 17, 50)]
     assert result["business_concept_live_validation"]["candidate_count"] == 1
     assert result["business_concept_live_validation"]["validated_concept_count"] == 0
     assert result["business_concept_evidence"]["hypotheses"][0]["live_data_validation"] == {
