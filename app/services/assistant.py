@@ -2104,8 +2104,15 @@ class DatabaseAssistant:
                 "Interpret the requested meaning with open-vocabulary semantic reasoning; do not require "
                 "the question's words to occur in table or column names and do not use a fixed business-term "
                 "dictionary. Return JSON with role, operation, measures, dimensions, formula_components, "
-                "evidence_requirements, ambiguities, tables [{table_id,reason,confidence}], and reference columns only by column_id; evidence, "
-                "and uncertainty. Describe measures and formula components as hypotheses unless independently "
+                "evidence_requirements, ambiguities, tables [{table_id,reason,confidence}], and reference columns only by column_id. "
+                "Also return validation_plan: {checks:[{column_id,metric,operator,value}]} with up to 12 falsifiable, "
+                "domain-neutral statistical constraints derived from the proposed interpretation. Allowed metrics are "
+                "nonnull_ratio, distinct_ratio, min, max, mean, stddev; allowed operators are gte, lte, eq, between "
+                "(between uses lower and upper). Use only referenced opaque column IDs and numeric thresholds; "
+                "do not encode business labels, fixed role names, or assumptions based on object names. "
+                "If no meaningful independent statistical test can be stated, return an empty checks array. "
+                "These checks will be recomputed by SQL Server and may contradict your hypothesis. "
+                "State evidence and uncertainty. Describe measures and formula components as hypotheses unless independently "
                 "validated. Explicitly list missing evidence and unresolved alternative interpretations. "
                 "Confidence low/medium/high must describe support from supplied database evidence, not model "
                 "intuition. If evidence is insufficient return role unknown and empty tables. "
@@ -2215,6 +2222,7 @@ class DatabaseAssistant:
                 candidates[concept].append({
                     "table_id": table_id,
                     "column_ids": item.get("referenced_column_ids", []),
+                    "validation_plan": item.get("validation_plan", {}),
                 })
 
         if not candidates:
@@ -2260,6 +2268,10 @@ class DatabaseAssistant:
                     "status": result.get("status"),
                     "row_count": result.get("row_count"),
                     "column_evidence": result.get("column_evidence", []),
+                    "hypothesis_test_status": result.get("hypothesis_test_status"),
+                    "supporting_evidence": result.get("supporting_evidence", []),
+                    "contradicting_evidence": result.get("contradicting_evidence", []),
+                    "unresolved_checks": result.get("unresolved_checks", []),
                     "validation_scope": result.get("validation_scope"),
                     "validated_business_meaning": False,
                 }
