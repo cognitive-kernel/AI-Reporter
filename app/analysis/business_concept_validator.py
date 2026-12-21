@@ -297,6 +297,7 @@ def validate_business_concept_candidates(
                     }
                     measured_by_id[column["column_id"]] = stats
                     column_evidence.append({
+                        "role": "profiled_column",
                         "column_id": column["column_id"],
                         "column": column["name"],
                         "nonnull_count": nonnull,
