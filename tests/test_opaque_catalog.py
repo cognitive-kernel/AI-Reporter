@@ -76,5 +76,5 @@ def test_restore_sql_rejects_real_catalog_identifiers(snapshot):
 def test_restore_sql_rejects_real_schema_name(snapshot):
     catalog = OpaqueCatalog(snapshot)
     table_id = catalog.table_to_id[("secret_schema", "x9")]
-    with pytest.raises(OpaqueCatalogError, match="Schema reference is not opaque"):
+    with pytest.raises(OpaqueCatalogError, match="Schema reference is not an opaque identifier"):
         catalog.restore_sql(f"SELECT 1 FROM secret_schema.{table_id}")

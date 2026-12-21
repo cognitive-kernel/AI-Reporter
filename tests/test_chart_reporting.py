@@ -1,15 +1,31 @@
+import json
+
+from app.analysis.opaque_catalog import OpaqueCatalog
 from app.services.assistant import DatabaseAssistant
 
 
 class FakeOllama:
-    def __init__(self):
+    def __init__(self, snapshot):
+        self.catalog = OpaqueCatalog(snapshot)
         self.replies = [
             '{"sql":"SELECT category, total FROM dbo.Report","explanation":"","chart":{"type":"bar","title":"Totals","x_key":"category","y_key":"total"}}',
             "گزارش آماده است"
         ]
 
     def chat(self, model, messages, response_format=None, **kwargs):
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        try:
+            payload = json.loads(reply)
+        except json.JSONDecodeError:
+            return reply
+        if isinstance(payload.get("sql"), str):
+            payload["sql"] = self.catalog.anonymize(payload["sql"])
+        chart = payload.get("chart")
+        if isinstance(chart, dict):
+            for key in ("x_key", "y_key"):
+                if isinstance(chart.get(key), str):
+                    chart[key] = self.catalog.anonymize(chart[key])
+        return json.dumps(payload, ensure_ascii=False)
 
 
 class FakeCursor:
@@ -38,7 +54,7 @@ def test_assistant_returns_validated_chart_specification():
             {"schema_name": "dbo", "object_name": "Report", "column_name": "total"}
         ]
     }}
-    result = DatabaseAssistant(FakeOllama(), "local-model").answer(
+    result = DatabaseAssistant(FakeOllama(snapshot), "local-model").answer(
         FakeConnection(), "گزارش ستونی", snapshot
     )
     assert result["chart"] == {
