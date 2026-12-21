@@ -6,6 +6,7 @@ the assistant, while the requested concept must be inferred from the current
 question and the profiled database evidence, then independently validated.
 """
 from collections import defaultdict
+import math
 
 
 def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
@@ -155,8 +156,39 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
             "measures": analysis.get("measures", []),
             "dimensions": analysis.get("dimensions", []),
             "formula_components": analysis.get("formula_components", []),
+            "validation_plan": (
+                candidate.get("validation_plan")
+                or analysis.get("validation_plan", {})
+            ),
         })
         scoped_refs = sorted(item for item in candidate_refs if item in valid_column_ids)
+        raw_plan = candidate.get("validation_plan") or analysis.get("validation_plan") or {}
+        raw_checks = raw_plan.get("checks", []) if isinstance(raw_plan, dict) else []
+        safe_checks = []
+        if isinstance(raw_checks, list):
+            for check in raw_checks[:24]:
+                if not isinstance(check, dict) or check.get("column_id") not in scoped_refs:
+                    continue
+                metric = check.get("metric")
+                operator = check.get("operator")
+                if metric not in {"nonnull_ratio", "distinct_ratio", "min", "max", "mean", "stddev"}:
+                    continue
+                if operator not in {"gte", "lte", "eq", "between"}:
+                    continue
+                safe = {"column_id": check["column_id"], "metric": metric, "operator": operator}
+                values = (
+                    (("lower", check.get("lower")), ("upper", check.get("upper")))
+                    if operator == "between" else (("value", check.get("value")),)
+                )
+                valid = True
+                for key, value in values:
+                    if (isinstance(value, bool) or not isinstance(value, (int, float))
+                            or not math.isfinite(float(value))):
+                        valid = False
+                        break
+                    safe[key] = float(value)
+                if valid and (operator != "between" or safe["lower"] <= safe["upper"]):
+                    safe_checks.append(safe)
         hypothesis = {
             "concept": role.strip(),
             "table_id": table_id,
@@ -165,6 +197,7 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
             "reason": str(candidate.get("reason") or "")[:1000],
             "confidence": candidate.get("confidence"),
             "evidence_requirements": analysis.get("evidence_requirements", []),
+            "validation_plan": {"checks": safe_checks},
             "ambiguities": analysis.get("ambiguities", []),
             "validated": False,
             "validated_business_meaning": False,
