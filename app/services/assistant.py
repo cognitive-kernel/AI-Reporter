@@ -493,10 +493,35 @@ class DatabaseAssistant:
                     approved_business_rules_context
                 )
                 profile_candidates = self._rank_profile_tables(profile, question, limit=12)
-                # Dense retrieval complements structural and lexical evidence.
+                # Dense retrieval complements structural evidence without reading object names.
                 profile_candidates = self._augment_profile_candidates_with_embeddings(
                     profile, question, profile_candidates, limit=30
                 )
+                # Match question vocabulary against repeated lexical evidence extracted
+                # from actual categorical values; model terms never select object IDs.
+                if isinstance(self.ollama, OllamaClient):
+                    try:
+                        from app.analysis.open_vocabulary_retrieval import (
+                            expand_question_terms, rank_profile_tables_by_terms,
+                        )
+                        expanded_terms = expand_question_terms(
+                            self.ollama, self.model, question
+                        )
+                        value_candidates = rank_profile_tables_by_terms(
+                            profile, expanded_terms, limit=30
+                        )
+                        known_ids = {
+                            str(item.get("table_id")) for item in profile_candidates
+                            if item.get("table_id")
+                        }
+                        for candidate in value_candidates:
+                            table_id = str(candidate.get("table_id") or "")
+                            if table_id and table_id not in known_ids:
+                                profile_candidates.append(candidate)
+                                known_ids.add(table_id)
+                        profile_candidates = profile_candidates[:40]
+                    except (OllamaError, ValueError, TypeError, json.JSONDecodeError):
+                        pass
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
                 semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
                 semantic_map = (
