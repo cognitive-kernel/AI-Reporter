@@ -1,4 +1,6 @@
 import logging
+import threading
+import uuid
 from pathlib import Path
 from typing import Literal
 
@@ -33,7 +35,104 @@ preferences = SettingsStore(settings.knowledge_db_path)
 sources = SourceRegistry(settings.knowledge_db_path)
 source_credentials = CredentialStore()
 STATIC_DIR = Path(__file__).parent / "static"
+
 CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
+
+# Scan jobs and progress are intentionally process-local and are never persisted.
+_scan_context = threading.local()
+_scan_jobs = {}
+_scan_jobs_lock = threading.Lock()
+
+
+def _scan_progress(event):
+    callback = getattr(_scan_context, "progress_callback", None)
+    if callback:
+        callback(event)
+
+
+def _update_scan_job(job_id, event):
+    with _scan_jobs_lock:
+        job = _scan_jobs.get(job_id)
+        if not job:
+            return
+        if event.get("table_queue") is not None:
+            job["remaining_tables"] = list(event["table_queue"])
+            job["total_tables"] = int(event.get("total_tables") or len(job["remaining_tables"]))
+        current = event.get("current_table")
+        if current:
+            remaining = job.get("remaining_tables", [])
+            try:
+                remaining.remove(current)
+            except ValueError:
+                if remaining:
+                    remaining.pop(0)
+            job.setdefault("checked_tables", []).append(current)
+        job.update({
+            key: value for key, value in event.items()
+            if key not in {"table_queue", "current_table"}
+        })
+        job["checked_table_count"] = len(job.get("checked_tables", []))
+        job["remaining_table_count"] = len(job.get("remaining_tables", []))
+        job["updated"] = __import__("time").time()
+
+
+def _run_scan_job(job_id, runner):
+    def publish(event):
+        _update_scan_job(job_id, event)
+    _scan_context.progress_callback = publish
+    try:
+        publish({"stage": "starting", "status": "running"})
+        result = runner()
+        with _scan_jobs_lock:
+            if job_id in _scan_jobs:
+                _scan_jobs[job_id].update({
+                    "status": "completed", "stage": "completed",
+                    "result": result, "error": None,
+                })
+    except Exception as exc:
+        detail = getattr(exc, "detail", None)
+        with _scan_jobs_lock:
+            if job_id in _scan_jobs:
+                _scan_jobs[job_id].update({
+                    "status": "failed", "stage": "failed",
+                    "error": str(detail or exc), "error_type": type(exc).__name__,
+                })
+    finally:
+        _scan_context.progress_callback = None
+
+
+def _start_scan_job(runner):
+    job_id = uuid.uuid4().hex
+    with _scan_jobs_lock:
+        # Keep only a small, recent in-memory window; no scan history is written.
+        completed = [
+            key for key, value in _scan_jobs.items()
+            if value.get("status") in {"completed", "failed"}
+        ]
+        for key in completed[:-8]:
+            _scan_jobs.pop(key, None)
+        _scan_jobs[job_id] = {
+            "job_id": job_id, "status": "queued", "stage": "queued",
+            "checked_tables": [], "remaining_tables": [],
+            "checked_table_count": 0, "remaining_table_count": 0,
+            "total_tables": 0, "updated": __import__("time").time(),
+        }
+    threading.Thread(
+        target=_run_scan_job, args=(job_id, runner), daemon=True,
+        name="ai-reporter-scan-" + job_id[:8],
+    ).start()
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/scan-jobs/{job_id}")
+def get_scan_job(job_id: str):
+    with _scan_jobs_lock:
+        job = _scan_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="اسکن موردنظر پیدا نشد یا منقضی شده است.")
+        return dict(job)
+
+
 
 
 class ConnectionRequest(BaseModel):
