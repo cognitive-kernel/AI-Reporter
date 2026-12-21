@@ -125,7 +125,7 @@ def test_validator_accepts_new_concept_without_claiming_its_business_meaning():
     assert item["validated"] is False
     assert item["concept_role_mapping_available"] is False
     assert item["validation_scope"] == (
-        "candidate_table_row_presence_and_profiled_column_coverage_only"
+        "row_presence_and_column_coverage_only_not_semantic_truth"
     )
     assert {column["role"] for column in item["column_evidence"]} == {
         "profiled_column"
