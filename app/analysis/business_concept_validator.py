@@ -14,8 +14,9 @@ _NUMERIC_TYPES = {
     "tinyint", "smallint", "int", "bigint", "decimal", "numeric",
     "money", "smallmoney", "float", "real",
 }
-_DATE_TYPES = {
-    "date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time",
+_NONCOMPARABLE_TYPES = {
+    "text", "ntext", "image", "xml", "geography", "geometry",
+    "hierarchyid", "sql_variant",
 }
 _ALLOWED_METRICS = {
     "nonnull_ratio", "distinct_ratio", "min", "max", "mean", "stddev",
@@ -227,17 +228,27 @@ def validate_business_concept_candidates(
             allowed_ids = {item["column_id"] for item in selected}
             checks = _validated_plan(candidate.get("validation_plan"), allowed_ids)
             projection = ["COUNT_BIG(*) AS [row_count]"]
-            extended_ids = {check["column_id"] for check in checks}
+            selected_by_id = {item["column_id"]: item for item in selected}
+            distinct_ids = {
+                check["column_id"] for check in checks
+                if check["metric"] == "distinct_ratio"
+                and selected_by_id[check["column_id"]]["data_type"] not in _NONCOMPARABLE_TYPES
+            }
+            numeric_stat_ids = {
+                check["column_id"] for check in checks
+                if check["metric"] in {"min", "max", "mean", "stddev"}
+                and selected_by_id[check["column_id"]]["data_type"] in _NUMERIC_TYPES
+            }
+            extended_ids = distinct_ids | numeric_stat_ids
             for column_index, column in enumerate(selected):
                 quoted = _quote(column["name"])
                 prefix = f"c{column_index:03d}"
                 projection.extend([
                     f"SUM(CASE WHEN {quoted} IS NULL THEN CONVERT(bigint,0) ELSE CONVERT(bigint,1) END) AS [{prefix}_nonnull]",
                 ])
-                if column["column_id"] in extended_ids:
+                if column["column_id"] in distinct_ids:
                     projection.append(f"COUNT(DISTINCT {quoted}) AS [{prefix}_distinct]")
-                    data_type = column["data_type"]
-                    if data_type in _NUMERIC_TYPES:
+                if column["column_id"] in numeric_stat_ids:
                         projection.extend([
                             f"MIN(TRY_CONVERT(float,{quoted})) AS [{prefix}_min]",
                             f"MAX(TRY_CONVERT(float,{quoted})) AS [{prefix}_max]",
@@ -265,16 +276,16 @@ def validate_business_concept_candidates(
                     offset += 1
                     distinct = None
                     numeric_stats = {}
-                    if column["column_id"] in extended_ids:
+                    if column["column_id"] in distinct_ids:
                         distinct = int(row[offset] or 0)
                         offset += 1
-                        if column["data_type"] in _NUMERIC_TYPES:
-                            for metric in ("min", "max", "mean", "stddev"):
-                                value = row[offset]
-                                offset += 1
-                                numeric_stats[metric] = (
-                                    _finite_number(value) if value is not None else None
-                                )
+                    if column["column_id"] in numeric_stat_ids:
+                        for metric in ("min", "max", "mean", "stddev"):
+                            value = row[offset]
+                            offset += 1
+                            numeric_stats[metric] = (
+                                _finite_number(value) if value is not None else None
+                            )
                     stats = {
                         "nonnull_count": nonnull,
                         "nonnull_ratio": nonnull / row_count if row_count else 0.0,
@@ -292,7 +303,7 @@ def validate_business_concept_candidates(
                         "nonnull_ratio": stats["nonnull_ratio"],
                         **({"distinct_count": distinct,
                             "distinct_ratio": stats["distinct_ratio"]}
-                           if column["column_id"] in extended_ids else {}),
+                           if column["column_id"] in distinct_ids else {}),
                         **numeric_stats,
                     })
 
