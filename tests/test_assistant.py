@@ -2050,3 +2050,18 @@ def test_data_derived_value_terms_are_withheld_from_nonlocal_model_context():
     assert remote_semantics["value_shape"] == {"sample_count": 8}
     assert local_semantics["observed_tokens"] == ["approved"]
     assert candidates[0]["columns"][0]["sample_value_semantics"]["observed_tokens"] == ["approved"]
+
+
+def test_parse_ignores_auxiliary_model_fields():
+    payload = DatabaseAssistant._parse(json.dumps({
+        "sql": "SELECT 1",
+        "explanation": "ok",
+        "reasoning": "auxiliary model output",
+        "metadata": {"provider": "ollama"},
+    }))
+    assert payload == {"sql": "SELECT 1", "explanation": "ok"}
+
+
+def test_parse_rejects_json_without_supported_planner_fields():
+    with pytest.raises(AssistantError, match="invalid structure"):
+        DatabaseAssistant._parse(json.dumps({"reasoning": "not a planner response"}))
