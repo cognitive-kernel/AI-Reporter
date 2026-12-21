@@ -76,7 +76,8 @@ def _validated_plan(plan, allowed_column_ids):
         metric = item.get("metric")
         operator = item.get("operator")
         if (not isinstance(column_id, str) or column_id not in allowed_column_ids
-                or metric not in _ALLOWED_METRICS or operator not in _ALLOWED_OPERATORS):
+                or not isinstance(metric, str) or metric not in _ALLOWED_METRICS
+                or not isinstance(operator, str) or operator not in _ALLOWED_OPERATORS):
             continue
         check = {"column_id": column_id, "metric": metric, "operator": operator}
         if operator == "between":
@@ -226,14 +227,14 @@ def validate_business_concept_candidates(
             allowed_ids = {item["column_id"] for item in selected}
             checks = _validated_plan(candidate.get("validation_plan"), allowed_ids)
             projection = ["COUNT_BIG(*) AS [row_count]"]
-            aliases = {}
+            extended_ids = {check["column_id"] for check in checks}
             for column_index, column in enumerate(selected):
                 quoted = _quote(column["name"])
                 prefix = f"c{column_index:03d}"
                 projection.extend([
                     f"SUM(CASE WHEN {quoted} IS NULL THEN CONVERT(bigint,0) ELSE CONVERT(bigint,1) END) AS [{prefix}_nonnull]",
                 ])
-                if checks:
+                if column["column_id"] in extended_ids:
                     projection.append(f"COUNT(DISTINCT {quoted}) AS [{prefix}_distinct]")
                     data_type = column["data_type"]
                     if data_type in _NUMERIC_TYPES:
@@ -265,7 +266,7 @@ def validate_business_concept_candidates(
                     offset += 1
                     distinct = None
                     numeric_stats = {}
-                    if checks:
+                    if column["column_id"] in extended_ids:
                         distinct = int(row[offset] or 0)
                         offset += 1
                         if column["data_type"] in _NUMERIC_TYPES:
@@ -292,7 +293,7 @@ def validate_business_concept_candidates(
                         "nonnull_ratio": stats["nonnull_ratio"],
                         **({"distinct_count": distinct,
                             "distinct_ratio": stats["distinct_ratio"]}
-                           if checks else {}),
+                           if column["column_id"] in extended_ids else {}),
                         **numeric_stats,
                     })
 
