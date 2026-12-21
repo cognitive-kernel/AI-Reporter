@@ -164,7 +164,7 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
             "concept": role.strip(),
             "table_id": table_id,
             "operation": analysis.get("operation"),
-            "measure_column_ids": scoped_refs,
+            "referenced_column_ids": scoped_refs,
             "reason": str(candidate.get("reason") or "")[:1000],
             "confidence": candidate.get("confidence"),
             "evidence_requirements": analysis.get("evidence_requirements", []),
