@@ -99,7 +99,7 @@ def test_open_vocabulary_hypotheses_preserve_unrecognized_concept_and_valid_opaq
     hypothesis = result["hypotheses"][0]
     assert hypothesis["concept"] == "an unfamiliar domain concept"
     assert hypothesis["table_id"] == "T00007"
-    assert hypothesis["measure_column_ids"] == ["T00007:C0001"]
+    assert hypothesis["referenced_column_ids"] == ["T00007:C0001"]
     assert hypothesis["validated"] is False
     assert result["validated_concept_count"] == 0
 
