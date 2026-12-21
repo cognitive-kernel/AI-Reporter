@@ -3,7 +3,7 @@
 VERSION = "semantic_map_v8"
 
 
-def build_semantic_map(profile, snapshot=None, ollama=None, model=None):
+def build_semantic_map(profile, snapshot=None, ollama=None, model=None, progress_callback=None):
     """Build a reusable evidence index without retaining raw sampled cell values."""
     profile = profile if isinstance(profile, dict) else {}
     identities = profile.get("table_identity_map", {})
@@ -49,7 +49,7 @@ def build_semantic_map(profile, snapshot=None, ollama=None, model=None):
     from app.analysis.structural_roles import discover_structural_roles
     from app.analysis.data_shape_roles import discover_data_shape_roles
 
-    concepts = discover_business_concepts(profile, snapshot, ollama=ollama, model=model)
+    concepts = discover_business_concepts(profile, snapshot, ollama=ollama, model=model, progress_callback=progress_callback)
     structural = discover_structural_roles(profile, snapshot)
     data_shapes = discover_data_shape_roles(profile)
     from app.analysis.document_lifecycle import discover_document_lifecycle

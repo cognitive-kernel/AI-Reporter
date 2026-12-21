@@ -575,3 +575,21 @@ def test_deep_profile_extracts_value_terms_for_opaque_text_only_table():
     assert "x_01" not in semantics["observed_tokens"]
     assert result["raw_values_disclosed"] is False
     assert "closed" not in semantics["observed_tokens"]
+
+
+def test_profiler_emits_ephemeral_table_queue_and_per_table_progress():
+    events = []
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "first"},
+            {"schema_name": "s", "table_name": "second"},
+        ],
+        "columns": [],
+        "foreign_keys": [],
+    }}
+    DataProfiler().profile(FakeConnection(), snapshot, progress_callback=events.append)
+    assert events[0]["stage"] == "data_profiling"
+    assert events[0]["table_queue"] == ["s.first", "s.second"]
+    assert [item["current_table"] for item in events if "current_table" in item] == ["s.first", "s.second"]
+    assert [item["processed_tables"] for item in events if "current_table" in item] == [1, 2]
+    assert [item["completed_table"] for item in events if "completed_table" in item] == ["s.first", "s.second"]

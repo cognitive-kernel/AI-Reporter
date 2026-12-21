@@ -13,7 +13,7 @@ button.secondary{background:#596579}button.danger{background:#a33b3b}button:disa
 pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;border-radius:8px;direction:ltr;text-align:left}
 .muted{color:#667085;font-size:13px}table{border-collapse:collapse;width:100%;display:block;overflow:auto;margin-top:12px}td,th{border:1px solid #dce2eb;padding:8px;text-align:right;white-space:nowrap}
 #answer{line-height:2;white-space:pre-wrap}.scan-summary{margin-top:14px}.scan-summary table{display:table;table-layout:auto}.scan-summary th{background:#eef2f7}.scan-summary td,.scan-summary th{white-space:normal}.scan-section{margin:14px 0}.scan-section h3{margin-bottom:6px}.chart-wrap{width:100%;overflow:auto}.chart-wrap svg{max-width:100%;height:auto;min-width:420px}
-.status{padding:8px 0;color:#365b42}.actions{display:flex;flex-wrap:wrap;gap:8px}
+.status{padding:8px 0;color:#365b42}.actions{display:flex;flex-wrap:wrap;gap:8px}.scan-live{margin:12px 0;padding:12px;border:1px solid #dce2eb;border-radius:8px;background:#fbfcfe}.scan-live pre{max-height:260px;overflow:auto;white-space:pre-wrap;direction:rtl;text-align:right}.scan-live progress{width:100%;height:16px}
 </style></head>
 <body>
 <h1>AI-Reporter</h1>
@@ -94,6 +94,39 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 <script>
 const $=id=>document.getElementById(id);
 const fields=['host','port','database','username','driver','model','ollama_base_url','ollama_timeout_seconds','sql_query_timeout_seconds','sql_max_rows'];
+async function runScanJob(startPath,targetId,body){
+ const root=$(targetId);root.replaceChildren();
+ const details=document.createElement('details');details.className='scan-live';details.open=true;
+ const summary=document.createElement('summary');summary.textContent='پیشرفت زنده اسکن (برای مخفی‌کردن یا نمایش کلیک کنید)';
+ const status=document.createElement('p');status.className='status';status.textContent='در حال آماده‌سازی...';
+ const progress=document.createElement('progress');progress.max=100;progress.value=0;
+ const output=document.createElement('pre');output.textContent='در انتظار شروع...';
+ details.append(summary,status,progress,output);root.append(details);
+ try{
+  const started=await api(startPath,body);
+  let state;
+  while(true){
+   await new Promise(resolve=>setTimeout(resolve,900));
+   state=await api('/api/scan-jobs/'+encodeURIComponent(started.job_id));
+   const checked=state.checked_tables||[],remaining=state.remaining_tables||[];
+   const total=Number(state.total_tables)||0,done=Number(state.checked_table_count)||checked.length;
+   const pct=total?Math.min(100,Math.round(done*100/total)):0;
+   progress.value=pct;
+   const stages={queued:'در صف اجرا',starting:'شروع اسکن',catalog_inspection:'بررسی ساختار دیتابیس',constraint_validation:'بررسی قیود',data_profiling:'نمونه‌برداری و پروفایل داده‌ها',module_live_validation:'اعتبارسنجی Viewها',semantic_map_and_concept_inference:'استنتاج مفاهیم با Ollama',concept_inference:'استنتاج مفاهیم با Ollama',independent_hypothesis_validation:'آزمایش مستقل فرضیه‌ها',snapshot_persistence:'ذخیره نتیجه اسکن',business_rule_discovery:'کشف قواعد داده',profile_cache_persistence:'ذخیره پروفایل',semantic_map_cache_persistence:'ذخیره نقشه معنایی',completed:'اسکن تکمیل شد',failed:'اسکن ناموفق'};
+   status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+(state.current_table?' | جدول در حال بررسی: '+state.current_table:'')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
+   const checkedText=checked.slice(-150).map((name,index)=>(Math.max(1,checked.length-149)+index)+'. ✓ '+name).join('\n');
+   const remainingText=remaining.slice(0,150).map((name,index)=>(done+index+1)+'. ○ '+name).join('\n');
+   const inference=state.total_batches?('\n\nبسته‌های استنتاج: '+(state.completed_batches||0)+' از '+state.total_batches+' | فرضیه‌ها: '+(state.hypothesis_count||0)):'';
+   output.textContent='جدول‌های بررسی‌شده ('+checked.length+'):\n'+(checkedText||'هنوز جدولی بررسی نشده است.')+'\n\nجدول‌های باقی‌مانده ('+remaining.length+'):\n'+(remainingText||'همه جدول‌های پروفایل‌شده بررسی شده‌اند.')+inference;
+   if(state.status==='completed'){
+    root.replaceChildren();renderScanResult(state.result,targetId);
+    if(targetId==='scanResult')$('loadBusinessRuleCandidates').click();
+    return state.result;
+   }
+   if(state.status==='failed')throw Error(state.error||'اسکن ناموفق بود.');
+  }
+ }catch(e){root.textContent='خطا در اسکن: '+e.message;throw e}
+}
 async function api(path,body,method){const r=await fetch(path,{method:method||(body?'POST':'GET'),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const raw=await r.text();let data;try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||('پاسخ غیر JSON از سرور (HTTP '+r.status+')')}}if(!r.ok)throw Error(data.detail||data.message||('خطای درخواست (HTTP '+r.status+')'));return data}
 function credentials(){return {host:$('host').value,port:Number($('port').value),database:$('database').value,username:$('username').value,password:$('password').value||null,driver:$('driver').value}}
 function settingsPayload(){const v={...credentials()};delete v.password;for(const id of ['model','ollama_base_url','ollama_timeout_seconds','sql_query_timeout_seconds','sql_max_rows'])v[id]=id==='model'?$(id).value:Number($(id).value)||$(id).value;v.encrypt=$('encrypt').checked;v.trust_server_certificate=$('trust_server_certificate').checked;v.password=$('password').value||null;return v}
@@ -412,10 +445,8 @@ $('multiSourceReport').onclick=async()=>{
 };
 $('scanSource').onclick=async()=>{
  try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
-  $('sourceScanResult').textContent='در حال اسکن منبع...';
-  const result=await api('/api/sources/'+encodeURIComponent(source.source_id)+'/scan',{});
-  renderScanResult(result,'sourceScanResult');
- }catch(e){$('sourceScanResult').textContent=e.message}
+  await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs','sourceScanResult',{});
+ }catch(e){}
 };
 $('saveSettings').onclick=async()=>{try{const r=await api('/api/settings',settingsPayload(),'PUT');$('password').value='';$('settingsResult').textContent=r.saved?'تنظیمات ذخیره شد؛ رمز عبور فقط در مخزن امن سیستم‌عامل نگهداری می‌شود.':''}catch(e){$('settingsResult').textContent=e.message}};
 $('deleteSettings').onclick=async()=>{if(!confirm('تمام تنظیمات ذخیره‌شده و رمز عبور حذف شود؟'))return;try{await api('/api/settings',null,'DELETE');$('password').value='';$('settingsResult').textContent='تنظیمات حذف شد.'}catch(e){$('settingsResult').textContent=e.message}};
@@ -430,7 +461,7 @@ const section=document.createElement('div');section.className='scan-section';con
 const areas=document.createElement('div');areas.className='scan-section';const ah=document.createElement('h3');ah.textContent='جزئیات اطلاعات اسکن‌شده';areas.append(ah);const at=document.createElement('table'),ab=document.createElement('tbody');Object.entries(r.catalog_counts||{}).forEach(([name,count])=>{const tr=document.createElement('tr'),a=document.createElement('td'),b=document.createElement('td');a.textContent=name;b.textContent=Number(count).toLocaleString('fa-IR');tr.append(a,b);ab.append(tr)});at.append(ab);areas.append(at);wrap.append(areas);
 const coverage=document.createElement('p');coverage.className='muted';coverage.textContent='بخش‌های ناموفق: '+(r.coverage?.unavailable_count??0)+' | شناسه نسخه اسکن: '+r.snapshot_id;wrap.append(coverage);
 if(r.coverage?.limitations?.length){const list=document.createElement('ul');r.coverage.limitations.forEach(item=>{const li=document.createElement('li');if(typeof item==='string'){li.textContent=item}else if(item&&typeof item==='object'){const detail=item.detail||item.message||item.description||item.code||'محدودیت نامشخص';const areas=Array.isArray(item.areas)&&item.areas.length?' | '+item.areas.join('، '):'';const count=Number.isFinite(item.count)?' | تعداد: '+item.count:'';li.textContent=(item.code?'['+item.code+'] ':'')+detail+areas+count}else{li.textContent=String(item??'')}list.append(li)});wrap.append(list)}root.append(wrap)}
-$('scan').onclick=async()=>{try{$('scanResult').textContent='در حال اسکن...';const r=await api('/api/database/scan',credentials());renderScanResult(r);$('loadBusinessRuleCandidates').click()}catch(e){$('scanResult').textContent=e.message}};
+$('scan').onclick=async()=>{try{await runScanJob('/api/database/scan-jobs','scanResult',credentials())}catch(e){}};
 $('ask').onclick=async()=>{try{
  $('answer').textContent='در حال تهیه گزارش...';$('chart').innerHTML='';$('data').innerHTML='';
  const source=selectedSource();

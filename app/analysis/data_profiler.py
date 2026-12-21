@@ -288,7 +288,7 @@ class DataProfiler:
         self.excluded_types = (set(EXCLUDED_TYPES) if excluded_types is None
                                else {str(value).casefold() for value in excluded_types})
 
-    def profile(self, connection, snapshot):
+    def profile(self, connection, snapshot, progress_callback=None):
         catalog = snapshot.get("catalog", {})
         tables = catalog.get("table_details", [])
         columns = catalog.get("columns", [])
@@ -315,6 +315,15 @@ class DataProfiler:
         started_at = time.monotonic()
         processed_table_count = 0
         budget_exhausted = False
+        if progress_callback:
+            progress_callback({
+                "stage": "data_profiling",
+                "table_queue": [
+                    f"{item.get('schema_name') or ''}.{item.get('table_name') or ''}"
+                    for item in tables[:self.max_tables]
+                ],
+                "total_tables": min(len(tables), self.max_tables),
+            })
         if tables:
             connection.timeout = self.query_timeout_seconds
         cursor = connection.cursor() if tables else None
@@ -326,6 +335,13 @@ class DataProfiler:
                 processed_table_count = table_index
                 schema = str(table.get("schema_name") or "")
                 name = str(table.get("table_name") or "")
+                if progress_callback:
+                    progress_callback({
+                        "stage": "data_profiling",
+                        "current_table": f"{schema}.{name}",
+                        "processed_tables": table_index,
+                        "total_tables": min(len(tables), self.max_tables),
+                    })
                 table_columns = by_table.get((schema.casefold(), name.casefold()), [])
                 if not schema or not name:
                     continue
@@ -404,6 +420,8 @@ class DataProfiler:
                             "error": type(exc).__name__,
                         })
 
+                if progress_callback:
+                    progress_callback({"stage": "data_profiling", "completed_table": f"{schema}.{name}", "processed_tables": table_index, "total_tables": min(len(tables), self.max_tables)})
                 relationship_count = links[(schema.casefold(), name.casefold())]
                 row_estimate = table.get("approximate_row_count")
                 profiles.append({

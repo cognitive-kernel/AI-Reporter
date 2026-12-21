@@ -1,4 +1,7 @@
+import inspect
 import logging
+import threading
+import uuid
 from pathlib import Path
 from typing import Literal
 
@@ -33,7 +36,115 @@ preferences = SettingsStore(settings.knowledge_db_path)
 sources = SourceRegistry(settings.knowledge_db_path)
 source_credentials = CredentialStore()
 STATIC_DIR = Path(__file__).parent / "static"
+
 CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
+
+# Scan jobs and progress are intentionally process-local and are never persisted.
+_scan_context = threading.local()
+_scan_jobs = {}
+_scan_jobs_lock = threading.Lock()
+
+
+def _profile_database(connection, snapshot):
+    profiler = DataProfiler()
+    method = profiler.profile
+    if "progress_callback" in inspect.signature(method).parameters:
+        return method(connection, snapshot, progress_callback=_scan_progress)
+    return method(connection, snapshot)
+
+
+def _scan_progress(event):
+    callback = getattr(_scan_context, "progress_callback", None)
+    if callback:
+        callback(event)
+
+
+def _update_scan_job(job_id, event):
+    with _scan_jobs_lock:
+        job = _scan_jobs.get(job_id)
+        if not job:
+            return
+        if event.get("table_queue") is not None:
+            job["remaining_tables"] = list(event["table_queue"])
+            job["total_tables"] = int(event.get("total_tables") or len(job["remaining_tables"]))
+        current = event.get("current_table")
+        if current:
+            job["current_table"] = current
+        completed = event.get("completed_table")
+        if completed:
+            remaining = job.get("remaining_tables", [])
+            try:
+                remaining.remove(completed)
+            except ValueError:
+                pass
+            job.setdefault("checked_tables", []).append(completed)
+            job["current_table"] = None
+        job.update({
+            key: value for key, value in event.items()
+            if key not in {"table_queue", "current_table"}
+        })
+        job["checked_table_count"] = len(job.get("checked_tables", []))
+        job["remaining_table_count"] = len(job.get("remaining_tables", []))
+        job["updated"] = __import__("time").time()
+
+
+def _run_scan_job(job_id, runner):
+    def publish(event):
+        _update_scan_job(job_id, event)
+    _scan_context.progress_callback = publish
+    try:
+        publish({"stage": "starting", "status": "running"})
+        result = runner()
+        with _scan_jobs_lock:
+            if job_id in _scan_jobs:
+                _scan_jobs[job_id].update({
+                    "status": "completed", "stage": "completed",
+                    "result": result, "error": None,
+                })
+    except Exception as exc:
+        detail = getattr(exc, "detail", None)
+        with _scan_jobs_lock:
+            if job_id in _scan_jobs:
+                _scan_jobs[job_id].update({
+                    "status": "failed", "stage": "failed",
+                    "error": str(detail or exc), "error_type": type(exc).__name__,
+                })
+    finally:
+        _scan_context.progress_callback = None
+
+
+def _start_scan_job(runner):
+    job_id = uuid.uuid4().hex
+    with _scan_jobs_lock:
+        # Keep only a small, recent in-memory window; no scan history is written.
+        completed = [
+            key for key, value in _scan_jobs.items()
+            if value.get("status") in {"completed", "failed"}
+        ]
+        for key in completed[:-8]:
+            _scan_jobs.pop(key, None)
+        _scan_jobs[job_id] = {
+            "job_id": job_id, "status": "queued", "stage": "queued",
+            "checked_tables": [], "remaining_tables": [],
+            "checked_table_count": 0, "remaining_table_count": 0,
+            "total_tables": 0, "updated": __import__("time").time(),
+        }
+    threading.Thread(
+        target=_run_scan_job, args=(job_id, runner), daemon=True,
+        name="ai-reporter-scan-" + job_id[:8],
+    ).start()
+    return {"job_id": job_id, "status": "queued"}
+
+
+@app.get("/api/scan-jobs/{job_id}")
+def get_scan_job(job_id: str):
+    with _scan_jobs_lock:
+        job = _scan_jobs.get(job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="اسکن موردنظر پیدا نشد یا منقضی شده است.")
+        return dict(job)
+
+
 
 
 class ConnectionRequest(BaseModel):
@@ -219,7 +330,7 @@ def _validate_business_rule_definition(snapshot, definition):
     return validate_business_rule_dsl(definition, available_columns)
 
 
-def _build_semantic_map_with_inference(connection, profile, snapshot):
+def _build_semantic_map_with_inference(connection, profile, snapshot, progress_callback=None):
     """Run bounded scan-time concept inference and independent SQL validation."""
     global ollama
     saved_settings = _saved()
@@ -249,6 +360,7 @@ def _build_semantic_map_with_inference(connection, profile, snapshot):
         profile, snapshot,
         ollama=ollama if ollama_status.get("available") else None,
         model=scan_model,
+        progress_callback=progress_callback,
     )
     concept_evidence = semantic_map.get("business_concept_evidence") or {}
     validation = {
@@ -452,8 +564,10 @@ def scan_database(request: ConnectionRequest):
     try:
         connection = connect(_credentials(request))
         scan_stage = "catalog_inspection"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot = inspect_database(connection)
         scan_stage = "constraint_validation"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot["constraint_validation"] = validate_database_constraints(
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
@@ -461,16 +575,20 @@ def scan_database(request: ConnectionRequest):
         # Complete profiling and semantic indexing before publishing a snapshot;
         # a failed scan must not leave a seemingly usable partial snapshot.
         scan_stage = "data_profiling"
-        profile = DataProfiler().profile(connection, snapshot)
+        _scan_progress({"stage": scan_stage, "status": "running"})
+        profile = _profile_database(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions
         scan_stage = "module_live_validation"
+        _scan_progress({"stage": scan_stage, "status": "running"})
+        _scan_progress({"stage": "module_live_validation", "status": "running"})
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         scan_stage = "semantic_map_and_concept_inference"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         semantic_map, concept_validation = _build_semantic_map_with_inference(
-            connection, profile, snapshot
+            connection, profile, snapshot, progress_callback=_scan_progress
         )
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -480,6 +598,7 @@ def scan_database(request: ConnectionRequest):
             "raw_values_disclosed": False,
         }
         scan_stage = "snapshot_persistence"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot_id = store.save_snapshot(snapshot)
         scan_stage = "business_rule_discovery"
         business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
@@ -546,6 +665,16 @@ def scan_database(request: ConnectionRequest):
             connection.close()
 
 
+@app.post("/api/database/scan-jobs")
+def start_database_scan_job(request: ConnectionRequest):
+    return _start_scan_job(lambda: scan_database(request))
+
+
+@app.post("/api/sources/{source_id}/scan-jobs")
+def start_registered_source_scan_job(source_id: str):
+    return _start_scan_job(lambda: scan_registered_source(source_id))
+
+
 def _registered_source_credentials(source_id):
     profile = sources.get(source_id)
     if profile is None:
@@ -571,18 +700,21 @@ def scan_registered_source(source_id: str):
     connection = None
     try:
         connection = connect(credentials)
+        _scan_progress({"stage": "catalog_inspection", "status": "running"})
         snapshot = inspect_database(connection)
+        _scan_progress({"stage": "constraint_validation", "status": "running"})
         snapshot["constraint_validation"] = validate_database_constraints(
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(profile)
-        profile_data = DataProfiler().profile(connection, snapshot)
+        _scan_progress({"stage": "data_profiling", "status": "running"})
+        profile_data = _profile_database(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
         semantic_map, concept_validation = _build_semantic_map_with_inference(
-            connection, profile_data, snapshot
+            connection, profile_data, snapshot, progress_callback=_scan_progress
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
