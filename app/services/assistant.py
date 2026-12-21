@@ -1509,16 +1509,21 @@ class DatabaseAssistant:
                         f"{table_id}:C{index:04d}"
                     )
 
-        for name, ids in table_names.items():
-            replacements[name] = (
-                next(iter(ids)) if len(ids) == 1
-                else "[AMBIGUOUS_TABLE_IDENTIFIER]"
-            )
-        for name, ids in column_names.items():
-            replacements[name] = (
-                next(iter(ids)) if len(ids) == 1
-                else "[AMBIGUOUS_COLUMN_IDENTIFIER]"
-            )
+        for name in set(table_names) | set(column_names):
+            table_ids = table_names.get(name, set())
+            column_ids = column_names.get(name, set())
+            if table_ids and column_ids:
+                replacements[name] = "[AMBIGUOUS_OBJECT_IDENTIFIER]"
+            elif table_ids:
+                replacements[name] = (
+                    next(iter(table_ids)) if len(table_ids) == 1
+                    else "[AMBIGUOUS_TABLE_IDENTIFIER]"
+                )
+            elif column_ids:
+                replacements[name] = (
+                    next(iter(column_ids)) if len(column_ids) == 1
+                    else "[AMBIGUOUS_COLUMN_IDENTIFIER]"
+                )
         for schema in schema_names:
             replacements.setdefault(schema.casefold(), "[SCHEMA_IDENTIFIER]")
 
