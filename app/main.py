@@ -300,6 +300,20 @@ def _build_semantic_map_with_inference(connection, profile, snapshot):
     return semantic_map, validation
 
 
+def _public_business_concept_evidence(evidence):
+    """Expose compact hypothesis evidence without returning the full database profile."""
+    if not isinstance(evidence, dict):
+        return {}
+    public_fields = (
+        "method", "status", "model", "hypotheses", "concepts",
+        "hypothesis_count", "validated_concept_count", "raw_values_disclosed",
+        "attempted_batch_count", "successful_batch_count", "candidate_table_count",
+        "selection", "limitations", "errors", "independent_validation",
+        "inference_status", "validation_status",
+    )
+    return {key: evidence[key] for key in public_fields if key in evidence}
+
+
 def _discover_and_persist_business_rule_candidates(source, snapshot, profile):
     """Run bounded candidate discovery after a complete scan; never block scan publication."""
     try:
@@ -481,7 +495,7 @@ def scan_database(request: ConnectionRequest):
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
-            "business_concept_evidence": concept_evidence,
+            "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
             "profile_summary": {
                 "indexed_table_count": profile["indexed_table_count"],
                 "profiled_table_count": profile["profiled_table_count"],
@@ -828,7 +842,7 @@ def registered_source_knowledge(source_id: str):
         semantic_map = store.get_cached_analysis(
             record["id"], "semantic_map", semantic_map_version
         ) or {}
-        business_concept_evidence = semantic_map.get("business_concept_evidence")
+        business_concept_evidence = _public_business_concept_evidence(semantic_map.get("business_concept_evidence"))
         profile_summary = {
             "indexed_table_count": profile_data.get("indexed_table_count", 0),
             "profiled_table_count": profile_data.get("profiled_table_count", 0),
@@ -895,7 +909,7 @@ def database_profile():
     ) or {}
     return {
         "snapshot_id": record["id"],
-        "business_concept_evidence": semantic_map.get("business_concept_evidence"),
+        "business_concept_evidence": _public_business_concept_evidence(semantic_map.get("business_concept_evidence")),
         "profile_summary": {
             "indexed_table_count": profile.get("indexed_table_count", 0),
             "profiled_table_count": profile.get("profiled_table_count", 0),
