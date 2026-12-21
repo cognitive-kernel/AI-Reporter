@@ -60,13 +60,16 @@ def _update_scan_job(job_id, event):
             job["total_tables"] = int(event.get("total_tables") or len(job["remaining_tables"]))
         current = event.get("current_table")
         if current:
+            job["current_table"] = current
+        completed = event.get("completed_table")
+        if completed:
             remaining = job.get("remaining_tables", [])
             try:
-                remaining.remove(current)
+                remaining.remove(completed)
             except ValueError:
-                if remaining:
-                    remaining.pop(0)
-            job.setdefault("checked_tables", []).append(current)
+                pass
+            job.setdefault("checked_tables", []).append(completed)
+            job["current_table"] = None
         job.update({
             key: value for key, value in event.items()
             if key not in {"table_queue", "current_table"}
