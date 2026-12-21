@@ -125,7 +125,6 @@ def test_scan_time_inference_reports_unavailable_without_model():
     assert result["hypothesis_count"] == 0
 
 
-
 def test_scan_time_inference_marks_invalid_model_json_structure_as_failed():
     result = discover_open_vocabulary_concepts(
         _profile(), CaptureOllama(json.dumps({"items": []})), "test-model"

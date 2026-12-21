@@ -98,7 +98,6 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None, ollam
     return result
 
 
-
 def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
     """Turn model-proposed opaque references into untrusted, auditable hypotheses.
 

@@ -271,7 +271,7 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     except (TypeError, ValueError):
         match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
         if not match:
-            raise ValueError("ollama_concept_response_is_not_json")
+            raise ValueError("ollama_concept_response_is_not_json") from None
         try:
             payload = json.loads(match.group(0))
         except ValueError as exc:
