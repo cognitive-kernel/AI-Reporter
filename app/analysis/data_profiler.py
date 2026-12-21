@@ -169,7 +169,7 @@ def _deep_profile_candidate_tables(
         "selected_table_count": len(selected),
         "sample_rows_per_table": max(1, int(sample_rows)),
         "max_columns_per_table": max(1, int(max_columns)),
-        "max_elapsed_seconds": max(1, int(max_elapsed_seconds)),
+        "max_elapsed_seconds": max(0, int(max_elapsed_seconds)),
         "attempted_table_count": 0,
         "failed_table_count": 0,
         "budget_exhausted": False,
@@ -421,7 +421,10 @@ class DataProfiler:
             max_tables=self.deep_profile_max_tables,
             max_columns=self.deep_profile_max_columns,
             sample_rows=self.deep_sample_rows,
-            max_elapsed_seconds=self.deep_profile_max_elapsed_seconds,
+            max_elapsed_seconds=min(
+                self.deep_profile_max_elapsed_seconds,
+                max(0, int(self.max_elapsed_seconds - (time.monotonic() - started_at))),
+            ),
         )
 
         identity_map = {
