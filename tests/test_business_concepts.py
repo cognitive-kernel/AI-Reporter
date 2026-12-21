@@ -170,5 +170,5 @@ def test_open_vocabulary_hypothesis_keeps_only_bounded_generic_checks_on_referen
     ]
     assert hypothesis["validated_business_meaning"] is False
     candidate = result["concepts"]["unfamiliar concept"][0]
-    assert candidate["column_ids"] == ["T7:C0001"]
+    assert candidate["column_ids"] == ["T7:C0001", "T7:C0002"]
     assert candidate["validation_plan"]["checks"] == hypothesis["validation_plan"]["checks"]
