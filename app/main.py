@@ -318,7 +318,7 @@ def _validate_business_rule_definition(snapshot, definition):
     return validate_business_rule_dsl(definition, available_columns)
 
 
-def _build_semantic_map_with_inference(connection, profile, snapshot):
+def _build_semantic_map_with_inference(connection, profile, snapshot, progress_callback=None):
     """Run bounded scan-time concept inference and independent SQL validation."""
     global ollama
     saved_settings = _saved()
@@ -348,6 +348,7 @@ def _build_semantic_map_with_inference(connection, profile, snapshot):
         profile, snapshot,
         ollama=ollama if ollama_status.get("available") else None,
         model=scan_model,
+        progress_callback=progress_callback,
     )
     concept_evidence = semantic_map.get("business_concept_evidence") or {}
     validation = {
