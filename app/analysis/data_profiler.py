@@ -155,7 +155,6 @@ def _deep_profile_candidate_tables(
     max_elapsed_seconds=DEEP_PROFILE_MAX_SECONDS,
 ):
     """Collect a second, deeper bounded sample for data-shaped candidate tables."""
-    started = time.monotonic()
     ranked = sorted(
         ((_deep_profile_score(table), table) for table in profiles),
         key=lambda item: (item[0], str(item[1].get("table_id") or "")),
@@ -180,6 +179,7 @@ def _deep_profile_candidate_tables(
         summary["elapsed_seconds"] = 0.0
         return summary
 
+    started = time.monotonic()
     connection.timeout = max(1, int(timeout))
     cursor = None
     try:
