@@ -8,12 +8,12 @@ import re
 from collections import Counter
 
 
-_TOKEN = re.compile(r"[^\\W\\d_]{3,}", re.UNICODE)
-_EMAIL = re.compile(r"[\\w.+-]+@[\\w.-]+\\.[A-Za-z]{2,}", re.UNICODE)
-_PHONE = re.compile(r"(?<!\\w)\\+?[\\d ()-]{7,}(?!\\w)")
-_UUID = re.compile(r"(?i)\\b[0-9a-f]{8}-[0-9a-f-]{27,}\\b")
-_URL = re.compile(r"(?i)\\b(?:https?://|www\\.)\\S+")
-_LONG_DIGITS = re.compile(r"\\d{6,}")
+_TOKEN = re.compile(r"[^\W\d_]{3,}", re.UNICODE)
+_EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}", re.UNICODE)
+_PHONE = re.compile(r"(?<!\w)\+?[\d ()-]{7,}(?!\w)")
+_UUID = re.compile(r"(?i)\b[0-9a-f]{8}-[0-9a-f-]{27,}\b")
+_URL = re.compile(r"(?i)\b(?:https?://|www\.)\S+")
+_LONG_DIGITS = re.compile(r"\d{6,}")
 
 
 def _value_pattern(value):
@@ -26,9 +26,9 @@ def _value_pattern(value):
     text = str(value).strip()
     if not text:
         return "empty"
-    if re.fullmatch(r"[+-]?[\\d,]+(?:\\.\\d+)?", text):
+    if re.fullmatch(r"[+-]?[\d,]+(?:\.\d+)?", text):
         return "numeric_like"
-    if re.fullmatch(r"\\d{4}[-/]\\d{1,2}[-/]\\d{1,2}", text):
+    if re.fullmatch(r"\d{4}[-/]\d{1,2}[-/]\d{1,2}", text):
         return "date_like"
     if _EMAIL.fullmatch(text):
         return "email_like"
