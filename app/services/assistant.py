@@ -2534,6 +2534,12 @@ class DatabaseAssistant:
         # from the reduction loop and could alone exceed the entire budget.
         compact = json.loads(json.dumps(prompt, ensure_ascii=False, default=str))
 
+        # Local ID-to-catalog mappings are required only when rebuilding SQL
+        # after the model responds. They are not model evidence and can contain
+        # one entry per database object, overwhelming the bounded prompt (and
+        # needlessly exposing catalog identifiers to the model boundary).
+        compact.pop("identity_mapping", None)
+
         def size():
             return len(json.dumps(compact, ensure_ascii=False, default=str))
 
