@@ -70,3 +70,29 @@ def test_empty_expansion_does_not_rank_arbitrary_tables():
     }]}
 
     assert rank_profile_tables_by_terms(profile, ["موضوع ناشناخته"]) == []
+
+
+def test_retrieval_uses_tokens_derived_from_actual_values_not_object_names():
+    profile = {
+        "tables": [{
+            "table_id": "T00421",
+            "schema": "s_01",
+            "table": "x_908",
+            "columns": [{
+                "column": "c_17",
+                "sample_value_semantics": {
+                    "observed_tokens": ["approved", "pending"],
+                    "observed_token_frequencies": {
+                        "approved": 9, "pending": 4,
+                    },
+                },
+            }],
+        }]
+    }
+
+    result = rank_profile_tables_by_terms(profile, ["approved"])
+
+    assert len(result) == 1
+    assert result[0]["table"] == "x_908"
+    assert result[0]["retrieval_evidence"]["matched_query_terms"] == ["approved"]
+    assert result[0]["retrieval_evidence"]["object_names_used_as_evidence"] is False
