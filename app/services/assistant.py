@@ -2161,7 +2161,10 @@ class DatabaseAssistant:
             concept = str(item.get("concept") or "")
             table_id = str(item.get("table_id") or "")
             if concept and table_id in live_table_ids:
-                candidates[concept].append({"table_id": table_id})
+                candidates[concept].append({
+                    "table_id": table_id,
+                    "column_ids": item.get("referenced_column_ids", []),
+                })
 
         if not candidates:
             analysis["business_concept_live_validation"] = {
