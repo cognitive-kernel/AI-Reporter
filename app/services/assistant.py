@@ -1970,7 +1970,7 @@ class DatabaseAssistant:
                 "name-independent evidence. Schema, table and column names are opaque identifiers "
                 "only: do not use their words, spelling, or naming conventions as evidence of business "
                 "meaning. Use data types, sampled value patterns, distributions, row counts, "
-                "cardinality, query/module logic and validated relationships. Sampled-value overlaps between columns with "
+                "cardinality and independently validated relationships. Sampled-value overlaps between columns with "
                 "different names are independent probabilistic join evidence; consider them "
                 "alongside row shapes, cardinality, dates, measures and graph structure. "
                 "Interpret the requested meaning with open-vocabulary semantic reasoning; do not require "
@@ -1981,7 +1981,7 @@ class DatabaseAssistant:
                 "validated. Explicitly list missing evidence and unresolved alternative interpretations. "
                 "Confidence low/medium/high must describe support from supplied database evidence, not model "
                 "intuition. If evidence is insufficient return role unknown and empty tables. "
-                "Non-FK column-name/type matches are only probable hints, never proven joins; "
+                "Non-FK value overlaps are only probabilistic hints, never proven joins; "
                 "do not present them as verified relationships. Structural-role hypotheses "
                 "are unvalidated and must not be presented as confirmed business meaning. "
                 "Never infer meaning from object identifiers; return column references only as opaque column_id values."
@@ -2393,7 +2393,7 @@ class DatabaseAssistant:
             candidates = compact.get("candidates", [])
             changed = False
 
-            # First reduce column payloads but retain their names and SQL types.
+            # First reduce column payloads while preserving opaque IDs and data evidence.
             for item in candidates:
                 columns = item.get("columns", []) if isinstance(item, dict) else []
                 if len(columns) > 8:
@@ -2429,8 +2429,8 @@ class DatabaseAssistant:
                 if columns:
                     reduced_columns = [
                         {key: column.get(key) for key in
-                         ("column", "column_name", "data_type", "is_nullable",
-                          "semantic_tokens", "semantic_roles", "sample_value_kinds",
+                         ("column_id", "data_type", "is_nullable", "is_identity",
+                          "sample_value_kinds",
                           "sample_value_semantics", "sample_distinct_count",
                           "sample_distinct_ratio")
                          if key in column}
