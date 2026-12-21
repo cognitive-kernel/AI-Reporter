@@ -392,20 +392,77 @@ def test_assistant_replaces_summary_with_unsupported_numeric_claims():
     "SELECT secret FROM dbo.Orders",
     "SELECT id FROM dbo.FakeOrders",
 ])
-def test_assistant_rejects_sql_references_outside_scanned_catalog(sql):
+def test_assistant_runs_semantic_investigation_after_unknown_catalog_reference(
+    sql, monkeypatch
+):
     ollama = FakeOllama([
         json.dumps({"sql": sql, "explanation": ""}),
     ])
     connection = FakeConnection()
+    investigation_calls = []
 
+    def investigate(connection_arg, question, snapshot):
+        investigation_calls.append(question)
+        return {
+            "data": {"query_evidence": {"tables": []}},
+            "answer": "No validated table candidate.",
+        }
+
+    monkeypatch.setattr(
+        DatabaseAssistant, "_discover_table_role", staticmethod(investigate)
+    )
     result = DatabaseAssistant(ollama, "local-model").answer(
         connection, "show me order data", _snapshot()
     )
 
     assert result["sql"] is None
-    assert result["data"]["validation"] == "catalog_reference_rejected"
-    assert "کاتالوگ" in result["answer"]
+    assert result["data"]["validation"] == (
+        "catalog_reference_rejected_after_semantic_investigation"
+    )
+    assert investigation_calls == ["show me order data"]
+    assert "بررسی داده‌محور" in result["answer"]
     assert connection.cursor_called is False
+
+
+def test_assistant_replans_with_live_discovery_evidence_after_catalog_rejection(
+    monkeypatch
+):
+    ollama = FakeOllama([
+        json.dumps({"sql": "SELECT secret FROM dbo.Missing", "explanation": ""}),
+        json.dumps({
+            "sql": "SELECT id FROM dbo.Orders",
+            "explanation": "The validated catalog candidate supports this query.",
+            "parameters": [],
+        }),
+        "گزارش آماده شد.",
+    ])
+    investigation_calls = []
+
+    def investigate(connection_arg, question, snapshot):
+        investigation_calls.append(question)
+        return {
+            "data": {
+                "query_evidence": {
+                    "tables": [{
+                        "schema": "dbo", "table": "Orders",
+                        "columns": [{"column": "id", "data_type": "int"}],
+                        "validation": "live_row_count_checked",
+                    }],
+                },
+            },
+            "answer": "Validated candidate.",
+        }
+
+    monkeypatch.setattr(
+        DatabaseAssistant, "_discover_table_role", staticmethod(investigate)
+    )
+    result = DatabaseAssistant(ollama, "local-model").answer(
+        FakeConnection(), "show me order data", _snapshot()
+    )
+
+    assert result["sql"] == "SELECT id FROM dbo.Orders"
+    assert investigation_calls == ["show me order data"]
+    assert len(ollama.messages) == 3
 
 
 def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
@@ -793,7 +850,7 @@ def test_metadata_question_is_also_recorded_in_snapshot_dictionary(tmp_path):
     assert entries[0]["tables"] == []
 
 
-def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path):
+def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monkeypatch):
     from app.knowledge.store import KnowledgeStore
 
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
@@ -809,6 +866,13 @@ def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path):
             },
         })]),
         "local-model", knowledge_store=store, snapshot_id=snapshot_id,
+    )
+    monkeypatch.setattr(
+        DatabaseAssistant, "_discover_table_role",
+        staticmethod(lambda *args: {
+            "data": {"query_evidence": {"tables": []}},
+            "answer": "No validated candidate.",
+        }),
     )
 
     result = assistant.answer(

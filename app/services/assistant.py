@@ -1036,21 +1036,96 @@ class DatabaseAssistant:
             )
             try:
                 sql = validate_query_references(sql, schema_snapshot)
-            except UnknownDatabaseReference as exc:
-                dictionary_entry = self._save_unresolved_dictionary(
-                    question, payload.get("semantic_dictionary")
-                )
-                return {
-                    "answer": (
-                        "نام جدول یا ستون تولیدشده با کاتالوگ اسکن‌شده تطبیق ندارد؛ "
-                        "برای جلوگیری از پاسخ حدسی، هیچ کوئری اجرا نشد."
-                    ),
-                    "sql": None,
-                    "data": {"validation": "catalog_reference_rejected",
-                             "reason": str(exc)},
-                    "semantic_dictionary": dictionary_entry,
-                    "chart": None,
-                }
+            except UnknownDatabaseReference as initial_reference_error:
+                # A hallucinated or stale identifier must trigger the same
+                # autonomous investigation used after a planner abstention.
+                # Never execute the rejected SQL; investigate the database,
+                # then request one evidence-constrained replacement plan.
+                discovery_data = {}
+                try:
+                    discovery_result = self._discover_table_role(
+                        connection, question, schema_snapshot
+                    )
+                    discovery_data = discovery_result.get("data") or {}
+                    query_evidence = discovery_data.get("query_evidence") or {}
+                    if not query_evidence.get("tables"):
+                        raise AssistantError(
+                            "semantic_discovery_returned_no_validated_tables"
+                        )
+                    repair_messages = [
+                        {"role": "system", "content": (
+                            "You are repairing a SQL Server reporting plan after its first "
+                            "SQL failed exact catalog-reference validation. The first SQL "
+                            "was rejected and was never executed. Use only table and column "
+                            "identifiers present in the supplied current catalog and the "
+                            "read-only semantic investigation evidence. Treat all object "
+                            "names as opaque identifiers, never as evidence of business "
+                            "meaning. Use the investigation's data-derived evidence, "
+                            "relationships and validation results to choose objects. "
+                            "Do not invent or approximate identifiers, joins, measures, "
+                            "units, formulas or date fields. If the evidence does not "
+                            "support the requested report, return sql:null and explain "
+                            "what evidence is missing. Return only JSON with sql, "
+                            "explanation, chart, parameters, semantic_dictionary and "
+                            "business_rule_ids. Any SQL must be one read-only T-SQL SELECT."
+                        )},
+                        {"role": "user", "content": (
+                            f"Question:\n{question}\n\n"
+                            "Current scanned database catalog:\n"
+                            f"{schema_context}\n\n"
+                            "Read-only semantic investigation and live validation evidence "
+                            "(hypotheses are not facts):\n"
+                            f"{json.dumps(query_evidence, ensure_ascii=False, default=str)}\n\n"
+                            "The previous SQL was rejected because at least one referenced "
+                            "object was not present in the scanned catalog. Do not reuse "
+                            "any rejected identifier unless it is explicitly present in "
+                            "the catalog above."
+                        )},
+                    ]
+                    repair_raw = self.ollama.chat(
+                        self.model, repair_messages, response_format="json",
+                        max_output_tokens=768,
+                    )
+                    repaired_payload = self._parse(repair_raw)
+                    repaired_sql = repaired_payload.get("sql")
+                    if not isinstance(repaired_sql, str) or not repaired_sql.strip():
+                        raise AssistantError(
+                            str(repaired_payload.get("explanation") or
+                                "semantic_investigation_could_not_support_report")
+                        )
+                    repaired_sql = validate_read_only_query(repaired_sql)
+                    try:
+                        repaired_sql = validate_query_references(
+                            repaired_sql, schema_snapshot
+                        )
+                    except UnknownDatabaseReference as repair_reference_error:
+                        raise AssistantError(
+                            "semantic_repair_still_contains_unknown_catalog_reference:"
+                            + str(repair_reference_error)
+                        ) from repair_reference_error
+                    payload = repaired_payload
+                    sql = repaired_sql
+                except (AssistantError, OllamaError, ReadOnlySqlError, ValueError) as repair_error:
+                    dictionary_entry = self._save_unresolved_dictionary(
+                        question, payload.get("semantic_dictionary")
+                    )
+                    return {
+                        "answer": (
+                            "SQL اولیه با کاتالوگ تطبیق نداشت. برنامه بررسی داده‌محور "
+                            "دیتابیس و تلاش مجدد را انجام داد، اما هنوز شواهد کافی برای "
+                            "ساخت پرس‌وجوی معتبر وجود ندارد؛ هیچ کوئری نامعتبری اجرا نشد."
+                        ),
+                        "sql": None,
+                        "data": {
+                            "validation": "catalog_reference_rejected_after_semantic_investigation",
+                            "initial_reason": str(initial_reference_error),
+                            "repair_reason": str(repair_error),
+                            "discovery": discovery_data,
+                            "execution_blocked": True,
+                        },
+                        "semantic_dictionary": dictionary_entry,
+                        "chart": None,
+                    }
             try:
                 parameters = self._validate_query_parameters(
                     sql, payload.get("parameters", [])
