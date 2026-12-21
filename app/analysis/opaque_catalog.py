@@ -33,7 +33,11 @@ class OpaqueCatalog:
             name = str(item.get("column_name") or "")
             if name:
                 identifiers.add(name)
-        database = (catalog.get("database") or {}).get("name")
+        database_metadata = catalog.get("database")
+        database = (
+            database_metadata.get("name")
+            if isinstance(database_metadata, dict) else None
+        )
         if database:
             identifiers.add(str(database))
 
@@ -177,8 +181,28 @@ class OpaqueCatalog:
                 )
             identity = candidates[0]
             schema, table_name = self._objects[identity]
-            table.set("this", exp.to_identifier(table_name))
-            table.set("db", exp.to_identifier(schema))
+            table.set(
+                "this",
+                exp.to_identifier(
+                    table_name,
+                    quoted=not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_@$#]*", table_name)
+                    or table_name.casefold() in {
+                        "select", "from", "where", "group", "order", "user",
+                        "table", "key", "value", "date", "time", "primary",
+                        "references", "constraint", "index", "default", "identity",
+                        "null", "as", "join", "on", "by", "top", "with",
+                        "having", "union", "all", "distinct", "insert", "update",
+                        "delete", "create", "alter", "drop", "exec", "execute",
+                    },
+                ),
+            )
+            table.set(
+                "db",
+                exp.to_identifier(
+                    schema,
+                    quoted=not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_@$#]*", schema),
+                ),
+            )
             alias = str(table.alias_or_name or table_name).casefold()
             aliases[alias] = identity
             aliases[opaque_name] = identity
@@ -190,7 +214,15 @@ class OpaqueCatalog:
                 opaque_alias = str(alias_identifier.name or "").casefold()
                 real_alias = self.id_to_identifier.get(opaque_alias)
                 if real_alias is not None:
-                    alias.set("alias", exp.to_identifier(real_alias))
+                    alias.set(
+                        "alias",
+                        exp.to_identifier(
+                            real_alias,
+                            quoted=not re.fullmatch(
+                                r"[A-Za-z_][A-Za-z0-9_@$#]*", real_alias
+                            ),
+                        ),
+                    )
 
         for column in tree.find_all(exp.Column):
             opaque_column = str(column.name or "").casefold()
@@ -227,6 +259,21 @@ class OpaqueCatalog:
                     raise OpaqueCatalogError(
                         "Unqualified opaque column is ambiguous or out of scope"
                     )
-            column.set("this", exp.to_identifier(real_column))
+            column.set(
+                "this",
+                exp.to_identifier(
+                    real_column,
+                    quoted=not re.fullmatch(
+                        r"[A-Za-z_][A-Za-z0-9_@$#]*", real_column
+                    ) or real_column.casefold() in {
+                        "select", "from", "where", "group", "order", "user",
+                        "table", "key", "value", "date", "time", "primary",
+                        "references", "constraint", "index", "default", "identity",
+                        "null", "as", "join", "on", "by", "top", "with",
+                        "having", "union", "all", "distinct", "insert", "update",
+                        "delete", "create", "alter", "drop", "exec", "execute",
+                    },
+                ),
+            )
 
         return tree.sql(dialect="tsql")

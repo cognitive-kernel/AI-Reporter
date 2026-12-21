@@ -1747,7 +1747,6 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     ])
 
     ollama.opaque_catalog = OpaqueCatalog(snapshot)
-    ollama.opaque_catalog = OpaqueCatalog(snapshot)
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=store
     ).answer(FakeConnection(), "مجموع مبلغ ردیف‌های تأییدشده", snapshot)
@@ -1888,6 +1887,7 @@ def test_assistant_blocks_missing_required_filter_after_semantic_rule_preflight(
             "explanation": "Unfiltered line total",
         }),
     ])
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
 
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=store
