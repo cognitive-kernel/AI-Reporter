@@ -453,8 +453,35 @@ def _persist_database_index(source, snapshot_id, profile, semantic_map):
 
 
 def _cached_scan_response(source):
-    """Return the last complete local index without touching SQL Server or Ollama."""
+    """Return the last complete local index without touching SQL Server or Ollama.
+
+    On upgrade, promote a complete legacy per-snapshot cache into the new
+    database-scoped index so existing users do not need an expensive first rebuild.
+    """
     index = store.get_database_index(source)
+    if not index:
+        legacy = store.latest_snapshot_record_for_source(source)
+        if legacy:
+            from app.analysis.data_profiler import DataProfiler
+            from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+            legacy_profile = store.get_cached_analysis(
+                legacy["id"], "table_profile", DataProfiler.VERSION
+            )
+            if legacy_profile is not None:
+                legacy_semantic_version = (
+                    f"{SEMANTIC_MAP_VERSION}:{legacy_profile.get('method')}"
+                )
+                legacy_semantic_map = store.get_cached_analysis(
+                    legacy["id"], "semantic_map", legacy_semantic_version
+                )
+                if legacy_semantic_map is not None:
+                    store.save_database_index(
+                        source, legacy["id"], legacy_profile, legacy_semantic_map,
+                        _catalog_fingerprint(legacy["snapshot"]),
+                        str(legacy_profile.get("method") or DataProfiler.VERSION),
+                        legacy_semantic_version,
+                    )
+                    index = store.get_database_index(source)
     if not index:
         return None
     record = store.get_snapshot_record(index["snapshot_id"])
