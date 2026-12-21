@@ -1,0 +1,134 @@
+import json
+
+from app.analysis.autonomous_concept_discovery import discover_open_vocabulary_concepts
+
+
+class CaptureOllama:
+    base_url = "http://127.0.0.1:11434"
+
+    def __init__(self, response):
+        self.response = response
+        self.messages = []
+
+    def chat(self, model, messages, **kwargs):
+        self.messages.append(messages)
+        return self.response
+
+
+def _profile():
+    return {
+        "tables": [
+            {
+                "table_id": "T00001",
+                "schema": "secret_schema",
+                "table": "SecretLedger",
+                "sampled_rows": 32,
+                "approximate_row_count": 900,
+                "column_count": 2,
+                "relationship_count": 1,
+                "columns": [
+                    {
+                        "column": "AmountX",
+                        "data_type": "decimal",
+                        "sample_non_null_count": 32,
+                        "sample_null_ratio": 0.0,
+                        "sample_distinct_count": 21,
+                        "sample_distinct_ratio": 0.65,
+                        "sample_min": 1.0,
+                        "sample_max": 950.0,
+                        "sample_mean": 240.0,
+                    },
+                    {
+                        "column": "PrivatePersonName",
+                        "data_type": "SecretAliasType",
+                        "sample_non_null_count": 32,
+                        "sample_null_ratio": 0.0,
+                        "sample_distinct_count": 4,
+                        "sample_distinct_ratio": 0.125,
+                        "sample_value_semantics": {
+                            "observed_tokens": ["pending"],
+                            "value_shape": {
+                                "pattern_counts": {"text": 32},
+                                "distinct_ratio": 0.125,
+                            },
+                        },
+                    },
+                ],
+            }
+        ],
+        "data_relationships": {"relationships": []},
+    }
+
+
+def test_scan_time_inference_uses_free_form_concepts_and_only_opaque_references():
+    response = {
+        "hypotheses": [{
+            "concept": "unfamiliar operational record stream",
+            "table_id": "T00001",
+            "column_ids": ["T00001:C0001", "T00001:C0002"],
+            "reason": "The observed distribution and categorical evidence support this possibility.",
+            "confidence": "medium",
+            "evidence_requirements": ["compare with an independent record source"],
+            "alternative_interpretations": ["could represent a different event family"],
+            "validation_plan": {
+                "checks": [{
+                    "column_id": "T00001:C0001",
+                    "metric": "nonnull_ratio",
+                    "operator": "gte",
+                    "value": 0.9,
+                }]
+            },
+        }]
+    }
+    client = CaptureOllama(json.dumps(response))
+    result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
+
+    sent = json.dumps(client.messages, ensure_ascii=False)
+    assert "SecretLedger" not in sent
+    assert "secret_schema" not in sent
+    assert "AmountX" not in sent
+    assert "PrivatePersonName" not in sent
+    assert "SecretAliasType" not in sent
+    assert "user_defined_or_unknown" in sent
+    assert "unfamiliar operational record stream" not in sent
+    assert "pending" in sent
+    assert "T00001:C0001" in sent
+    assert result["hypothesis_count"] == 1
+    assert result["hypotheses"][0]["concept"] == "unfamiliar operational record stream"
+    assert result["concepts"]["unfamiliar operational record stream"][0]["column_ids"] == [
+        "T00001:C0001", "T00001:C0002"
+    ]
+    assert result["concepts"]["unfamiliar operational record stream"][0]["validation_plan"]["checks"]
+    assert result["hypotheses"][0]["validated_business_meaning"] is False
+    assert result["raw_values_disclosed"] is False
+
+
+def test_scan_time_inference_rejects_unknown_table_and_column_references():
+    response = {
+        "hypotheses": [{
+            "concept": "unsupported concept",
+            "table_id": "T404",
+            "column_ids": ["T404:C0001"],
+            "reason": "not grounded",
+        }]
+    }
+    result = discover_open_vocabulary_concepts(
+        _profile(), CaptureOllama(json.dumps(response)), "test-model"
+    )
+    assert result["hypotheses"] == []
+    assert result["concepts"] == {}
+
+
+def test_scan_time_inference_reports_unavailable_without_model():
+    result = discover_open_vocabulary_concepts(_profile(), None, None)
+    assert result["status"] == "unavailable"
+    assert result["hypothesis_count"] == 0
+
+
+def test_scan_time_inference_marks_invalid_model_json_structure_as_failed():
+    result = discover_open_vocabulary_concepts(
+        _profile(), CaptureOllama(json.dumps({"items": []})), "test-model"
+    )
+    assert result["status"] == "failed"
+    assert result["hypotheses"] == []
+    assert result["errors"] == ["ValueError"]

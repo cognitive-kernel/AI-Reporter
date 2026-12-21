@@ -50,7 +50,8 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
         "truncated": False, "raw_values_disclosed": False, "tables": [],
     })
     import app.analysis.semantic_map as semantic_map_module
-    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot: {
+    monkeypatch.setattr(main.ollama, "health", lambda: {"available": False, "models": []})
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot, **kwargs: {
         "method": semantic_map_module.VERSION, "table_count": 0,
         "business_concept_hypothesis_count": 0,
         "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
@@ -105,7 +106,6 @@ def test_question_rejects_uninstalled_model(client, monkeypatch):
         "model": "missing-model", "question": "تعداد سفارش‌ها"
     })
     assert response.status_code == 400
-
 
 
 def test_scan_reports_stage_for_unexpected_failure_and_logs_traceback(client, monkeypatch, caplog):
@@ -502,3 +502,10 @@ def test_scan_candidate_discovery_persists_only_reviewable_hypotheses(tmp_path, 
     assert len(candidates) == 1
     assert candidates[0]["status"] == "candidate"
     assert candidates[0]["evidence"]["sources"][0] == "visible_sql_module_ast"
+
+
+def test_favicon_route_serves_generated_ico(client):
+    response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/x-icon")
+    assert response.content[:4] == b"\x00\x00\x01\x00"

@@ -434,17 +434,24 @@ class DatabaseAssistant:
 
     def _chat_name_blind(self, opaque_catalog, question, model, messages, **kwargs):
         """Remove catalog identifiers from every model-bound message."""
-        protected = "__QUESTION_LITERAL_6F3A9D__"
         safe_messages = []
         for message in messages:
             copied = dict(message)
-            content = copied.get("content")
-            if copied.get("role") == "user" and isinstance(content, str):
-                content = content.replace(str(question), protected)
-                content = opaque_catalog.anonymize(content)
-                copied["content"] = content.replace(protected, str(question))
-            else:
-                copied["content"] = content
+            # Static system instructions contain no catalog data. Every
+            # model-bound user/context message is sanitized, including nested
+            # dictionary keys and the user's question if it names a real object.
+            if copied.get("role") != "system":
+                # Keep the Ollama message envelope keys intact even if a real
+                # catalog object happens to be named "role" or "content".
+                copied["content"] = opaque_catalog.anonymize(copied.get("content"))
+                for key in list(copied):
+                    if key in {"role", "content"}:
+                        continue
+                    safe_key = opaque_catalog.anonymize(key) if isinstance(key, str) else key
+                    safe_value = opaque_catalog.anonymize(copied[key])
+                    if safe_key != key:
+                        del copied[key]
+                    copied[safe_key] = safe_value
             safe_messages.append(copied)
         return self.ollama.chat(model, safe_messages, **kwargs)
 
@@ -1834,7 +1841,7 @@ class DatabaseAssistant:
             if self.knowledge_store and self.snapshot_id is not None else None
         )
         if semantic_map is None:
-            semantic_map = build_semantic_map(profile, snapshot)
+            semantic_map = build_semantic_map(profile, snapshot, ollama=self.ollama, model=self.model)
             if self.knowledge_store and self.snapshot_id is not None:
                 self.knowledge_store.save_cached_analysis(
                     self.snapshot_id, "semantic_map", semantic_map_version, semantic_map

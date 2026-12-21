@@ -497,16 +497,23 @@ class DataProfiler:
         column_truncated_table_count = sum(
             bool(item.get("column_profile_truncated")) for item in profiles
         )
-        truncated = (
-            table_truncated or column_truncated_table_count > 0
-            or relationship_sampling_truncated
-        )
+        truncation_reasons = []
+        if table_truncated:
+            truncation_reasons.append("table_scan_limit_or_time_budget")
+        if column_truncated_table_count:
+            truncation_reasons.append("per_table_column_limit")
+        if relationship_sampling_truncated:
+            truncation_reasons.append("relationship_sample_limit")
+        if deep_profile_summary.get("truncated"):
+            truncation_reasons.append("deep_profile_limit_or_failure")
+        truncated = bool(truncation_reasons)
         return {
             "method": self.VERSION,
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
             "total_table_count": len(tables),
             "indexed_table_count": len(profiles),
-            "truncated": truncated or bool(deep_profile_summary.get("truncated")),
+            "truncated": truncated,
+            "truncation_reasons": truncation_reasons,
             "deep_profile": deep_profile_summary,
             "table_truncated": table_truncated,
             "column_truncated_table_count": column_truncated_table_count,

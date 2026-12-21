@@ -1,0 +1,455 @@
+"""Bounded, name-blind, open-vocabulary concept inference during database scans.
+
+The model receives only an allow-listed projection of database-derived profiles:
+opaque table/column IDs, SQL type families, aggregate statistics, and (only for
+loopback Ollama) filtered low-cardinality tokens extracted from actual values.
+No catalog identifiers, SQL fragments, raw rows, or raw text samples are sent.
+"""
+from __future__ import annotations
+
+import json
+import math
+import re
+from collections import defaultdict
+from urllib.parse import urlparse
+
+
+_NUMERIC_TYPES = {
+    "tinyint", "smallint", "int", "bigint", "decimal", "numeric",
+    "money", "smallmoney", "float", "real",
+}
+_DATE_TYPES = {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time"}
+_BUILTIN_TYPES = _NUMERIC_TYPES | _DATE_TYPES | {
+    "bit", "char", "nchar", "varchar", "nvarchar", "text", "ntext",
+    "binary", "varbinary", "image", "uniqueidentifier", "timestamp",
+    "rowversion", "xml", "sql_variant", "geography", "geometry", "hierarchyid",
+}
+
+
+def _normalized_data_type(value):
+    data_type = str(value or "").casefold()
+    return data_type if data_type in _BUILTIN_TYPES else "user_defined_or_unknown"
+
+
+_ALLOWED_METRICS = {"nonnull_ratio", "distinct_ratio", "min", "max", "mean", "stddev"}
+_ALLOWED_OPERATORS = {"gte", "lte", "eq", "between"}
+_MAX_TABLES = 24
+_BATCH_SIZE = 6
+_MAX_COLUMNS_PER_TABLE = 16
+_MAX_HYPOTHESES_PER_BATCH = 12
+
+
+def _finite(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _column_score(column):
+    populated = _finite(column.get("sample_non_null_count")) or 0
+    distinct = _finite(column.get("sample_distinct_count")) or 0
+    ratio = _finite(column.get("sample_distinct_ratio")) or 0
+    shape = (column.get("sample_value_semantics") or {}).get("value_shape") or {}
+    pattern_count = sum(
+        value for value in (shape.get("pattern_counts") or {}).values()
+        if isinstance(value, int) and not isinstance(value, bool)
+    )
+    return populated + min(distinct, 100) * 2 + min(ratio, 1) * 20 + min(pattern_count, 100)
+
+
+def _table_score(table, relationship_degree):
+    columns = [item for item in table.get("columns", []) if isinstance(item, dict)]
+    populated = sum(
+        (_finite(item.get("sample_non_null_count")) or 0) > 0 for item in columns
+    )
+    type_diversity = len({
+        _normalized_data_type(item.get("data_type")) for item in columns
+    })
+    observed_shape = sum(
+        len(((item.get("sample_value_semantics") or {}).get("value_shape") or {}).get(
+            "pattern_counts", {}
+        ))
+        for item in columns
+    )
+    rows = _finite(table.get("sampled_rows")) or 0
+    estimated = _finite(table.get("approximate_row_count")) or 0
+    return (
+        populated * 5 + type_diversity * 3 + min(observed_shape, 40)
+        + min(rows, 128) / 8 + min(math.log1p(max(estimated, 0)), 20)
+        + min(relationship_degree.get(str(table.get("table_id") or ""), 0), 20) * 2
+    )
+
+
+def _safe_column(column, column_id, allow_value_terms):
+    data_type = _normalized_data_type(column.get("data_type"))
+    item = {
+        "column_id": column_id,
+        "data_type": data_type[:40],
+        "is_nullable": bool(column.get("is_nullable", True)),
+        "is_identity": bool(column.get("is_identity", False)),
+        "sample_non_null_count": int(_finite(column.get("sample_non_null_count")) or 0),
+        "sample_null_ratio": _finite(column.get("sample_null_ratio")),
+        "sample_distinct_count": int(_finite(column.get("sample_distinct_count")) or 0),
+        "sample_distinct_ratio": _finite(column.get("sample_distinct_ratio")),
+        "sample_value_kinds": {
+            str(key)[:40]: int(value)
+            for key, value in (column.get("sample_value_kinds") or {}).items()
+            if isinstance(value, int) and not isinstance(value, bool)
+        },
+    }
+    # Numeric/date bounds are aggregate evidence. Text min/max values are never
+    # forwarded because they can contain names, identifiers, or sensitive text.
+    if data_type in _NUMERIC_TYPES | _DATE_TYPES:
+        for key in ("sample_min", "sample_max", "sample_mean"):
+            value = column.get(key)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                item[key] = _finite(value)
+            elif data_type in _DATE_TYPES and isinstance(value, str):
+                item[key] = value[:32]
+    shape = (column.get("sample_value_semantics") or {}).get("value_shape") or {}
+    patterns = shape.get("pattern_counts") or {}
+    item["value_shape"] = {
+        "pattern_counts": {
+            str(key)[:40]: int(value)
+            for key, value in patterns.items()
+            if isinstance(value, int) and not isinstance(value, bool)
+        },
+        "distinct_ratio": _finite(shape.get("distinct_ratio")),
+        "min_text_length": _finite(shape.get("min_text_length")),
+        "max_text_length": _finite(shape.get("max_text_length")),
+        "mean_text_length": _finite(shape.get("mean_text_length")),
+    }
+    if allow_value_terms:
+        semantics = column.get("sample_value_semantics") or {}
+        tokens = semantics.get("observed_tokens") or []
+        if isinstance(tokens, list):
+            item["observed_category_tokens"] = [
+                str(token)[:40] for token in tokens[:8]
+                if isinstance(token, str) and re.fullmatch(r"[^\W\d_]{3,40}", token, re.UNICODE)
+            ]
+    return item
+
+
+def _select_tables(profile):
+    tables = [item for item in profile.get("tables", []) if isinstance(item, dict)]
+    relationships = (profile.get("data_relationships") or {}).get("relationships", [])
+    degree = defaultdict(int)
+    for edge in relationships:
+        if not isinstance(edge, dict):
+            continue
+        for key in ("from_table_id", "to_table_id"):
+            table_id = str(edge.get(key) or "")
+            if table_id:
+                degree[table_id] += 1
+    ranked = sorted(
+        tables,
+        key=lambda item: (
+            _table_score(item, degree),
+            str(item.get("table_id") or ""),
+        ),
+        reverse=True,
+    )
+    selected = []
+    seen = set()
+    for item in ranked[:16]:
+        table_id = str(item.get("table_id") or "")
+        if table_id and table_id not in seen:
+            selected.append(item)
+            seen.add(table_id)
+    # Add deterministic coverage across the remaining profile, rather than
+    # allowing the highest-scoring structures to monopolize the scan budget.
+    ordered = sorted(
+        (item for item in tables if item.get("table_id")),
+        key=lambda item: str(item.get("table_id")),
+    )
+    remaining = [item for item in ordered if str(item["table_id"]) not in seen]
+    slots = _MAX_TABLES - len(selected)
+    if remaining and slots:
+        for index in range(slots):
+            position = min(len(remaining) - 1, (index * len(remaining)) // slots)
+            item = remaining[position]
+            table_id = str(item["table_id"])
+            if table_id not in seen:
+                selected.append(item)
+                seen.add(table_id)
+    return selected[:_MAX_TABLES]
+
+
+def _project_batch(tables, relationships, allow_value_terms):
+    projected = []
+    column_lookup = {}
+    for table in tables:
+        table_id = str(table.get("table_id") or "")
+        if not table_id:
+            continue
+        columns = [
+            (index, item) for index, item in enumerate(table.get("columns", []), start=1)
+            if isinstance(item, dict)
+        ]
+        columns.sort(key=lambda pair: (_column_score(pair[1]), -pair[0]), reverse=True)
+        selected = columns[:_MAX_COLUMNS_PER_TABLE]
+        safe_columns = []
+        for original_index, column in selected:
+            column_id = f"{table_id}:C{original_index:04d}"
+            column_lookup[(table_id, str(column.get("column") or "").casefold())] = column_id
+            safe_columns.append(_safe_column(column, column_id, allow_value_terms))
+        projected.append({
+            "table_id": table_id,
+            "sampled_rows": int(_finite(table.get("sampled_rows")) or 0),
+            "approximate_row_count": int(_finite(table.get("approximate_row_count")) or 0),
+            "column_count": int(_finite(table.get("column_count")) or len(columns)),
+            "profiled_column_count": len(columns),
+            "relationship_count": int(_finite(table.get("relationship_count")) or 0),
+            "columns": safe_columns,
+        })
+    ids = {item["table_id"] for item in projected}
+    edges = []
+    for edge in relationships:
+        if not isinstance(edge, dict):
+            continue
+        left = str(edge.get("from_table_id") or "")
+        right = str(edge.get("to_table_id") or "")
+        if left not in ids or right not in ids:
+            continue
+        left_column = (edge.get("from_table") or {}).get("column")
+        right_column = (edge.get("to_table") or {}).get("column")
+        edges.append({
+            "from_table_id": left,
+            "to_table_id": right,
+            "from_column_id": column_lookup.get((left, str(left_column or "").casefold())),
+            "to_column_id": column_lookup.get((right, str(right_column or "").casefold())),
+            "evidence_type": str(edge.get("evidence_type") or "unknown")[:48],
+            "verified": bool(edge.get("verified", False)),
+            "confidence": _finite(edge.get("confidence_score", edge.get("confidence"))),
+            "shared_distinct_value_count": int(
+                _finite(edge.get("shared_distinct_value_count")) or 0
+            ),
+            "smaller_sample_coverage": _finite(edge.get("smaller_sample_coverage")),
+            "larger_sample_coverage": _finite(edge.get("larger_sample_coverage")),
+        })
+    return {"tables": projected, "relationships": edges}
+
+
+def _safe_plan(plan, allowed_ids):
+    if not isinstance(plan, dict) or not isinstance(plan.get("checks"), list):
+        return {"checks": []}
+    checks = []
+    for item in plan["checks"][:12]:
+        if not isinstance(item, dict):
+            continue
+        column_id = item.get("column_id")
+        metric = item.get("metric")
+        operator = item.get("operator")
+        if (not isinstance(column_id, str) or column_id not in allowed_ids
+                or not isinstance(metric, str) or metric not in _ALLOWED_METRICS
+                or not isinstance(operator, str) or operator not in _ALLOWED_OPERATORS):
+            continue
+        check = {"column_id": column_id, "metric": metric, "operator": operator}
+        if operator == "between":
+            lower, upper = _finite(item.get("lower")), _finite(item.get("upper"))
+            if lower is None or upper is None or lower > upper:
+                continue
+            check.update({"lower": lower, "upper": upper})
+        else:
+            value = _finite(item.get("value"))
+            if value is None:
+                continue
+            check["value"] = value
+        checks.append(check)
+    return {"checks": checks}
+
+
+def _parse_response(raw, profile, allowed_columns_by_table):
+    if not isinstance(raw, str) or not raw.strip():
+        return []
+    try:
+        payload = json.loads(raw)
+    except (TypeError, ValueError):
+        match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        if not match:
+            raise ValueError("ollama_concept_response_is_not_json") from None
+        try:
+            payload = json.loads(match.group(0))
+        except ValueError as exc:
+            raise ValueError("ollama_concept_response_is_not_json") from exc
+    items = payload.get("hypotheses") if isinstance(payload, dict) else None
+    if not isinstance(items, list):
+        raise ValueError("ollama_concept_response_has_invalid_structure")
+    profile_by_id = {
+        str(table.get("table_id")): table for table in profile.get("tables", [])
+        if isinstance(table, dict) and table.get("table_id")
+    }
+    result = []
+    for item in items[:_MAX_HYPOTHESES_PER_BATCH]:
+        if not isinstance(item, dict):
+            continue
+        table_id = str(item.get("table_id") or "")
+        table = profile_by_id.get(table_id)
+        allowed_ids = set(allowed_columns_by_table.get(table_id, []))
+        if table is None or not allowed_ids:
+            continue
+        raw_ids = item.get("column_ids")
+        if not isinstance(raw_ids, list):
+            continue
+        column_ids = sorted({
+            value for value in raw_ids
+            if isinstance(value, str) and value in allowed_ids
+        })
+        if not column_ids:
+            continue
+        concept = item.get("concept")
+        if not isinstance(concept, str):
+            continue
+        concept = " ".join(concept.split())[:120]
+        if not concept or concept.casefold() in {"unknown", "none", "n/a"}:
+            continue
+        result.append({
+            "concept": concept,
+            "table_id": table_id,
+            "column_ids": column_ids,
+            "reason": str(item.get("reason") or "")[:1000],
+            "confidence": item.get("confidence")
+            if isinstance(item.get("confidence"), str)
+            and item.get("confidence") in {"low", "medium", "high"} else "low",
+            "evidence_requirements": [
+                str(value)[:300] for value in (item.get("evidence_requirements") or [])[:8]
+                if isinstance(value, str)
+            ] if isinstance(item.get("evidence_requirements"), list) else [],
+            "alternative_interpretations": [
+                str(value)[:300] for value in (item.get("alternative_interpretations") or [])[:8]
+                if isinstance(value, str)
+            ] if isinstance(item.get("alternative_interpretations"), list) else [],
+            "validation_plan": _safe_plan(item.get("validation_plan"), set(column_ids)),
+            "validated": False,
+            "validated_business_meaning": False,
+            "validation_status": "hypothesis_pending_independent_validation",
+            "source": "scan_time_open_vocabulary_model_inference_over_opaque_data_evidence",
+        })
+    return result
+
+
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=4):
+    """Infer free-form concepts from bounded, anonymized database evidence."""
+    empty = {
+        "method": "scan_time_open_vocabulary_inference_v1",
+        "hypotheses": [],
+        "concepts": {},
+        "hypothesis_count": 0,
+        "validated_concept_count": 0,
+        "raw_values_disclosed": False,
+        "status": "unavailable",
+        "attempted_batch_count": 0,
+        "successful_batch_count": 0,
+        "candidate_table_count": 0,
+    }
+    if ollama is None or not isinstance(model, str) or not model.strip():
+        empty["reason"] = "ollama_model_unavailable"
+        return empty
+    selected = _select_tables(profile or {})
+    empty["candidate_table_count"] = len(selected)
+    if not selected:
+        empty.update({"status": "completed", "reason": "no_profiled_tables"})
+        return empty
+
+    try:
+        hostname = (urlparse(str(getattr(ollama, "base_url", "") or "")).hostname or "").casefold()
+    except ValueError:
+        hostname = ""
+    allow_value_terms = hostname in {"127.0.0.1", "localhost", "::1"}
+    relationships = (
+        (profile.get("data_relationships") or {}).get("relationships", [])
+        if isinstance(profile, dict) else []
+    )
+    batches = [
+        selected[index:index + _BATCH_SIZE]
+        for index in range(0, len(selected), _BATCH_SIZE)
+    ][:max(1, min(int(max_batches), 4))]
+    hypotheses = []
+    errors = []
+    for batch in batches:
+        projected = _project_batch(batch, relationships, allow_value_terms)
+        prompt = {
+            "task": (
+                "Infer any distinct, plausible domain concepts represented by these structures. "
+                "Use only observed data shapes, distributions, SQL types, repeated category tokens, "
+                "and relationship evidence. Do not infer from identifiers. Concepts are unrestricted "
+                "free text; do not use a predefined business taxonomy. Do not force a label when "
+                "evidence is weak. Return JSON: {hypotheses:[{concept,table_id,column_ids,reason,"
+                "confidence,evidence_requirements,alternative_interpretations,validation_plan:{checks:"
+                "[{column_id,metric,operator,value}]}]}]}. Propose at most two hypotheses per table. "
+                "Only use IDs present in this batch. Statistical checks must be falsifiable and "
+                "domain-neutral. Allowed metrics: nonnull_ratio, distinct_ratio, min, max, mean, "
+                "stddev. Operators: gte, lte, eq, between (lower,upper). No raw row values."
+            ),
+            "evidence": projected,
+        }
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "You are an independent database discovery analyst. Object identifiers are "
+                    "opaque references, never semantic evidence. Infer open-vocabulary concepts "
+                    "from actual database-derived evidence only. Distinguish hypotheses from facts. "
+                    "Do not invent missing evidence. Return valid JSON only."
+                ),
+            },
+            {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))},
+        ]
+        empty["attempted_batch_count"] += 1
+        try:
+            raw = ollama.chat(
+                model, messages, response_format="json", max_output_tokens=1024
+            )
+            allowed_columns_by_table = {
+                item["table_id"]: [
+                    column["column_id"] for column in item.get("columns", [])
+                ]
+                for item in projected["tables"]
+            }
+            parsed = _parse_response(raw, profile, allowed_columns_by_table)
+            hypotheses.extend(parsed)
+            empty["successful_batch_count"] += 1
+        except Exception as exc:
+            errors.append(type(exc).__name__)
+
+    grouped = defaultdict(list)
+    for hypothesis in hypotheses:
+        candidate = {
+            "table_id": hypothesis["table_id"],
+            "column_ids": hypothesis["column_ids"],
+            "validation_plan": hypothesis["validation_plan"],
+            "reason": hypothesis["reason"],
+            "confidence": hypothesis["confidence"],
+        }
+        grouped[hypothesis["concept"]].append(candidate)
+
+    empty.update({
+        "model": model,
+        "hypotheses": hypotheses,
+        "concepts": dict(grouped),
+        "hypothesis_count": len(hypotheses),
+        "status": (
+            "completed" if empty["successful_batch_count"] == len(batches)
+            else "partial" if empty["successful_batch_count"] else "failed"
+        ),
+        "errors": errors[:8],
+        "raw_values_disclosed": False,
+        "selection": {
+            "strategy": "data_evidence_ranked_plus_profile_wide_stratified_coverage",
+            "maximum_tables": _MAX_TABLES,
+            "batch_size": _BATCH_SIZE,
+            "maximum_columns_per_table": _MAX_COLUMNS_PER_TABLE,
+            "value_terms_sent": allow_value_terms,
+        },
+        "limitations": [
+            "Only a bounded subset of profiled tables is analyzed during each scan.",
+            "A missing hypothesis is not evidence that a concept is absent.",
+            "Model proposals remain unverified until independent SQL aggregates are executed.",
+            "Passing statistical constraints does not prove semantic or business meaning.",
+        ],
+    })
+    return empty

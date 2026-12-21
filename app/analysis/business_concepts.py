@@ -3,14 +3,14 @@
 This module deliberately contains no business taxonomy, role dictionary, or
 concept-to-column mapping. It exposes database-derived structural evidence to
 the assistant, while the requested concept must be inferred from the current
-question and the profiled database evidence, then independently validated.
+database profile evidence, then independently validated.
 """
 from collections import defaultdict
 import math
 
 
-def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
-    """Return no pre-labelled business concepts; preserve generic evidence only."""
+def discover_business_concepts(profile, snapshot=None, candidate_ids=None, ollama=None, model=None):
+    """Build generic evidence and optionally infer free-form concepts with Ollama."""
     profile = profile if isinstance(profile, dict) else {}
     allowed = ({str(value) for value in candidate_ids}
                if candidate_ids is not None else None)
@@ -73,7 +73,7 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
 
     from app.analysis.document_lifecycle import discover_document_lifecycle
     lifecycle = discover_document_lifecycle(profile, snapshot)
-    return {
+    result = {
         "method": "open_vocabulary_database_profile_evidence_v3",
         "hypotheses": [],
         "concepts": {},
@@ -85,11 +85,17 @@ def discover_business_concepts(profile, snapshot=None, candidate_ids=None):
         "raw_values_disclosed": False,
         "limitations": [
             "No business concept is assigned from a predefined vocabulary or object-name mapping.",
-            "The language model must infer open-vocabulary meaning from the user's question and database-derived evidence.",
+            "The language model must infer open-vocabulary meaning from database-derived evidence.",
             "Structural and statistical patterns alone cannot prove a business meaning; live read-only validation is required.",
         ],
     }
-
+    if ollama is not None and model:
+        from app.analysis.autonomous_concept_discovery import discover_open_vocabulary_concepts
+        generated = discover_open_vocabulary_concepts(profile, ollama, model)
+        result.update(generated)
+        result["table_profile_evidence"] = table_evidence
+        result["document_lifecycle"] = lifecycle
+    return result
 
 
 def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
@@ -214,7 +220,14 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
             "source": "question_conditioned_model_inference_over_opaque_database_evidence",
         }
         hypotheses.append(hypothesis)
-        grouped[role.strip()].append({"table_id": table_id, "validated": False})
+        grouped[role.strip()].append({
+            "table_id": table_id,
+            "column_ids": scoped_refs,
+            "validation_plan": {"checks": safe_checks},
+            "reason": hypothesis["reason"],
+            "confidence": hypothesis["confidence"],
+            "validated": False,
+        })
 
     result.update({
         "method": "question_conditioned_open_vocabulary_hypotheses_v1",
