@@ -2494,8 +2494,10 @@ class DatabaseAssistant:
                         key: item.get(key)
                         for key in (
                             "concept", "table_id", "schema", "table", "status",
-                            "row_count", "column_evidence", "validation_scope",
-                            "validated", "reason",
+                            "row_count", "column_evidence", "hypothesis_test_status",
+                            "supporting_evidence", "contradicting_evidence",
+                            "unresolved_checks", "validation_plan_check_count",
+                            "validation_scope", "validated", "reason",
                         )
                         if item.get(key) is not None
                     }
