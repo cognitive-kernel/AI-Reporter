@@ -98,8 +98,6 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
     function contains no business taxonomy and never resolves object names.
     Only table/column IDs that exist in the current profiled snapshot survive.
     """
-    import re
-
     analysis = analysis if isinstance(analysis, dict) else {}
     profile = profile if isinstance(profile, dict) else {}
     result = dict(evidence) if isinstance(evidence, dict) else {}
