@@ -460,3 +460,63 @@ def test_profiler_routes_static_sql_join_hypotheses_through_live_validator(monke
     assert captured["validation_budget"] == 20
     assert result["data_relationships"]["static_sql_join_candidate_count"] == 1
     assert result["data_relationships"]["static_sql_join_validation_candidate_count"] == 1
+
+
+
+def test_second_pass_deep_profiles_data_shaped_opaque_tables_without_raw_values():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "t_opaque"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "t_opaque",
+             "column_name": "x_01", "data_type": "decimal"},
+            {"schema_name": "s", "object_name": "t_opaque",
+             "column_name": "y_02", "data_type": "nvarchar"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(
+        deep_profile_max_tables=1,
+        deep_profile_max_columns=10,
+        deep_sample_rows=64,
+    ).profile(connection, snapshot)
+
+    table = result["tables"][0]
+    columns = {item["column"]: item for item in table["columns"]}
+    assert table["deep_profile_status"] == "sampled"
+    assert table["deep_sampled_rows"] == 1
+    assert table["deep_profiled_column_count"] == 2
+    assert columns["x_01"]["deep_sample_min"] == 1250
+    assert result["deep_profile"]["attempted_table_count"] == 1
+    assert result["deep_profile"]["raw_values_disclosed"] is False
+    assert "private-value" not in repr(result)
+    assert "t_opaque" in connection.fake_cursor.sql[-1]
+    assert "[x_01]" in connection.fake_cursor.sql[-1]
+    assert "[y_02]" in connection.fake_cursor.sql[-1]
+
+
+def test_second_pass_deep_profile_reports_candidate_limit_truncation():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "opaque_a"},
+            {"schema_name": "s", "table_name": "opaque_b"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": "opaque_a",
+             "column_name": "x1", "data_type": "decimal"},
+            {"schema_name": "s", "object_name": "opaque_b",
+             "column_name": "x2", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(
+        deep_profile_max_tables=1,
+        deep_sample_rows=16,
+    ).profile(connection, snapshot)
+
+    assert result["deep_profile"]["candidate_table_count"] == 2
+    assert result["deep_profile"]["selected_table_count"] == 1
+    assert result["deep_profile"]["truncated"] is True
