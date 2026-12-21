@@ -425,3 +425,95 @@ class KnowledgeStore:
                 (updated_at, database_key, current_schema_fingerprint),
             )
             return cursor.rowcount
+
+
+    def save_database_index(
+        self, source, snapshot_id, profile, semantic_map, catalog_fingerprint,
+        profile_version, semantic_map_version,
+    ):
+        """Atomically publish the durable, database-scoped knowledge index.
+
+        The active index is independent of snapshot IDs. Historical snapshots
+        remain available, while the latest complete index is reused on startup.
+        """
+        database_key = self._database_key(source)
+        payload = self._json({
+            "snapshot_id": int(snapshot_id),
+            "profile": profile,
+            "semantic_map": semantic_map,
+            "catalog_fingerprint": str(catalog_fingerprint or ""),
+            "profile_version": str(profile_version or ""),
+            "semantic_map_version": str(semantic_map_version or ""),
+        })
+        if len(payload.encode("utf-8")) > 256 * 1024 * 1024:
+            raise ValueError("Database knowledge index exceeds the 256 MiB safety limit")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS database_indexes ("
+                "database_key TEXT PRIMARY KEY, source_identity TEXT NOT NULL, "
+                "snapshot_id INTEGER NOT NULL, catalog_fingerprint TEXT NOT NULL, "
+                "profile_version TEXT NOT NULL, semantic_map_version TEXT NOT NULL, "
+                "payload TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 1, "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            db.execute(
+                "INSERT INTO database_indexes(database_key,source_identity,snapshot_id,"
+                "catalog_fingerprint,profile_version,semantic_map_version,payload,generation,"
+                "created_at,updated_at) VALUES(?,?,?,?,?,?,?,1,?,?) "
+                "ON CONFLICT(database_key) DO UPDATE SET "
+                "source_identity=excluded.source_identity,snapshot_id=excluded.snapshot_id,"
+                "catalog_fingerprint=excluded.catalog_fingerprint,"
+                "profile_version=excluded.profile_version,"
+                "semantic_map_version=excluded.semantic_map_version,payload=excluded.payload,"
+                "generation=database_indexes.generation+1,updated_at=excluded.updated_at",
+                (database_key, self._json({
+                    "host": str(source.get("host") or "").strip().casefold(),
+                    "port": int(source.get("port") or 1433),
+                    "database": str(source.get("database") or "").strip(),
+                }), int(snapshot_id), str(catalog_fingerprint or ""),
+                 str(profile_version or ""), str(semantic_map_version or ""),
+                 payload, now, now),
+            )
+
+    def get_database_index(self, source):
+        """Return the active durable index for one exact database identity."""
+        database_key = self._database_key(source)
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS database_indexes ("
+                "database_key TEXT PRIMARY KEY, source_identity TEXT NOT NULL, "
+                "snapshot_id INTEGER NOT NULL, catalog_fingerprint TEXT NOT NULL, "
+                "profile_version TEXT NOT NULL, semantic_map_version TEXT NOT NULL, "
+                "payload TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 1, "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            row = db.execute(
+                "SELECT payload,generation,created_at,updated_at FROM database_indexes "
+                "WHERE database_key=?", (database_key,)
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            **json.loads(row[0]),
+            "generation": int(row[1]),
+            "created_at": row[2],
+            "updated_at": row[3],
+        }
+
+    def delete_database_index(self, source):
+        """Remove only the active index; historical snapshots are preserved."""
+        database_key = self._database_key(source)
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS database_indexes ("
+                "database_key TEXT PRIMARY KEY, source_identity TEXT NOT NULL, "
+                "snapshot_id INTEGER NOT NULL, catalog_fingerprint TEXT NOT NULL, "
+                "profile_version TEXT NOT NULL, semantic_map_version TEXT NOT NULL, "
+                "payload TEXT NOT NULL, generation INTEGER NOT NULL DEFAULT 1, "
+                "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+            )
+            cursor = db.execute(
+                "DELETE FROM database_indexes WHERE database_key=?", (database_key,)
+            )
+            return cursor.rowcount == 1
