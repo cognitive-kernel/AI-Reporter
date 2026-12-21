@@ -438,8 +438,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None):
         "concepts": dict(grouped),
         "hypothesis_count": len(hypotheses),
         "status": (
-            "completed" if empty["successful_batch_count"] == len(batches)
-            else "partial" if empty["successful_batch_count"] else "failed"
+            "completed" if (
+                empty["successful_batch_count"] == len(batches)
+                and len(batches) * _BATCH_SIZE >= len(selected)
+            ) else "partial" if empty["successful_batch_count"] else "failed"
         ),
         "errors": errors[:8],
         "raw_values_disclosed": False,
