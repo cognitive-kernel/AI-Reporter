@@ -94,7 +94,8 @@ def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity
 
     monkeypatch.setattr(main, "DataProfiler", FakeProfiler)
     import app.analysis.semantic_map as semantic_map_module
-    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot: {
+    monkeypatch.setattr(main.ollama, "health", lambda: {"available": False, "models": []})
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot, **kwargs: {
         "business_concept_hypothesis_count": 0,
         "structural_hypothesis_count": 0,
         "data_shape_hypothesis_count": 0,

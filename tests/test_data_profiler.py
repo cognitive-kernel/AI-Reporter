@@ -137,6 +137,7 @@ def test_profiler_marks_truncated_catalog_and_limits_table_scan():
     assert result["truncated"] is True
     assert result["total_table_count"] == 2
     assert result["profiled_table_count"] == 1
+    assert "table_scan_limit_or_time_budget" in result["truncation_reasons"]
 
 
 @pytest.mark.parametrize(("value", "expected"), [

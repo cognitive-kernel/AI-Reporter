@@ -219,6 +219,87 @@ def _validate_business_rule_definition(snapshot, definition):
     return validate_business_rule_dsl(definition, available_columns)
 
 
+def _build_semantic_map_with_inference(connection, profile, snapshot):
+    """Run bounded scan-time concept inference and independent SQL validation."""
+    global ollama
+    saved_settings = _saved()
+    if saved_settings.get("ollama_base_url"):
+        ollama = OllamaClient(
+            saved_settings["ollama_base_url"],
+            saved_settings.get("ollama_timeout_seconds", settings.ollama_timeout_seconds),
+        )
+    ollama_status = ollama.health()
+    installed_models = {
+        item.get("name") for item in ollama_status.get("models", [])
+        if isinstance(item, dict) and item.get("name")
+    }
+    scan_model = saved_settings.get("model")
+    if not ollama_status.get("available"):
+        scan_model = None
+    elif scan_model not in installed_models:
+        hardware = detect_hardware()
+        scan_model = recommend_model(
+            ollama_status.get("models", []),
+            hardware.get("ram_available_gb"),
+            hardware.get("gpu"),
+        )
+
+    from app.analysis.semantic_map import build_semantic_map
+    semantic_map = build_semantic_map(
+        profile, snapshot,
+        ollama=ollama if ollama_status.get("available") else None,
+        model=scan_model,
+    )
+    concept_evidence = semantic_map.get("business_concept_evidence") or {}
+    validation = {
+        "method": "open_vocabulary_independent_aggregate_hypothesis_tests_v1",
+        "candidate_count": 0,
+        "results": [],
+        "validated_concept_count": 0,
+        "status": "not_required",
+    }
+    if concept_evidence.get("hypothesis_count", 0):
+        try:
+            from app.analysis.business_concept_validator import validate_business_concept_candidates
+            validation = validate_business_concept_candidates(
+                connection, concept_evidence, profile, snapshot,
+                timeout=min(settings.sql_query_timeout_seconds, 30),
+                max_candidates=24, max_elapsed_seconds=90,
+            )
+            concept_evidence["independent_validation"] = validation
+            validation_by_key = {
+                (str(item.get("concept")), str(item.get("table_id"))): item
+                for item in validation.get("results", [])
+            }
+            for hypothesis in concept_evidence.get("hypotheses", []):
+                if not isinstance(hypothesis, dict):
+                    continue
+                result = validation_by_key.get((
+                    str(hypothesis.get("concept")), str(hypothesis.get("table_id"))
+                ))
+                if result:
+                    hypothesis["independent_validation"] = result
+                    hypothesis["validation_status"] = (
+                        result.get("hypothesis_test_status")
+                        or result.get("status")
+                        or "insufficient_evidence"
+                    )
+                    # Aggregate checks never prove the business interpretation.
+                    hypothesis["validated"] = False
+                    hypothesis["validated_business_meaning"] = False
+        except Exception as exc:
+            logger.exception("Independent open-vocabulary concept validation failed")
+            validation = {
+                **validation,
+                "status": "failed",
+                "error_type": type(exc).__name__,
+            }
+            concept_evidence["independent_validation"] = validation
+    concept_evidence["inference_status"] = concept_evidence.get("status", "unavailable")
+    concept_evidence["validation_status"] = validation.get("status", "not_required")
+    return semantic_map, validation
+
+
 def _discover_and_persist_business_rule_candidates(source, snapshot, profile):
     """Run bounded candidate discovery after a complete scan; never block scan publication."""
     try:
@@ -372,9 +453,12 @@ def scan_database(request: ConnectionRequest):
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
-        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
-        scan_stage = "semantic_map_build"
-        semantic_map = build_semantic_map(profile, snapshot)
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+        scan_stage = "semantic_map_and_concept_inference"
+        semantic_map, concept_validation = _build_semantic_map_with_inference(
+            connection, profile, snapshot
+        )
+        concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
             "candidate_count": 0,
             "validated_transition_count": 0,
@@ -397,14 +481,23 @@ def scan_database(request: ConnectionRequest):
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
+            "business_concept_evidence": concept_evidence,
             "profile_summary": {
                 "indexed_table_count": profile["indexed_table_count"],
                 "profiled_table_count": profile["profiled_table_count"],
                 "failed_table_count": profile["failed_table_count"],
                 "truncated": profile["truncated"],
+                "truncation_reasons": profile.get("truncation_reasons", []),
+                "table_truncated": profile.get("table_truncated", False),
+                "column_truncated_table_count": profile.get("column_truncated_table_count", 0),
+                "relationship_sampling_truncated": profile.get("relationship_sampling_truncated", False),
+                "deep_profile": profile.get("deep_profile", {}),
                 "raw_values_disclosed": profile["raw_values_disclosed"],
                 "semantic_map_version": semantic_map_version,
                 "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
+                "business_concept_inference_status": concept_evidence.get("inference_status", "unavailable"),
+                "business_concept_validation_status": concept_evidence.get("validation_status", "not_required"),
+                "business_concept_validation_candidate_count": concept_validation.get("candidate_count", 0),
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
@@ -471,8 +564,11 @@ def scan_registered_source(source_id: str):
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
-        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
-        semantic_map = build_semantic_map(profile_data, snapshot)
+        semantic_map, concept_validation = _build_semantic_map_with_inference(
+            connection, profile_data, snapshot
+        )
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+        concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
             "candidate_count": 0,
             "validated_transition_count": 0,
@@ -493,14 +589,23 @@ def scan_registered_source(source_id: str):
         return {
             "snapshot_id": snapshot_id,
             "source": snapshot["source"],
+            "business_concept_evidence": concept_evidence,
             "profile_summary": {
                 "indexed_table_count": profile_data["indexed_table_count"],
                 "profiled_table_count": profile_data["profiled_table_count"],
                 "failed_table_count": profile_data["failed_table_count"],
                 "truncated": profile_data["truncated"],
+                "truncation_reasons": profile_data.get("truncation_reasons", []),
+                "table_truncated": profile_data.get("table_truncated", False),
+                "column_truncated_table_count": profile_data.get("column_truncated_table_count", 0),
+                "relationship_sampling_truncated": profile_data.get("relationship_sampling_truncated", False),
+                "deep_profile": profile_data.get("deep_profile", {}),
                 "raw_values_disclosed": profile_data["raw_values_disclosed"],
                 "semantic_map_version": semantic_map_version,
                 "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
+                "business_concept_inference_status": concept_evidence.get("inference_status", "unavailable"),
+                "business_concept_validation_status": concept_evidence.get("validation_status", "not_required"),
+                "business_concept_validation_candidate_count": concept_validation.get("candidate_count", 0),
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
@@ -716,17 +821,21 @@ def registered_source_knowledge(source_id: str):
         record["id"], "table_profile", DataProfiler.VERSION
     )
     profile_summary = None
+    business_concept_evidence = None
     if profile_data is not None:
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_data.get('method')}"
         semantic_map = store.get_cached_analysis(
             record["id"], "semantic_map", semantic_map_version
         ) or {}
+        business_concept_evidence = semantic_map.get("business_concept_evidence")
         profile_summary = {
             "indexed_table_count": profile_data.get("indexed_table_count", 0),
             "profiled_table_count": profile_data.get("profiled_table_count", 0),
             "failed_table_count": profile_data.get("failed_table_count", 0),
             "truncated": profile_data.get("truncated", False),
+            "truncation_reasons": profile_data.get("truncation_reasons", []),
+            "deep_profile": profile_data.get("deep_profile", {}),
             "table_truncated": profile_data.get("table_truncated", False),
             "column_truncated_table_count": profile_data.get("column_truncated_table_count", 0),
             "relationship_sampling_truncated": profile_data.get("relationship_sampling_truncated", False),
@@ -737,6 +846,12 @@ def registered_source_knowledge(source_id: str):
             "business_concept_hypothesis_count": semantic_map.get(
                 "business_concept_hypothesis_count", 0
             ),
+            "business_concept_inference_status": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("inference_status", "not_run"),
+            "business_concept_validation_status": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("validation_status", "not_run"),
             "structural_hypothesis_count": semantic_map.get(
                 "structural_hypothesis_count", 0
             ),
@@ -747,7 +862,12 @@ def registered_source_knowledge(source_id: str):
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
             "document_lifecycle_evidence": semantic_map.get("document_lifecycle_evidence", {}),
         }
-    return {**snapshot, "snapshot_id": record["id"], "profile_summary": profile_summary}
+    return {
+        **snapshot,
+        "snapshot_id": record["id"],
+        "profile_summary": profile_summary,
+        "business_concept_evidence": business_concept_evidence,
+    }
 
 
 @app.get("/api/database/knowledge")
@@ -775,11 +895,14 @@ def database_profile():
     ) or {}
     return {
         "snapshot_id": record["id"],
+        "business_concept_evidence": semantic_map.get("business_concept_evidence"),
         "profile_summary": {
             "indexed_table_count": profile.get("indexed_table_count", 0),
             "profiled_table_count": profile.get("profiled_table_count", 0),
             "failed_table_count": profile.get("failed_table_count", 0),
             "truncated": profile.get("truncated", False),
+            "truncation_reasons": profile.get("truncation_reasons", []),
+            "deep_profile": profile.get("deep_profile", {}),
             "table_truncated": profile.get("table_truncated", False),
             "column_truncated_table_count": profile.get("column_truncated_table_count", 0),
             "relationship_sampling_truncated": profile.get("relationship_sampling_truncated", False),

@@ -110,7 +110,10 @@ class OpaqueCatalog:
     def anonymize(self, value):
         """Recursively replace catalog identifiers in model-bound payloads."""
         if isinstance(value, dict):
-            return {key: self.anonymize(item) for key, item in value.items()}
+            return {
+                self.anonymize(key) if isinstance(key, str) else key: self.anonymize(item)
+                for key, item in value.items()
+            }
         if isinstance(value, list):
             return [self.anonymize(item) for item in value]
         if isinstance(value, tuple):

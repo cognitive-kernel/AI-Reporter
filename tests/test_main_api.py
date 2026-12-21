@@ -502,3 +502,11 @@ def test_scan_candidate_discovery_persists_only_reviewable_hypotheses(tmp_path, 
     assert len(candidates) == 1
     assert candidates[0]["status"] == "candidate"
     assert candidates[0]["evidence"]["sources"][0] == "visible_sql_module_ast"
+
+
+
+def test_favicon_route_serves_generated_ico(client):
+    response = client.get("/favicon.ico")
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("image/x-icon")
+    assert response.content[:4] == b"\x00\x00\x01\x00"
