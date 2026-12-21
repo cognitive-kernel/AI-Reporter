@@ -112,24 +112,10 @@ def validate_business_concept_candidates(
 
             # Measure every catalog-backed profiled column. The concept label
             # never selects columns or establishes their business meaning.
-            requested_column_ids = candidate.get("column_ids")
-            requested_column_ids = (
-                {str(value) for value in requested_column_ids
-                 if isinstance(value, str)}
-                if isinstance(requested_column_ids, list) else None
-            )
             selected = []
             seen = set()
-            for column_index, column in enumerate(
-                profile_table.get("columns", []), start=1
-            ):
+            for column in profile_table.get("columns", []):
                 if not isinstance(column, dict):
-                    continue
-                opaque_column_id = f"{table_id}:C{column_index:04d}"
-                if (
-                    requested_column_ids is not None
-                    and opaque_column_id not in requested_column_ids
-                ):
                     continue
                 name = str(column.get("column") or "")
                 key = name.casefold()
