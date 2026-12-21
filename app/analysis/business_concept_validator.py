@@ -298,6 +298,7 @@ def validate_business_concept_candidates(
                     measured_by_id[column["column_id"]] = stats
                     column_evidence.append({
                         "column_id": column["column_id"],
+                        "column": column["name"],
                         "nonnull_count": nonnull,
                         "nonnull_ratio": stats["nonnull_ratio"],
                         **({"distinct_count": distinct,
@@ -339,6 +340,7 @@ def validate_business_concept_candidates(
                     "sql": sql,
                     "validated": False,
                     "validated_business_meaning": False,
+                    "concept_role_mapping_available": False,
                     "validation_scope": (
                         "independent_generic_statistical_constraints_only_not_semantic_truth"
                         if checks else
