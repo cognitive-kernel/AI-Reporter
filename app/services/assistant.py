@@ -10,6 +10,7 @@ from sqlglot import exp
 
 from app.knowledge import SchemaRetriever
 from app.analysis.answer_provenance import build_answer_provenance
+from app.analysis.opaque_catalog import OpaqueCatalog, OpaqueCatalogError
 from app.analysis.claim_validation import safe_result_summary, validate_numeric_claims
 from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient, OllamaError
@@ -431,9 +432,51 @@ class DatabaseAssistant:
                 existing_ids.add(table_id)
         return candidates
 
+    def _chat_name_blind(self, opaque_catalog, question, model, messages, **kwargs):
+        """Remove catalog identifiers from every model-bound message."""
+        protected = "__QUESTION_LITERAL_6F3A9D__"
+        safe_messages = []
+        for message in messages:
+            copied = dict(message)
+            content = copied.get("content")
+            if copied.get("role") == "user" and isinstance(content, str):
+                content = content.replace(str(question), protected)
+                content = opaque_catalog.anonymize(content)
+                copied["content"] = content.replace(protected, str(question))
+            else:
+                copied["content"] = content
+            safe_messages.append(copied)
+        return self.ollama.chat(model, safe_messages, **kwargs)
+
+    @staticmethod
+    def _restore_opaque_text(value, opaque_catalog):
+        if isinstance(value, dict):
+            return {
+                key: DatabaseAssistant._restore_opaque_text(item, opaque_catalog)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [
+                DatabaseAssistant._restore_opaque_text(item, opaque_catalog)
+                for item in value
+            ]
+        if isinstance(value, str):
+            return opaque_catalog.restore_text(value)
+        return value
+
+    @staticmethod
+    def _restore_opaque_payload(payload, opaque_catalog):
+        for key in ("explanation", "semantic_dictionary", "chart"):
+            if key in payload:
+                payload[key] = DatabaseAssistant._restore_opaque_text(
+                    payload[key], opaque_catalog
+                )
+        return payload
+
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
+        opaque_catalog = OpaqueCatalog(schema_snapshot)
         metadata_answer = self._answer_metadata_count(question, schema_snapshot)
         if metadata_answer is not None:
             metadata_answer["semantic_dictionary"] = self._save_unresolved_dictionary(
@@ -713,7 +756,7 @@ class DatabaseAssistant:
                 parse_business_rule_intent,
             )
             try:
-                intent_raw = self.ollama.chat(
+                intent_raw = self._chat_name_blind(opaque_catalog, question, 
                     self.model,
                     build_business_rule_intent_messages(
                         question, approved_business_rules_context
@@ -906,9 +949,9 @@ class DatabaseAssistant:
                 ),
             })
         try:
-            raw = self.ollama.chat(self.model, messages, response_format="json", max_output_tokens=768)
+            raw = self._chat_name_blind(opaque_catalog, question, self.model, messages, response_format="json", max_output_tokens=768)
             try:
-                payload = self._parse(raw)
+                payload = self._restore_opaque_payload(self._parse(raw), opaque_catalog)
             except AssistantError:
                 self._save_unresolved_dictionary(
                     question,
@@ -998,10 +1041,10 @@ class DatabaseAssistant:
                         f"{json.dumps(query_evidence, ensure_ascii=False, default=str)}"
                     )},
                 ]
-                retry_raw = self.ollama.chat(
+                retry_raw = self._chat_name_blind(opaque_catalog, question, 
                     self.model, retry_messages, response_format="json", max_output_tokens=768
                 )
-                payload = self._parse(retry_raw)
+                payload = self._restore_opaque_payload(self._parse(retry_raw), opaque_catalog)
                 planner_rule_ids = payload.get("business_rule_ids", [])
                 if (
                     isinstance(planner_rule_ids, list)
@@ -1040,8 +1083,10 @@ class DatabaseAssistant:
                 UnknownDatabaseReference, validate_query_references,
             )
             try:
+                sql = opaque_catalog.restore_sql(sql)
+                payload["sql"] = sql
                 sql = validate_query_references(sql, schema_snapshot)
-            except UnknownDatabaseReference as initial_reference_error:
+            except (UnknownDatabaseReference, OpaqueCatalogError) as initial_reference_error:
                 # A hallucinated or stale identifier must trigger the same
                 # autonomous investigation used after a planner abstention.
                 # Never execute the rejected SQL; investigate the database,
@@ -1087,11 +1132,13 @@ class DatabaseAssistant:
                             "the catalog above."
                         )},
                     ]
-                    repair_raw = self.ollama.chat(
+                    repair_raw = self._chat_name_blind(opaque_catalog, question, 
                         self.model, repair_messages, response_format="json",
                         max_output_tokens=768,
                     )
-                    repaired_payload = self._parse(repair_raw)
+                    repaired_payload = self._restore_opaque_payload(
+                        self._parse(repair_raw), opaque_catalog
+                    )
                     repaired_sql = repaired_payload.get("sql")
                     if not isinstance(repaired_sql, str) or not repaired_sql.strip():
                         raise AssistantError(
@@ -1099,11 +1146,13 @@ class DatabaseAssistant:
                                 "semantic_investigation_could_not_support_report")
                         )
                     repaired_sql = validate_read_only_query(repaired_sql)
+                    repaired_sql = opaque_catalog.restore_sql(repaired_sql)
+                    repaired_payload["sql"] = repaired_sql
                     try:
                         repaired_sql = validate_query_references(
                             repaired_sql, schema_snapshot
                         )
-                    except UnknownDatabaseReference as repair_reference_error:
+                    except (UnknownDatabaseReference, OpaqueCatalogError) as repair_reference_error:
                         raise AssistantError(
                             "semantic_repair_still_contains_unknown_catalog_reference:"
                             + str(repair_reference_error)
@@ -1293,7 +1342,7 @@ class DatabaseAssistant:
                     dictionary_entry = self._persist_question_dictionary_entry(dictionary_entry)
                 except Exception:
                     dictionary_entry = None
-            summary = self.ollama.chat(self.model, [
+            summary = self._chat_name_blind(opaque_catalog, question, self.model, [
                 {"role": "system", "content": (
                     "Write a clear database report answering the user's question using only "
                     "the supplied query result. Include meaningful totals, comparisons, units, "
@@ -1307,6 +1356,7 @@ class DatabaseAssistant:
                     f"{json.dumps(result, ensure_ascii=False, default=str)[:20000]}"
                 )}
             ], max_output_tokens=384)
+            summary = opaque_catalog.restore_text(summary)
             claim_validation = validate_numeric_claims(summary, result)
             if not claim_validation["valid"]:
                 summary = safe_result_summary(result)
@@ -1755,6 +1805,7 @@ class DatabaseAssistant:
         }
 
     def _discover_table_role(self, connection, question, snapshot):
+        opaque_catalog = OpaqueCatalog(snapshot)
         corrections = (
             self._semantic_memory_context(snapshot.get("source"))
             if self.knowledge_store and snapshot.get("source") else []
@@ -2066,7 +2117,7 @@ class DatabaseAssistant:
         }
         try:
             prompt_json = self._fit_discovery_prompt(prompt, max_chars=16000)
-            raw = self.ollama.chat(self.model, [
+            raw = self._chat_name_blind(opaque_catalog, discovery_question, self.model, [
                 {"role": "system", "content": (
                     "You are a database forensic analyst. Treat schema, table and column names "
                     "as opaque identifiers, never as evidence of business meaning. Analyze actual "
