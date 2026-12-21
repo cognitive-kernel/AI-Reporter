@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from app.analysis.opaque_catalog import OpaqueCatalog
 from app.services.assistant import AssistantError, DatabaseAssistant
 
 
@@ -9,10 +10,31 @@ class FakeOllama:
     def __init__(self, replies):
         self.replies = list(replies)
         self.messages = []
+        self.opaque_catalog = OpaqueCatalog(_snapshot())
 
     def chat(self, model, messages, response_format=None, **kwargs):
         self.messages.append(messages)
-        return self.replies.pop(0)
+        reply = self.replies.pop(0)
+        if self.opaque_catalog is not None and isinstance(reply, str):
+            try:
+                payload = json.loads(reply)
+            except json.JSONDecodeError:
+                return reply
+            sql = payload.get("sql") if isinstance(payload, dict) else None
+            if isinstance(sql, str):
+                try:
+                    import sqlglot
+                    from sqlglot import exp
+                    statements = [
+                        item for item in sqlglot.parse(sql, read="tsql")
+                        if item is not None
+                    ]
+                    if len(statements) == 1 and isinstance(statements[0], exp.Query):
+                        payload["sql"] = self.opaque_catalog.anonymize(sql)
+                except (sqlglot.errors.ParseError, ValueError):
+                    pass
+            return json.dumps(payload, ensure_ascii=False)
+        return reply
 
 
 class FakeCursor:
@@ -170,6 +192,7 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
         }
     }
 
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
     ).answer(FakeConnection(), "چرخه وضعیت اسناد", snapshot)
@@ -230,6 +253,7 @@ def test_assistant_blocks_aggregate_join_without_trusted_cardinality():
         "foreign_keys": [],
     }}
 
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
     result = DatabaseAssistant(ollama, "local-model").answer(
         connection, "مجموع مبلغ سفارش‌ها", snapshot
     )
@@ -253,6 +277,7 @@ def test_assistant_blocks_unverified_aggregate_formula_before_execution():
         {"schema_name": "dbo", "object_name": "Orders", "column_name": "Quantity"},
     ])
 
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
     result = DatabaseAssistant(ollama, "local-model").answer(
         connection, "مجموع مبلغ محاسبه‌شده سفارش‌ها", snapshot
     )
@@ -1381,6 +1406,7 @@ def test_assistant_executes_exact_user_confirmed_formula_for_current_database(tm
     ])
     connection = FakeConnection()
 
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=store
     ).answer(connection, "مجموع مبلغ محاسبه‌شده سفارش‌ها", snapshot)
@@ -1720,6 +1746,8 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
         "مجموع مبلغ محاسبه‌شده برابر ۱۰ است.",
     ])
 
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
+    ollama.opaque_catalog = OpaqueCatalog(snapshot)
     result = DatabaseAssistant(
         ollama, "local-model", knowledge_store=store
     ).answer(FakeConnection(), "مجموع مبلغ ردیف‌های تأییدشده", snapshot)

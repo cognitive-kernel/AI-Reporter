@@ -184,6 +184,14 @@ class OpaqueCatalog:
             aliases[opaque_name] = identity
             referenced.add(identity)
 
+        for alias in tree.find_all(exp.Alias):
+            alias_identifier = alias.args.get("alias")
+            if isinstance(alias_identifier, exp.Identifier):
+                opaque_alias = str(alias_identifier.name or "").casefold()
+                real_alias = self.id_to_identifier.get(opaque_alias)
+                if real_alias is not None:
+                    alias.set("alias", exp.to_identifier(real_alias))
+
         for column in tree.find_all(exp.Column):
             opaque_column = str(column.name or "").casefold()
             if not opaque_column:

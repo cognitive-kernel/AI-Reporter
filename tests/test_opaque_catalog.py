@@ -52,11 +52,12 @@ def test_repeated_column_names_use_one_opaque_token_and_restore_by_alias(snapsho
         f"JOIN {schema_id}.{second_table} AS b ON a.{first_r} = b.{second_q}"
     )
     restored = catalog.restore_sql(sql)
-    assert "[secret_schema].[x9]" in restored
-    assert "[secret_schema].[y2]" in restored
-    assert "a.[q]" in restored
-    assert "a.[r]" in restored
-    assert "b.[q]" in restored
+    normalized = restored.casefold()
+    assert "secret_schema.x9" in normalized
+    assert "secret_schema.y2" in normalized
+    assert "a.q" in normalized
+    assert "a.r" in normalized
+    assert "b.q" in normalized
 
 
 def test_restore_sql_rejects_unknown_opaque_identifier(snapshot):
@@ -69,3 +70,11 @@ def test_restore_sql_rejects_real_catalog_identifiers(snapshot):
     catalog = OpaqueCatalog(snapshot)
     with pytest.raises(OpaqueCatalogError, match="real table identifier"):
         catalog.restore_sql("SELECT 1 FROM [secret_schema].[x9]")
+
+
+
+def test_restore_sql_rejects_real_schema_name(snapshot):
+    catalog = OpaqueCatalog(snapshot)
+    table_id = catalog.table_to_id[("secret_schema", "x9")]
+    with pytest.raises(OpaqueCatalogError, match="Schema reference is not opaque"):
+        catalog.restore_sql(f"SELECT 1 FROM secret_schema.{table_id}")

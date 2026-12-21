@@ -10,7 +10,7 @@ from sqlglot import exp
 
 from app.knowledge import SchemaRetriever
 from app.analysis.answer_provenance import build_answer_provenance
-from app.analysis.opaque_catalog import OpaqueCatalog
+from app.analysis.opaque_catalog import OpaqueCatalog, OpaqueCatalogError
 from app.analysis.claim_validation import safe_result_summary, validate_numeric_claims
 from app.analysis.data_profiler import DataProfiler
 from app.ollama import OllamaClient, OllamaError
@@ -449,10 +449,28 @@ class DatabaseAssistant:
         return self.ollama.chat(model, safe_messages, **kwargs)
 
     @staticmethod
-    def _restore_opaque_sql(payload, opaque_catalog):
-        sql = payload.get("sql") if isinstance(payload, dict) else None
-        if isinstance(sql, str) and sql.strip():
-            payload["sql"] = opaque_catalog.restore_sql(sql)
+    def _restore_opaque_text(value, opaque_catalog):
+        if isinstance(value, dict):
+            return {
+                key: DatabaseAssistant._restore_opaque_text(item, opaque_catalog)
+                for key, item in value.items()
+            }
+        if isinstance(value, list):
+            return [
+                DatabaseAssistant._restore_opaque_text(item, opaque_catalog)
+                for item in value
+            ]
+        if isinstance(value, str):
+            return opaque_catalog.restore_text(value)
+        return value
+
+    @staticmethod
+    def _restore_opaque_payload(payload, opaque_catalog):
+        for key in ("explanation", "semantic_dictionary", "chart"):
+            if key in payload:
+                payload[key] = DatabaseAssistant._restore_opaque_text(
+                    payload[key], opaque_catalog
+                )
         return payload
 
     def answer(self, connection, question, schema_snapshot):
@@ -933,7 +951,7 @@ class DatabaseAssistant:
         try:
             raw = self._chat_name_blind(opaque_catalog, question, self.model, messages, response_format="json", max_output_tokens=768)
             try:
-                payload = self._restore_opaque_sql(self._parse(raw), opaque_catalog)
+                payload = self._restore_opaque_payload(self._parse(raw), opaque_catalog)
             except AssistantError:
                 self._save_unresolved_dictionary(
                     question,
@@ -1026,7 +1044,7 @@ class DatabaseAssistant:
                 retry_raw = self._chat_name_blind(opaque_catalog, question, 
                     self.model, retry_messages, response_format="json", max_output_tokens=768
                 )
-                payload = self._restore_opaque_sql(self._parse(retry_raw), opaque_catalog)
+                payload = self._restore_opaque_payload(self._parse(retry_raw), opaque_catalog)
                 planner_rule_ids = payload.get("business_rule_ids", [])
                 if (
                     isinstance(planner_rule_ids, list)
@@ -1065,8 +1083,10 @@ class DatabaseAssistant:
                 UnknownDatabaseReference, validate_query_references,
             )
             try:
+                sql = opaque_catalog.restore_sql(sql)
+                payload["sql"] = sql
                 sql = validate_query_references(sql, schema_snapshot)
-            except UnknownDatabaseReference as initial_reference_error:
+            except (UnknownDatabaseReference, OpaqueCatalogError) as initial_reference_error:
                 # A hallucinated or stale identifier must trigger the same
                 # autonomous investigation used after a planner abstention.
                 # Never execute the rejected SQL; investigate the database,
@@ -1116,7 +1136,7 @@ class DatabaseAssistant:
                         self.model, repair_messages, response_format="json",
                         max_output_tokens=768,
                     )
-                    repaired_payload = self._restore_opaque_sql(
+                    repaired_payload = self._restore_opaque_payload(
                         self._parse(repair_raw), opaque_catalog
                     )
                     repaired_sql = repaired_payload.get("sql")
@@ -1126,11 +1146,13 @@ class DatabaseAssistant:
                                 "semantic_investigation_could_not_support_report")
                         )
                     repaired_sql = validate_read_only_query(repaired_sql)
+                    repaired_sql = opaque_catalog.restore_sql(repaired_sql)
+                    repaired_payload["sql"] = repaired_sql
                     try:
                         repaired_sql = validate_query_references(
                             repaired_sql, schema_snapshot
                         )
-                    except UnknownDatabaseReference as repair_reference_error:
+                    except (UnknownDatabaseReference, OpaqueCatalogError) as repair_reference_error:
                         raise AssistantError(
                             "semantic_repair_still_contains_unknown_catalog_reference:"
                             + str(repair_reference_error)
