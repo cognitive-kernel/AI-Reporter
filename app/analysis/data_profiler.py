@@ -420,6 +420,8 @@ class DataProfiler:
                             "error": type(exc).__name__,
                         })
 
+                if progress_callback:
+                    progress_callback({"stage": "data_profiling", "completed_table": f"{schema}.{name}", "processed_tables": table_index, "total_tables": min(len(tables), self.max_tables)})
                 relationship_count = links[(schema.casefold(), name.casefold())]
                 row_estimate = table.get("approximate_row_count")
                 profiles.append({
