@@ -465,6 +465,7 @@ def test_profiler_routes_static_sql_join_hypotheses_through_live_validator(monke
 
 def test_second_pass_deep_profiles_data_shaped_opaque_tables_without_raw_values():
     connection = FakeConnection()
+    connection.fake_cursor.fetchmany = lambda size: [(Decimal("1250"), "private-value")]
     snapshot = {"catalog": {
         "table_details": [{"schema_name": "s", "table_name": "t_opaque"}],
         "columns": [
