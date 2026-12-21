@@ -137,16 +137,24 @@ def _deep_profile_score(table):
         and (item.get("sample_distinct_count") or 0) >= 3
         for item in columns
     )
+    low_cardinality_text = sum(
+        str(item.get("data_type") or "").casefold() in TEXT_TYPES
+        and 2 <= int(item.get("sample_distinct_count") or 0) <= 8
+        and (item.get("sample_non_null_count") or 0) >= 6
+        and (item.get("sample_distinct_ratio") or 1) <= 0.5
+        for item in columns
+    )
     populated = sum(int(item.get("sample_non_null_count") or 0) > 0
                     for item in columns)
     score = (
         min(date_count, 8) * 3 + min(numeric_count, 16) * 3
         + min(text_count, 16) + min(high_cardinality, 8) * 2
+        + min(low_cardinality_text, 8) * 3
         + min(populated, 24) + min(int(table.get("relationship_count") or 0), 12) * 4
     )
     if table.get("profiling_error") or not table.get("sampled_rows"):
         return 0
-    return score if date_count or numeric_count or high_cardinality else 0
+    return score if date_count or numeric_count or high_cardinality or low_cardinality_text else 0
 
 
 def _deep_profile_candidate_tables(
@@ -224,9 +232,12 @@ def _deep_profile_candidate_tables(
                         "deep_" + key: value for key, value in statistics.items()
                     })
                     column["deep_sample_value_kinds"] = dict(kinds)
-                    column["deep_sample_value_semantics"] = (
+                    deep_semantics = (
                         extract_value_semantics(values) if data_type in TEXT_TYPES else {}
                     )
+                    column["deep_sample_value_semantics"] = deep_semantics
+                    if deep_semantics:
+                        column["sample_value_semantics"] = deep_semantics
                 table["deep_profile_status"] = "sampled"
                 table["deep_sampled_rows"] = sampled_rows
                 table["deep_profiled_column_count"] = len(chosen)
@@ -251,7 +262,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v14_deep_candidate_sampling"
+    VERSION = "database_wide_profile_v15_data_derived_value_terms"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,

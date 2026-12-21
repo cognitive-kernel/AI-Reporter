@@ -521,3 +521,56 @@ def test_second_pass_deep_profile_reports_candidate_limit_truncation():
     assert result["deep_profile"]["candidate_table_count"] == 2
     assert result["deep_profile"]["selected_table_count"] == 1
     assert result["deep_profile"]["truncated"] is True
+
+
+class RepeatedCategoryCursor:
+    def __init__(self):
+        self.sql = []
+        self.closed = False
+
+    def execute(self, query):
+        self.sql.append(query)
+        assert query.lstrip().upper().startswith("SELECT TOP")
+
+    def fetchmany(self, size):
+        return [
+            ("approved",), ("approved",), ("approved",), ("approved",),
+            ("pending",), ("pending",), ("pending",), ("closed",),
+        ]
+
+    def close(self):
+        self.closed = True
+
+
+class RepeatedCategoryConnection:
+    def __init__(self):
+        self.fake_cursor = RepeatedCategoryCursor()
+        self.timeout = None
+
+    def cursor(self):
+        return self.fake_cursor
+
+
+def test_deep_profile_extracts_value_terms_for_opaque_text_only_table():
+    connection = RepeatedCategoryConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "x_01"}],
+        "columns": [{
+            "schema_name": "s", "object_name": "x_01",
+            "column_name": "c_01", "data_type": "nvarchar",
+        }],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(deep_profile_max_tables=1).profile(connection, snapshot)
+
+    table = result["tables"][0]
+    semantics = table["columns"][0]["sample_value_semantics"]
+    assert table["deep_profile_status"] == "sampled"
+    assert semantics["observed_tokens"] == ["approved", "pending"]
+    assert semantics["observed_token_frequencies"] == {
+        "approved": 4, "pending": 3,
+    }
+    assert "x_01" not in semantics["observed_tokens"]
+    assert result["raw_values_disclosed"] is False
+    assert "closed" not in semantics["observed_tokens"]

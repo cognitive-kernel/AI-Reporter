@@ -603,7 +603,12 @@ class DatabaseAssistant:
                         if len(candidate_tables) >= 24:
                             break
                     context_payload["prior_semantic_question_dictionary"] = dictionary_entries
-                context_payload["database_wide_data_profile"] = profile_candidates
+                context_payload["database_wide_data_profile"] = (
+                    self._model_safe_profile_candidates(
+                        profile_candidates,
+                        allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
+                    )
+                )
                 context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(
                     profile_candidates, schema_snapshot
                 )
@@ -1474,6 +1479,31 @@ class DatabaseAssistant:
         return hostname in {"localhost", "127.0.0.1", "::1"}
 
     @staticmethod
+    def _model_safe_profile_candidates(candidates, allow_value_terms=False):
+        """Keep data-derived category tokens local unless Ollama is loopback."""
+        result = []
+        for table in candidates or []:
+            if not isinstance(table, dict):
+                continue
+            copied = dict(table)
+            columns = []
+            for column in table.get("columns", []):
+                if not isinstance(column, dict):
+                    continue
+                item = dict(column)
+                semantics = item.get("sample_value_semantics")
+                if isinstance(semantics, dict):
+                    semantics = dict(semantics)
+                    if not allow_value_terms:
+                        semantics.pop("observed_tokens", None)
+                        semantics.pop("observed_token_frequencies", None)
+                    item["sample_value_semantics"] = semantics
+                columns.append(item)
+            copied["columns"] = columns
+            result.append(copied)
+        return result
+
+    @staticmethod
     def _asks_document_lifecycle(question):
         """Detect document/process state and history questions without object-name assumptions."""
         normalized = (
@@ -1815,6 +1845,10 @@ class DatabaseAssistant:
                     if isinstance(column, dict)
                 ],
             })
+        compact_candidates = self._model_safe_profile_candidates(
+            compact_candidates,
+            allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
+        )
         all_concept_evidence = semantic_map.get("business_concept_evidence") or {}
 
         prompt = {
