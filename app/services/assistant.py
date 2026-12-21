@@ -1526,7 +1526,7 @@ class DatabaseAssistant:
         for identifier in sorted(replacements, key=len, reverse=True):
             target = replacements[identifier]
             pattern = re.compile(
-                rf"(?<![\\w]){re.escape(identifier)}(?![\\w])",
+                rf"(?<![\w]){re.escape(identifier)}(?![\w])",
                 flags=re.IGNORECASE,
             )
             result = pattern.sub(lambda _match, value=target: value, result)
