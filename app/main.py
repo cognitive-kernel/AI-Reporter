@@ -245,6 +245,14 @@ def index():
     return FileResponse(STATIC_DIR / "index.html")
 
 
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    icon_path = STATIC_DIR / "favicon.ico"
+    if not icon_path.is_file():
+        raise HTTPException(status_code=404, detail="Favicon not found")
+    return FileResponse(icon_path, media_type="image/x-icon")
+
+
 @app.get("/api/sources")
 def list_sources():
     return {"sources": sources.list(), "active_source": sources.get_active()}
