@@ -119,3 +119,24 @@ def test_discovery_question_redacts_ambiguous_names_without_guessing():
     assert "identifier" not in safe
     assert "[AMBIGUOUS_TABLE_IDENTIFIER]" in safe
     assert "[AMBIGUOUS_COLUMN_IDENTIFIER]" in safe
+
+
+
+def test_discovery_question_does_not_confuse_same_table_and_column_name():
+    profile = {
+        "tables": [
+            {
+                "table_id": "T00001",
+                "schema": "schema_a",
+                "table": "record",
+                "columns": [{"column": "record"}],
+            }
+        ]
+    }
+
+    safe = DatabaseAssistant._name_blind_discovery_question(
+        "تحلیل record", profile
+    )
+
+    assert "record" not in safe
+    assert "[AMBIGUOUS_OBJECT_IDENTIFIER]" in safe
