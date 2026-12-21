@@ -2,8 +2,8 @@
 
 آخرین به‌روزرسانی: 2026-12-21  
 شاخه مرجع: `main`  
-آخرین commit ادغام‌شده در زمان این ثبت: `cb726e2abe0317ad5e65ce68e9d247c98753c94a`  
-PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16)، [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) و [#18](https://github.com/cognitive-kernel/AI-Reporter/pull/18) ادغام شده‌اند.  
+آخرین commit ادغام‌شده در زمان این ثبت: `805f8f133c43b91d8e0011e64a4dc1c9414cd432`  
+PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16)، [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) و [#18](https://github.com/cognitive-kernel/AI-Reporter/pull/18) و [#19](https://github.com/cognitive-kernel/AI-Reporter/pull/19) ادغام شده‌اند.  
 آخرین آزمون محلی گزارش‌شده توسط کاربر، روی commit `a1278df` و پیش از PR #11: **570 passed, 6 skipped**. شش تست پذیرش زنده به‌دلیل تنظیم‌نشدن متغیرهای اتصال SQL Server و Ollama اجرا نشده‌اند؛ بنابراین پذیرش عملی روی دیتابیس واقعی هنوز تأیید نشده است.  
 یادداشت: گزارش‌های تاریخ‌دار پایین این سند، تاریخچه تغییرات‌اند و ممکن است تصمیم‌های منسوخ پیش از PRهای #3 تا #5 را نقل کنند؛ برای وضعیت فعلی، این سربرگ و جدول وضعیت در سند `DATABASE-ACCURACY-ROADMAP.fa.md` ملاک است.
 
@@ -19,6 +19,14 @@ PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌�
 - CI اجرای `50747060078` در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد؛ هر محیط **584 passed, 6 skipped**، Ruff موفق و پوشش 85.04٪ بود.
 - این اعتبارسنجی فقط وجود داده و پوشش ستون‌های پیشنهادی را تأیید می‌کند؛ معنای تجاری همچنان فرضیه است. آزمون مستقل با شواهد مثبت/منفی و داده مرجع و پذیرش زنده SQL Server/Ollama تکمیل نشده است.
 - فایل `app/static/favicon.ico` نیز به مخزن اضافه شده است.
+
+## وضعیت پس از ادغام PR #19 — 2026-12-21
+
+- PR #19 مسیر عادی برنامه‌ریزی SQL را نیز با شناسه‌های opaque ایمن کرد؛ پیام‌های user-bound در تمام فراخوانی‌های Ollama در مسیر دستیار، از جمله برنامه‌ریزی، retry، repair، اکتشاف، تشخیص ارتباط قواعد تأییدشده و خلاصه‌سازی، پیش از ارسال پالایش می‌شوند.
+- SQL خروجی مدل ابتدا از نظر read-only بودن کنترل و سپس در برنامه محلی با SQLGlot به نام واقعی کاتالوگ بازسازی می‌شود؛ شناسه ناشناخته، نام واقعی بازگشتی مدل، schema نامعتبر و ستون مبهم fail-closed هستند.
+- CI اجرای `50749489219` در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد؛ هر محیط **590 passed, 6 skipped**، Ruff موفق و پوشش **85.17٪** بود. شش تست live acceptance به‌دلیل نبود تنظیمات SQL Server/Ollama اجرا نشدند.
+- فایل `app/static/favicon.ico` در main موجود است (blob: `6a32297e1ecb6f133eff0330eb6d1a387c7fef06`).
+- این PR نشت نام‌های کاتالوگ از promptهای مسیر عادی را می‌بندد؛ اعتبارسنجی مستقل معنای فرضیه‌ها با شواهد مثبت/منفی، داده مرجع و آزمون زنده همچنان تکمیل نشده است.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
@@ -40,8 +48,8 @@ PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌�
 - نام دیتابیس، schema، جدول و ستون نباید حتی به‌عنوان قرینه ضعیف معنای تجاری استفاده شوند؛ تنها کاربرد آن‌ها شناسه‌گذاری، تطبیق با کاتالوگ و ساخت SQL است.
 - پروفایل اولیه برای کل جداول محدود است؛ سپس حداکثر ۲۴ جدول نامزد بر اساس شکل داده، تا ۱۲۸ ردیف و ۸۰ ستون، در یک گذر دوم با سقف زمانی ۴۵ ثانیه بررسی می‌شوند. محدودیت و ناقص بودن این گذر در خروجی ثبت می‌شود.
 - `value_semantics.py` واژه‌های تک‌توکنی پرتکرار را فقط از مقادیر متنی کم‌تنوع استخراج می‌کند؛ این واژه‌ها قرینه بازیابی‌اند، نه اثبات مفهوم تجاری. فیلترهای ایمیل، تلفن، URL، UUID، شناسه عددی بلند و متن چندواژه‌ای اعمال می‌شوند. در endpoint غیرمحلی Ollama، واژه‌ها از prompt حذف می‌شوند.
-- `business_concepts.py` فعلاً فرضیه تجاری برچسب‌دار تولید نمی‌کند. بنابراین کشف و اثبات خودکار مفاهیمی مانند فروش از داده‌های opaque هنوز تکمیل نشده است.
-- گام‌های باز: (۱) ساخت فرضیه‌های تجاری بازواژگان از ترکیب قرائن داده، روابط، lineage و منطق اجرایی، (۲) اعتبارسنجی مستقل فرضیه‌ها با قواعد، مثال‌های شناخته‌شده و SELECTهای محدود، (۳) تحلیل پوشش کامل‌تر و کنترل سوگیری نمونه‌گیری، (۴) ارائه پاسخ همراه SQL، provenance، confidence و محدودیت پوشش.
+- `business_concepts.py` پس از PR #18 فرضیه‌های بازواژگان را از خروجی آزاد مدل و شناسه‌های opaque تولید می‌کند؛ این فرضیه‌ها همچنان تأییدنشده‌اند و validator فعلی فقط وجود داده/پوشش ستون را می‌سنجد، نه معنای تجاری را.
+- گام‌های باز: (۱) تقویت فرضیه‌های تجاری بازواژگان با ترکیب قرائن داده، روابط، lineage و منطق اجرایی، (۲) اعتبارسنجی مستقل فرضیه‌ها با آزمون‌های مثبت و منفی، قواعد و مثال‌های مرجع و SELECTهای محدود، (۳) تحلیل پوشش کامل‌تر و کنترل سوگیری نمونه‌گیری، (۴) ارائه پاسخ همراه SQL، provenance، confidence کالیبره و محدودیت پوشش.
 - CI مربوط به PR #11 در هر چهار محیط Windows/Linux و Python 3.11/3.12 موفق شده است. تست محلی 570/6 که کاربر گزارش کرده مربوط به commit پیش از PR #11 است؛ اجرای مجدد محلی پس از دریافت PR #11 و آزمون زنده SQL Server/Ollama هنوز لازم است.
 
 ## ۱. هدف و محدوده پروژه
