@@ -192,3 +192,34 @@ def test_scan_time_inference_reports_explicit_batch_limit_as_partial_coverage():
     assert result["selection"]["omitted_profiled_tables"] == 12
     assert result["selection"]["full_profile_coverage"] is False
     assert result["status"] == "partial"
+
+
+def test_scan_time_inference_emits_batch_progress_events():
+    profile = {
+        "tables": [
+            {
+                "table_id": f"T{index:05d}",
+                "sampled_rows": 5,
+                "columns": [{
+                    "column": f"c_{index}",
+                    "data_type": "int",
+                    "sample_non_null_count": 5,
+                    "sample_distinct_count": 3,
+                    "sample_distinct_ratio": 0.6,
+                }],
+            }
+            for index in range(1, 14)
+        ],
+        "data_relationships": {"relationships": []},
+    }
+    events = []
+    client = CaptureOllama(json.dumps({"hypotheses": []}))
+    result = discover_open_vocabulary_concepts(
+        profile, client, "test-model", progress_callback=events.append
+    )
+    assert result["status"] == "completed"
+    assert events[0]["total_tables"] == 13
+    assert events[0]["completed_tables"] == 0
+    assert events[-1]["completed_tables"] == 13
+    assert events[-1]["completed_batches"] == 3
+    assert events[-1]["hypothesis_count"] == 0
