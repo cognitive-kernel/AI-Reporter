@@ -259,4 +259,4 @@ def test_validator_rejects_hypothesis_with_no_valid_opaque_column_references():
     item = result["results"][1]
     assert item["status"] == "insufficient_evidence"
     assert item["validated"] is False
-    assert cursor.executed == [cursor.executed[0]] if cursor.executed else True
+    assert len(cursor.executed) == 1
