@@ -10,6 +10,10 @@ SAMPLE_ROWS_PER_TABLE = 8
 MAX_TABLES_PER_ANALYSIS = 12000
 MAX_RELATIONSHIP_COLUMNS = 10000
 MAX_PROFILE_SECONDS = 180
+DEEP_PROFILE_MAX_TABLES = 24
+DEEP_PROFILE_MAX_COLUMNS = 80
+DEEP_PROFILE_SAMPLE_ROWS = 128
+DEEP_PROFILE_MAX_SECONDS = 45
 EXCLUDED_TYPES = {
     "image", "binary", "varbinary", "timestamp", "rowversion",
     "geography", "geometry", "hierarchyid", "xml",
@@ -113,21 +117,160 @@ def _sample_statistics(values, sampled_rows, data_type):
     return result
 
 
+def _deep_profile_score(table):
+    """Rank tables by generic sampled data shape; never inspect object names."""
+    columns = table.get("columns", [])
+    date_count = sum(
+        str(item.get("data_type") or "").casefold() in DATE_TYPES
+        or bool({"date", "date_like"} & set((item.get("sample_value_kinds") or {}).keys()))
+        for item in columns
+    )
+    numeric_count = sum(
+        str(item.get("data_type") or "").casefold() in NUMERIC_TYPES
+        or bool({"numeric", "numeric_like"} & set((item.get("sample_value_kinds") or {}).keys()))
+        for item in columns
+    )
+    text_count = sum(str(item.get("data_type") or "").casefold() in TEXT_TYPES
+                     for item in columns)
+    high_cardinality = sum(
+        (item.get("sample_distinct_ratio") or 0) >= 0.8
+        and (item.get("sample_distinct_count") or 0) >= 3
+        for item in columns
+    )
+    populated = sum(int(item.get("sample_non_null_count") or 0) > 0
+                    for item in columns)
+    score = (
+        min(date_count, 8) * 3 + min(numeric_count, 16) * 3
+        + min(text_count, 16) + min(high_cardinality, 8) * 2
+        + min(populated, 24) + min(int(table.get("relationship_count") or 0), 12) * 4
+    )
+    if table.get("profiling_error") or not table.get("sampled_rows"):
+        return 0
+    return score if date_count or numeric_count or high_cardinality else 0
+
+
+def _deep_profile_candidate_tables(
+    connection, profiles, timeout=5, max_tables=DEEP_PROFILE_MAX_TABLES,
+    max_columns=DEEP_PROFILE_MAX_COLUMNS, sample_rows=DEEP_PROFILE_SAMPLE_ROWS,
+    max_elapsed_seconds=DEEP_PROFILE_MAX_SECONDS,
+):
+    """Collect a second, deeper bounded sample for data-shaped candidate tables."""
+    ranked = sorted(
+        ((_deep_profile_score(table), table) for table in profiles),
+        key=lambda item: (item[0], str(item[1].get("table_id") or "")),
+        reverse=True,
+    )
+    candidates = [table for score, table in ranked if score > 0]
+    selected = candidates[:max(1, int(max_tables))]
+    summary = {
+        "method": "bounded_second_pass_data_shape_sample_v1",
+        "candidate_table_count": len(candidates),
+        "selected_table_count": len(selected),
+        "sample_rows_per_table": max(1, int(sample_rows)),
+        "max_columns_per_table": max(1, int(max_columns)),
+        "max_elapsed_seconds": max(0, int(max_elapsed_seconds)),
+        "attempted_table_count": 0,
+        "failed_table_count": 0,
+        "budget_exhausted": False,
+        "truncated": len(candidates) > len(selected),
+        "raw_values_disclosed": False,
+    }
+    if not selected:
+        summary["elapsed_seconds"] = 0.0
+        return summary
+
+    started = time.monotonic()
+    connection.timeout = max(1, int(timeout))
+    cursor = None
+    try:
+        for table in selected:
+            remaining = max_elapsed_seconds - (time.monotonic() - started)
+            if remaining <= 0:
+                summary["budget_exhausted"] = True
+                summary["truncated"] = True
+                break
+            columns = [
+                item for item in table.get("columns", [])
+                if isinstance(item, dict) and item.get("column")
+            ]
+            chosen = columns[:max(1, int(max_columns))]
+            if not chosen:
+                table["deep_profile_status"] = "no_eligible_columns"
+                continue
+            schema, name = str(table.get("schema") or ""), str(table.get("table") or "")
+            if not schema or not name:
+                table["deep_profile_status"] = "invalid_catalog_identity"
+                continue
+            projection = ", ".join(_quote(item["column"]) for item in chosen)
+            sql = (
+                f"SELECT TOP ({max(1, int(sample_rows))}) {projection} "
+                f"FROM {_quote(schema)}.{_quote(name)}"
+            )
+            try:
+                if cursor is None:
+                    cursor = connection.cursor()
+                connection.timeout = max(1, min(int(timeout), int(remaining)))
+                cursor.execute(sql)
+                rows = cursor.fetchmany(max(1, int(sample_rows)))
+                sampled_rows = len(rows)
+                for index, column in enumerate(chosen):
+                    values = [row[index] for row in rows if index < len(row)]
+                    non_null = [value for value in values if value is not None]
+                    data_type = str(column.get("data_type") or "").casefold()
+                    from app.analysis.value_semantics import extract_value_semantics
+                    kinds = Counter(_value_kind(value) for value in non_null)
+                    statistics = _sample_statistics(values, sampled_rows, data_type)
+                    column.update({
+                        "deep_" + key: value for key, value in statistics.items()
+                    })
+                    column["deep_sample_value_kinds"] = dict(kinds)
+                    column["deep_sample_value_semantics"] = (
+                        extract_value_semantics(values) if data_type in TEXT_TYPES else {}
+                    )
+                table["deep_profile_status"] = "sampled"
+                table["deep_sampled_rows"] = sampled_rows
+                table["deep_profiled_column_count"] = len(chosen)
+                table["deep_profile_columns_truncated"] = len(columns) > len(chosen)
+                if table["deep_profile_columns_truncated"]:
+                    summary["truncated"] = True
+                summary["attempted_table_count"] += 1
+            except Exception as exc:
+                table["deep_profile_status"] = "query_failed"
+                table["deep_profile_error"] = type(exc).__name__
+                summary["failed_table_count"] += 1
+                summary["truncated"] = True
+    finally:
+        if cursor is not None:
+            cursor.close()
+    if summary["attempted_table_count"] < len(selected):
+        summary["truncated"] = True
+    summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
+    return summary
+
+
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v13"
+    VERSION = "database_wide_profile_v14_deep_candidate_sampling"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
                  sensitive_name_patterns=None, excluded_types=None,
-                 query_timeout_seconds=5, max_elapsed_seconds=MAX_PROFILE_SECONDS):
+                 query_timeout_seconds=5, max_elapsed_seconds=MAX_PROFILE_SECONDS,
+                 deep_profile_max_tables=DEEP_PROFILE_MAX_TABLES,
+                 deep_profile_max_columns=DEEP_PROFILE_MAX_COLUMNS,
+                 deep_sample_rows=DEEP_PROFILE_SAMPLE_ROWS,
+                 deep_profile_max_elapsed_seconds=DEEP_PROFILE_MAX_SECONDS):
         self.sample_rows = max(1, int(sample_rows))
         # None means every eligible column. Kept for backwards-compatible injection.
         self.max_columns = max_columns
         self.max_tables = max(1, int(max_tables))
         self.query_timeout_seconds = max(1, int(query_timeout_seconds))
         self.max_elapsed_seconds = max(1, int(max_elapsed_seconds))
+        self.deep_profile_max_tables = max(1, int(deep_profile_max_tables))
+        self.deep_profile_max_columns = max(1, int(deep_profile_max_columns))
+        self.deep_sample_rows = max(1, int(deep_sample_rows))
+        self.deep_profile_max_elapsed_seconds = max(1, int(deep_profile_max_elapsed_seconds))
         patterns = (DEFAULT_SENSITIVE_NAME_PATTERNS if sensitive_name_patterns is None
                     else tuple(sensitive_name_patterns))
         self.sensitive_name = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
@@ -272,6 +415,22 @@ class DataProfiler:
             if cursor is not None:
                 cursor.close()
 
+        remaining_profile_budget = (
+            0 if budget_exhausted else max(
+                0, int(self.max_elapsed_seconds - (time.monotonic() - started_at))
+            )
+        )
+        deep_profile_summary = _deep_profile_candidate_tables(
+            connection, profiles,
+            timeout=self.query_timeout_seconds,
+            max_tables=self.deep_profile_max_tables,
+            max_columns=self.deep_profile_max_columns,
+            sample_rows=self.deep_sample_rows,
+            max_elapsed_seconds=min(
+                self.deep_profile_max_elapsed_seconds, remaining_profile_budget
+            ),
+        )
+
         identity_map = {
             item["table_id"]: {"schema": item["schema"], "table": item["table"]}
             for item in profiles
@@ -336,7 +495,8 @@ class DataProfiler:
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
             "total_table_count": len(tables),
             "indexed_table_count": len(profiles),
-            "truncated": truncated,
+            "truncated": truncated or bool(deep_profile_summary.get("truncated")),
+            "deep_profile": deep_profile_summary,
             "table_truncated": table_truncated,
             "column_truncated_table_count": column_truncated_table_count,
             "relationship_sampling_truncated": relationship_sampling_truncated,
@@ -351,6 +511,10 @@ class DataProfiler:
             "raw_values_disclosed": False,
             "sampling_policy": {
                 "sample_rows_per_table": self.sample_rows,
+                "deep_profile_max_tables": self.deep_profile_max_tables,
+                "deep_profile_max_columns": self.deep_profile_max_columns,
+                "deep_sample_rows": self.deep_sample_rows,
+                "deep_profile_max_elapsed_seconds": self.deep_profile_max_elapsed_seconds,
                 "sample_method": "bounded_top_n_without_order",
                 "sample_is_statistically_representative": False,
                 "max_tables": self.max_tables,
