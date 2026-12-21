@@ -275,3 +275,29 @@ def test_analysis_cache_within_limit_is_saved(tmp_path):
 
     assert saved is True
     assert store.get_cached_analysis(snapshot_id, "semantic_map", "small_catalog") == payload
+
+
+
+def test_oversized_table_profile_is_still_saved(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot({"source": {"host": "db", "database": "large"}})
+    store.MAX_CACHED_ANALYSIS_BYTES = 32
+    payload = {"profile": "x" * 100}
+
+    saved = store.save_cached_analysis(snapshot_id, "table_profile", "all_tables", payload)
+
+    assert saved is True
+    assert store.get_cached_analysis(snapshot_id, "table_profile", "all_tables") == payload
+
+
+def test_oversized_semantic_map_is_skipped(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot({"source": {"host": "db", "database": "large"}})
+    store.MAX_CACHED_ANALYSIS_BYTES = 32
+
+    saved = store.save_cached_analysis(
+        snapshot_id, "semantic_map", "large_catalog", {"payload": "x" * 100}
+    )
+
+    assert saved is False
+    assert store.get_cached_analysis(snapshot_id, "semantic_map", "large_catalog") is None
