@@ -119,3 +119,43 @@ def test_open_vocabulary_hypothesis_builder_rejects_unknown_objects_and_unknown_
 
     assert unknown_object["hypotheses"] == []
     assert unknown_role["hypotheses"] == []
+
+
+
+def test_open_vocabulary_hypothesis_keeps_only_bounded_generic_checks_on_referenced_columns():
+    from app.analysis.business_concepts import attach_open_vocabulary_hypotheses
+
+    profile = {"tables": [{
+        "table_id": "T7",
+        "columns": [
+            {"column": "a", "data_type": "decimal"},
+            {"column": "b", "data_type": "int"},
+        ],
+    }]}
+    analysis = {
+        "role": "unfamiliar concept",
+        "tables": [{"table_id": "T7"}],
+        "measures": [{"column_id": "T7:C0001"}],
+        "validation_plan": {"checks": [
+            {"column_id": "T7:C0001", "metric": "mean",
+             "operator": "gte", "value": 10},
+            {"column_id": "T7:C0002", "metric": "min",
+             "operator": "gte", "value": 1},
+            {"column_id": "T7:C0001", "metric": "role_sales",
+             "operator": "gte", "value": 1},
+            {"column_id": "T7:C0001", "metric": "mean",
+             "operator": "gte", "value": float("inf")},
+        ]},
+    }
+
+    result = attach_open_vocabulary_hypotheses(analysis, profile)
+    hypothesis = result["hypotheses"][0]
+
+    assert hypothesis["referenced_column_ids"] == ["T7:C0001"]
+    assert hypothesis["validation_plan"]["checks"] == [{
+        "column_id": "T7:C0001",
+        "metric": "mean",
+        "operator": "gte",
+        "value": 10.0,
+    }]
+    assert hypothesis["validated_business_meaning"] is False
