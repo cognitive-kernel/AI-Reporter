@@ -69,3 +69,53 @@ def test_discovery_projection_does_not_emit_predefined_semantic_roles():
     column = projected["candidates"][0]["columns"][0]
     assert "semantic_roles" not in column
     assert column["column_id"] == "T00003:C0001"
+
+
+
+def test_discovery_question_redacts_qualified_and_unique_object_names():
+    question = (
+        "تحلیل جدول [private_schema].[x9] و ستون c_001 را انجام بده"
+    )
+    profile = {
+        "tables": [{
+            "table_id": "T00001",
+            "schema": "private_schema",
+            "table": "x9",
+            "columns": [{"column": "c_001"}],
+        }]
+    }
+
+    safe = DatabaseAssistant._name_blind_discovery_question(question, profile)
+
+    assert "private_schema" not in safe
+    assert "x9" not in safe
+    assert "c_001" not in safe
+    assert "T00001" in safe
+    assert "T00001:C0001" in safe
+
+
+def test_discovery_question_redacts_ambiguous_names_without_guessing():
+    question = "بررسی جدول مشترک و ستون شناسه"
+    profile = {
+        "tables": [
+            {
+                "table_id": "T00001",
+                "schema": "schema_a",
+                "table": "shared",
+                "columns": [{"column": "identifier"}],
+            },
+            {
+                "table_id": "T00002",
+                "schema": "schema_b",
+                "table": "shared",
+                "columns": [{"column": "identifier"}],
+            },
+        ]
+    }
+
+    safe = DatabaseAssistant._name_blind_discovery_question(question, profile)
+
+    assert "shared" not in safe
+    assert "identifier" not in safe
+    assert "[AMBIGUOUS_TABLE_IDENTIFIER]" in safe
+    assert "[AMBIGUOUS_COLUMN_IDENTIFIER]" in safe
