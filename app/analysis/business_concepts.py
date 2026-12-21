@@ -171,9 +171,11 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
                     continue
                 metric = check.get("metric")
                 operator = check.get("operator")
-                if metric not in {"nonnull_ratio", "distinct_ratio", "min", "max", "mean", "stddev"}:
+                if (not isinstance(metric, str)
+                        or metric not in {"nonnull_ratio", "distinct_ratio", "min", "max", "mean", "stddev"}):
                     continue
-                if operator not in {"gte", "lte", "eq", "between"}:
+                if (not isinstance(operator, str)
+                        or operator not in {"gte", "lte", "eq", "between"}):
                     continue
                 safe = {"column_id": check["column_id"], "metric": metric, "operator": operator}
                 values = (
