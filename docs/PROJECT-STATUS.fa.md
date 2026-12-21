@@ -2,8 +2,8 @@
 
 آخرین به‌روزرسانی: 2026-12-21  
 شاخه مرجع: `main`  
-آخرین commit ادغام‌شده در زمان این ثبت: `805f8f133c43b91d8e0011e64a4dc1c9414cd432`  
-PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16)، [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) و [#18](https://github.com/cognitive-kernel/AI-Reporter/pull/18) و [#19](https://github.com/cognitive-kernel/AI-Reporter/pull/19) ادغام شده‌اند.  
+آخرین commit ادغام‌شده در زمان این ثبت: `014da8b50e2b4d8f75ed48880507b3b7f629ba67`  
+PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16)، [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) و [#18](https://github.com/cognitive-kernel/AI-Reporter/pull/18) و [#19](https://github.com/cognitive-kernel/AI-Reporter/pull/19) و [#20](https://github.com/cognitive-kernel/AI-Reporter/pull/20) ادغام شده‌اند.  
 آخرین آزمون محلی گزارش‌شده توسط کاربر، روی commit `a1278df` و پیش از PR #11: **570 passed, 6 skipped**. شش تست پذیرش زنده به‌دلیل تنظیم‌نشدن متغیرهای اتصال SQL Server و Ollama اجرا نشده‌اند؛ بنابراین پذیرش عملی روی دیتابیس واقعی هنوز تأیید نشده است.  
 یادداشت: گزارش‌های تاریخ‌دار پایین این سند، تاریخچه تغییرات‌اند و ممکن است تصمیم‌های منسوخ پیش از PRهای #3 تا #5 را نقل کنند؛ برای وضعیت فعلی، این سربرگ و جدول وضعیت در سند `DATABASE-ACCURACY-ROADMAP.fa.md` ملاک است.
 
@@ -935,14 +935,13 @@ GitHub Actions برای commit نهایی با موفقیت در هر چهار �
 - آزمون‌های کنترل پایان بودجه، ثبت نامزدهای اجرا‌نشده و گزارش truncation اضافه شدند. پذیرش زنده SQL Server همچنان لازم است.
 
 
-## تغییرات در حال بررسی — اعتبارسنجی مستقل فرضیه‌ها
+## وضعیت پس از ادغام PR #20 — اعتبارسنجی مستقل فرضیه‌ها
 
-شاخه: `feat/independent-hypothesis-validation`
-
-- برای فرضیه‌های آزاد مدل، قرارداد `validation_plan` افزوده شد؛ این قرارداد فقط معیارهای آماری عمومی و شناسه opaque ستون‌ها را می‌پذیرد و به هیچ نقش یا taxonomy تجاری وابسته نیست.
-- `business_concept_validator.py` اکنون می‌تواند قیدهای پیشنهادی را با aggregateهای مستقل SQL Server آزمایش کند: نسبت غیرNULL، نسبت مقادیر متمایز و آمار عددی. نتیجه هر آزمون به‌صورت شواهد پشتیبان، متناقض یا حل‌نشده ثبت می‌شود.
-- برنامه هرگز صرف برقرار بودن این قیدها را تأیید معنای تجاری تلقی نمی‌کند؛ `validated_business_meaning=false` حفظ می‌شود.
-- آزمون‌های مصنوعی برای شواهد موافق و مخالف، رد ارجاعات/معیارهای نامعتبر و انتقال برنامه آزمون در مسیر دستیار اضافه شده‌اند.
-- فایل `app/static/favicon.ico` در مخزن موجود و blob آن تأیید شد؛ `pyproject.toml` نیز برای قرار گرفتن فایل ICO در بسته نصب‌شده اصلاح شد.
-- این تغییر هنوز در انتظار اجرای CI است. تست زنده SQL Server/Ollama اجرا نشده و با توجه به خالی بودن دیتابیس پذیرش زنده قابل ادعا نیست.
-- کارهای باقی‌مانده: آزمون فرضیه‌های رقیب، شواهد مستقل چندجدولی، مثال‌های مرجع، کالیبراسیون confidence، و fixture کامل دیتابیس‌های opaque با دامنه‌های متفاوت.
+- PR #20 با commit ادغام `014da8b` در `main` ادغام شد.
+- مدل برای فرضیه‌های آزاد می‌تواند حداکثر ۱۲ قید آماری عمومی و ابطال‌پذیر روی شناسه‌های opaque ستون‌ها پیشنهاد کند؛ برنامه شناسه‌ها، معیارها، عملگرها و آستانه‌ها را مستقل اعتبارسنجی می‌کند.
+- SQL Server نسبت غیرNULL، نسبت مقادیر متمایز و آمار عددی را با queryهای aggregate فقط‌خواندنی محاسبه می‌کند؛ مقادیر خام ردیف‌ها انتخاب یا به Ollama ارسال نمی‌شوند.
+- خروجی هر آزمون به‌صورت پشتیبان، متناقض یا حل‌نشده نگهداری می‌شود؛ شواهد متناقض حذف نمی‌شوند و حتی موفقیت همه آزمون‌ها معنای تجاری را تأییدشده نمی‌کند.
+- CI اجرای `50752326888` در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شد؛ هر محیط **593 passed, 6 skipped**، Ruff موفق و پوشش **85.10٪** بود.
+- شش تست live acceptance به‌دلیل نبود تنظیمات SQL Server/Ollama اجرا نشدند؛ پذیرش زنده روی دیتابیس واقعی ادعا نمی‌شود.
+- فایل `app/static/favicon.ico` در مخزن موجود است و `pyproject.toml` اکنون فایل‌های ICO را نیز در بسته نصب‌شده وارد می‌کند.
+- کارهای باقی‌مانده: مقایسه فرضیه‌های رقیب، آزمون مستقل روابط چندجدولی، تطبیق با مثال‌های مرجع و کالیبراسیون confidence. دیتابیس خالی امکان پذیرش زنده را فراهم نمی‌کند.
