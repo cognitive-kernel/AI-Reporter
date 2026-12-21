@@ -184,11 +184,18 @@ def attach_open_vocabulary_hypotheses(analysis, profile, evidence=None):
                 )
                 valid = True
                 for key, value in values:
-                    if (isinstance(value, bool) or not isinstance(value, (int, float))
-                            or not math.isfinite(float(value))):
+                    if isinstance(value, bool) or not isinstance(value, (int, float)):
                         valid = False
                         break
-                    safe[key] = float(value)
+                    try:
+                        numeric_value = float(value)
+                    except (OverflowError, ValueError):
+                        valid = False
+                        break
+                    if not math.isfinite(numeric_value):
+                        valid = False
+                        break
+                    safe[key] = numeric_value
                 if valid and (operator != "between" or safe["lower"] <= safe["upper"]):
                     safe_checks.append(safe)
         hypothesis = {
