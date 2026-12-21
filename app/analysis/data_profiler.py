@@ -137,6 +137,13 @@ def _deep_profile_score(table):
         and (item.get("sample_distinct_count") or 0) >= 3
         for item in columns
     )
+    low_cardinality_text = sum(
+        str(item.get("data_type") or "").casefold() in TEXT_TYPES
+        and 2 <= int(item.get("sample_distinct_count") or 0) <= 8
+        and (item.get("sample_non_null_count") or 0) >= 6
+        and (item.get("sample_distinct_ratio") or 1) <= 0.5
+        for item in columns
+    )
     populated = sum(int(item.get("sample_non_null_count") or 0) > 0
                     for item in columns)
     score = (
