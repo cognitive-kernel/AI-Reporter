@@ -33,7 +33,6 @@ def _normalized_data_type(value):
 
 _ALLOWED_METRICS = {"nonnull_ratio", "distinct_ratio", "min", "max", "mean", "stddev"}
 _ALLOWED_OPERATORS = {"gte", "lte", "eq", "between"}
-_MAX_TABLES = 24
 _BATCH_SIZE = 6
 _MAX_COLUMNS_PER_TABLE = 16
 _MAX_HYPOTHESES_PER_BATCH = 12
@@ -153,31 +152,16 @@ def _select_tables(profile):
         ),
         reverse=True,
     )
+    # Ranking controls processing order only. It must not exclude profiled
+    # tables from inference merely because their statistical score is low.
     selected = []
     seen = set()
-    for item in ranked[:16]:
+    for item in ranked:
         table_id = str(item.get("table_id") or "")
         if table_id and table_id not in seen:
             selected.append(item)
             seen.add(table_id)
-    # Add deterministic coverage across the remaining profile, rather than
-    # allowing the highest-scoring structures to monopolize the scan budget.
-    ordered = sorted(
-        (item for item in tables if item.get("table_id")),
-        key=lambda item: str(item.get("table_id")),
-    )
-    remaining = [item for item in ordered if str(item["table_id"]) not in seen]
-    slots = _MAX_TABLES - len(selected)
-    if remaining and slots:
-        for index in range(slots):
-            position = min(len(remaining) - 1, (index * len(remaining)) // slots)
-            item = remaining[position]
-            table_id = str(item["table_id"])
-            if table_id not in seen:
-                selected.append(item)
-                seen.add(table_id)
-    return selected[:_MAX_TABLES]
-
+    return selected
 
 def _project_batch(tables, relationships, allow_value_terms):
     projected = []
@@ -332,8 +316,12 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     return result
 
 
-def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=4):
-    """Infer free-form concepts from bounded, anonymized database evidence."""
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None):
+    """Infer free-form concepts across the complete profiled catalog.
+
+    ``max_batches`` is an explicit test/operator override. Normal database scans
+    process every batch instead of silently limiting inference to 24 tables.
+    """
     empty = {
         "method": "scan_time_open_vocabulary_inference_v1",
         "hypotheses": [],
@@ -367,7 +355,9 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=4):
     batches = [
         selected[index:index + _BATCH_SIZE]
         for index in range(0, len(selected), _BATCH_SIZE)
-    ][:max(1, min(int(max_batches), 4))]
+    ]
+    if max_batches is not None:
+        batches = batches[:max(1, int(max_batches))]
     hypotheses = []
     errors = []
     for batch in batches:
@@ -433,20 +423,26 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=4):
         "concepts": dict(grouped),
         "hypothesis_count": len(hypotheses),
         "status": (
-            "completed" if empty["successful_batch_count"] == len(batches)
-            else "partial" if empty["successful_batch_count"] else "failed"
+            "completed" if (
+                empty["successful_batch_count"] == len(batches)
+                and len(batches) * _BATCH_SIZE >= len(selected)
+            ) else "partial" if empty["successful_batch_count"] else "failed"
         ),
         "errors": errors[:8],
         "raw_values_disclosed": False,
         "selection": {
             "strategy": "data_evidence_ranked_plus_profile_wide_stratified_coverage",
-            "maximum_tables": _MAX_TABLES,
+            "profiled_tables": len(selected),
+            "analyzed_tables": min(len(selected), len(batches) * _BATCH_SIZE),
+            "omitted_profiled_tables": max(0, len(selected) - len(batches) * _BATCH_SIZE),
+            "full_profile_coverage": len(batches) * _BATCH_SIZE >= len(selected),
             "batch_size": _BATCH_SIZE,
             "maximum_columns_per_table": _MAX_COLUMNS_PER_TABLE,
             "value_terms_sent": allow_value_terms,
         },
         "limitations": [
-            "Only a bounded subset of profiled tables is analyzed during each scan.",
+            "Every profiled table is submitted for inference unless an explicit max_batches override is supplied.",
+            "Unprofiled or truncated columns remain outside the inference evidence.",
             "A missing hypothesis is not evidence that a concept is absent.",
             "Model proposals remain unverified until independent SQL aggregates are executed.",
             "Passing statistical constraints does not prove semantic or business meaning.",
