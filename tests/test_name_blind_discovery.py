@@ -95,7 +95,7 @@ def test_discovery_question_redacts_qualified_and_unique_object_names():
 
 
 def test_discovery_question_redacts_ambiguous_names_without_guessing():
-    question = "بررسی جدول مشترک و ستون شناسه"
+    question = "بررسی جدول shared و ستون identifier"
     profile = {
         "tables": [
             {
