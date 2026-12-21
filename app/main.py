@@ -551,8 +551,10 @@ def scan_database(request: ConnectionRequest):
     try:
         connection = connect(_credentials(request))
         scan_stage = "catalog_inspection"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot = inspect_database(connection)
         scan_stage = "constraint_validation"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot["constraint_validation"] = validate_database_constraints(
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
@@ -560,16 +562,19 @@ def scan_database(request: ConnectionRequest):
         # Complete profiling and semantic indexing before publishing a snapshot;
         # a failed scan must not leave a seemingly usable partial snapshot.
         scan_stage = "data_profiling"
-        profile = DataProfiler().profile(connection, snapshot)
+        _scan_progress({"stage": scan_stage, "status": "running"})
+        profile = DataProfiler().profile(connection, snapshot, progress_callback=_scan_progress)
         from app.sqlserver.module_validation import validate_view_definitions
         scan_stage = "module_live_validation"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         scan_stage = "semantic_map_and_concept_inference"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         semantic_map, concept_validation = _build_semantic_map_with_inference(
-            connection, profile, snapshot
+            connection, profile, snapshot, progress_callback=_scan_progress
         )
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -579,6 +584,7 @@ def scan_database(request: ConnectionRequest):
             "raw_values_disclosed": False,
         }
         scan_stage = "snapshot_persistence"
+        _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot_id = store.save_snapshot(snapshot)
         scan_stage = "business_rule_discovery"
         business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
