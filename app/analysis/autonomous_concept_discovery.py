@@ -152,31 +152,16 @@ def _select_tables(profile):
         ),
         reverse=True,
     )
+    # Ranking controls processing order only. It must not exclude profiled
+    # tables from inference merely because their statistical score is low.
     selected = []
     seen = set()
-    for item in ranked[:16]:
+    for item in ranked:
         table_id = str(item.get("table_id") or "")
         if table_id and table_id not in seen:
             selected.append(item)
             seen.add(table_id)
-    # Add deterministic coverage across the remaining profile, rather than
-    # allowing the highest-scoring structures to monopolize the scan budget.
-    ordered = sorted(
-        (item for item in tables if item.get("table_id")),
-        key=lambda item: str(item.get("table_id")),
-    )
-    remaining = [item for item in ordered if str(item["table_id"]) not in seen]
-    slots = _MAX_TABLES - len(selected)
-    if remaining and slots:
-        for index in range(slots):
-            position = min(len(remaining) - 1, (index * len(remaining)) // slots)
-            item = remaining[position]
-            table_id = str(item["table_id"])
-            if table_id not in seen:
-                selected.append(item)
-                seen.add(table_id)
-    return selected[:_MAX_TABLES]
-
+    return selected
 
 def _project_batch(tables, relationships, allow_value_terms):
     projected = []
