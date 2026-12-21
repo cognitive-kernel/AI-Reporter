@@ -591,4 +591,5 @@ def test_profiler_emits_ephemeral_table_queue_and_per_table_progress():
     assert events[0]["stage"] == "data_profiling"
     assert events[0]["table_queue"] == ["s.first", "s.second"]
     assert [item["current_table"] for item in events[1:]] == ["s.first", "s.second"]
-    assert [item["processed_tables"] for item in events[1:]] == [1, 2]
+    assert [item["processed_tables"] for item in events if "current_table" in item] == [1, 2]
+    assert [item["completed_table"] for item in events if "completed_table" in item] == ["s.first", "s.second"]
