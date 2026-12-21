@@ -1198,7 +1198,9 @@ def test_discovery_runs_live_aggregate_validation_for_selected_concept_hypothese
         }],
         "business_concept_evidence": {
             "hypotheses": [
-                {"concept": "sales", "table_id": "T1", "validated": False},
+                {"concept": "sales", "table_id": "T1", "validated": False,
+                 "validation_plan": {"checks": [{"column_id": "T1:C0001",
+                     "metric": "mean", "operator": "gte", "value": 2}]}},
                 {"concept": "sales", "table_id": "T2", "validated": False},
             ],
         },
@@ -1211,13 +1213,19 @@ def test_discovery_runs_live_aggregate_validation_for_selected_concept_hypothese
         timeout=17,
     )
 
-    assert calls == [({"concepts": {"sales": [{"table_id": "T1", "column_ids": []}]}}, 17, 50)]
+    assert calls == [({"concepts": {"sales": [{"table_id": "T1", "column_ids": [],
+        "validation_plan": {"checks": [{"column_id": "T1:C0001", "metric": "mean",
+            "operator": "gte", "value": 2}]}}]}}, 17, 50)]
     assert result["business_concept_live_validation"]["candidate_count"] == 1
     assert result["business_concept_live_validation"]["validated_concept_count"] == 0
     assert result["business_concept_evidence"]["hypotheses"][0]["live_data_validation"] == {
         "status": "live_sql_verified",
         "row_count": 42,
         "column_evidence": [{"role": "amount", "column": "A1", "nonnull_count": 40}],
+        "hypothesis_test_status": None,
+        "supporting_evidence": [],
+        "contradicting_evidence": [],
+        "unresolved_checks": [],
         "validation_scope": "aggregate_row_presence_and_column_coverage_only",
         "validated_business_meaning": False,
     }
@@ -1240,7 +1248,11 @@ def test_discovery_query_evidence_exposes_live_concept_coverage_without_claiming
             "results": [{
                 "concept": "sales", "table_id": "T1", "status": "live_sql_verified",
                 "row_count": 42, "validated": False,
-                "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+                "hypothesis_test_status": "mixed_evidence",
+                "supporting_evidence": [{"status": "supported"}],
+                "contradicting_evidence": [{"status": "contradicted"}],
+                "validation_plan_check_count": 2,
+                "validation_scope": "generic_statistical_constraints_only_not_semantic_truth",
             }],
         },
     }
@@ -1251,7 +1263,11 @@ def test_discovery_query_evidence_exposes_live_concept_coverage_without_claiming
 
     assert evidence["business_concept_live_validation"]["results"] == [{
         "concept": "sales", "table_id": "T1", "status": "live_sql_verified",
-        "row_count": 42, "validation_scope": "aggregate_row_presence_and_column_coverage_only",
+        "row_count": 42, "hypothesis_test_status": "mixed_evidence",
+        "supporting_evidence": [{"status": "supported"}],
+        "contradicting_evidence": [{"status": "contradicted"}],
+        "validation_plan_check_count": 2,
+        "validation_scope": "generic_statistical_constraints_only_not_semantic_truth",
         "validated": False,
     }]
     assert evidence["business_concept_live_validation"]["business_meaning_validated"] is False

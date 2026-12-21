@@ -125,7 +125,7 @@ def test_validator_accepts_new_concept_without_claiming_its_business_meaning():
     assert item["validated"] is False
     assert item["concept_role_mapping_available"] is False
     assert item["validation_scope"] == (
-        "candidate_table_row_presence_and_profiled_column_coverage_only"
+        "row_presence_and_column_coverage_only_not_semantic_truth"
     )
     assert {column["role"] for column in item["column_evidence"]} == {
         "profiled_column"
@@ -260,3 +260,70 @@ def test_validator_rejects_hypothesis_with_no_valid_opaque_column_references():
     assert item["status"] == "insufficient_evidence"
     assert item["validated"] is False
     assert len(cursor.executed) == 1
+
+
+
+def test_validator_independently_reports_supporting_and_contradicting_constraints():
+    cursor = FakeCursor(row=(12, 10, 3, 1, 100, 50, 20))
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "X_001"}},
+        "tables": [{
+            "table_id": "T1",
+            "columns": [{"column": "C_01", "data_type": "decimal"}],
+        }],
+    }
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "dbo", "table_name": "X_001"}],
+        "columns": [
+            {"schema_name": "dbo", "object_name": "X_001", "column_name": "C_01"},
+        ],
+    }}
+    hypotheses = {"concepts": {
+        "an arbitrary inferred concept": [{
+            "table_id": "T1",
+            "column_ids": ["T1:C0001"],
+            "validation_plan": {"checks": [
+                {"column_id": "T1:C0001", "metric": "distinct_ratio",
+                 "operator": "lte", "value": 0.4},
+                {"column_id": "T1:C0001", "metric": "mean",
+                 "operator": "gte", "value": 100},
+            ]},
+        }]
+    }}
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), hypotheses, profile, snapshot,
+    )
+
+    item = result["results"][0]
+    assert item["hypothesis_test_status"] == "mixed_evidence"
+    assert len(item["supporting_evidence"]) == 1
+    assert len(item["contradicting_evidence"]) == 1
+    assert item["supporting_evidence"][0]["actual"] == 0.3
+    assert item["contradicting_evidence"][0]["actual"] == 50
+    assert item["validated"] is False
+    assert item["validated_business_meaning"] is False
+    assert "COUNT(DISTINCT [C_01])" in cursor.executed[0]
+    assert "STDEV(TRY_CONVERT(float,[C_01]))" in cursor.executed[0]
+    assert item["raw_values_disclosed"] is False
+
+
+def test_validator_rejects_plan_checks_for_unreferenced_or_invalid_columns():
+    cursor = FakeCursor(row=(12, 10, 9))
+    concepts, profile, snapshot = _inputs()
+    concepts["concepts"]["sales"][0].update({
+        "column_ids": ["T1:C0001"],
+        "validation_plan": {"checks": [
+            {"column_id": "T1:C9999", "metric": "mean", "operator": "gte", "value": 1},
+            {"column_id": "T1:C0001", "metric": "unknown_metric", "operator": "gte", "value": 1},
+        ]},
+    })
+
+    result = validate_business_concept_candidates(
+        FakeConnection(cursor), concepts, profile, snapshot,
+    )
+
+    item = result["results"][0]
+    assert item["validation_plan_check_count"] == 0
+    assert item["hypothesis_test_status"] == "measured_without_falsifiable_plan"
+    assert item["validated_business_meaning"] is False
