@@ -264,7 +264,7 @@ def _build_semantic_map_with_inference(connection, profile, snapshot):
             validation = validate_business_concept_candidates(
                 connection, concept_evidence, profile, snapshot,
                 timeout=min(settings.sql_query_timeout_seconds, 30),
-                max_candidates=24, max_elapsed_seconds=90,
+                max_candidates=100, max_elapsed_seconds=180,
             )
             concept_evidence["independent_validation"] = validation
             validation_by_key = {
