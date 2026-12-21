@@ -1969,3 +1969,34 @@ def test_static_module_join_lineage_is_available_to_query_planner():
     assert result["modules"][0]["evidence_status"] == (
         "live_binding_check_is_not_business_semantic_validation"
     )
+
+
+def test_data_derived_value_terms_are_withheld_from_nonlocal_model_context():
+    from app.services.assistant import DatabaseAssistant
+
+    candidates = [{
+        "table_id": "T00001",
+        "columns": [{
+            "column": "C01",
+            "sample_value_semantics": {
+                "observed_tokens": ["approved"],
+                "observed_token_frequencies": {"approved": 5},
+                "value_shape": {"sample_count": 8},
+            },
+        }],
+    }]
+
+    remote_safe = DatabaseAssistant._model_safe_profile_candidates(
+        candidates, allow_value_terms=False
+    )
+    local_allowed = DatabaseAssistant._model_safe_profile_candidates(
+        candidates, allow_value_terms=True
+    )
+
+    remote_semantics = remote_safe[0]["columns"][0]["sample_value_semantics"]
+    local_semantics = local_allowed[0]["columns"][0]["sample_value_semantics"]
+    assert "observed_tokens" not in remote_semantics
+    assert "observed_token_frequencies" not in remote_semantics
+    assert remote_semantics["value_shape"] == {"sample_count": 8}
+    assert local_semantics["observed_tokens"] == ["approved"]
+    assert candidates[0]["columns"][0]["sample_value_semantics"]["observed_tokens"] == ["approved"]
