@@ -145,6 +145,8 @@ def test_open_vocabulary_hypothesis_keeps_only_bounded_generic_checks_on_referen
              "operator": "gte", "value": 1},
             {"column_id": "T7:C0001", "metric": "mean",
              "operator": "gte", "value": float("inf")},
+            {"column_id": "T7:C0001", "metric": "mean",
+             "operator": "gte", "value": 10 ** 10000},
         ]},
     }
 
