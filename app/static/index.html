@@ -36,7 +36,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 <div class="grid"><div><label>منابع گزارش چندمنبعی (حداقل ۲ منبع)</label><select id="report_sources" multiple size="5"></select></div></div>
 <div class="actions"><button id="multiSourceReport">تهیه گزارش چندمنبعی</button></div>
 <div id="multiReportResult" class="muted"></div>
-<div class="actions"><button id="activateSource">فعال‌سازی منبع</button><button id="deleteSource" class="danger">حذف منبع انتخاب‌شده</button><button id="scanSource">اسکن منبع انتخاب‌شده</button></div>
+<div class="actions"><button id="activateSource">فعال‌سازی منبع</button><button id="deleteSource" class="danger">حذف منبع انتخاب‌شده</button><button id="scanSource">بارگذاری ایندکس / اسکن اولیه</button><button id="rebuildSourceIndex" class="secondary">بازسازی کامل ایندکس منبع</button></div>
 <div id="sourcesResult" class="muted"></div><div id="sourceScanResult"></div>
 </section>
 <section class="card"><h2>اتصال و تنظیمات ذخیره‌شونده</h2>
@@ -56,7 +56,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 </div>
 <div class="actions"><button id="saveSettings">ذخیره تنظیمات</button><button id="deleteSettings" class="danger">حذف تنظیمات و رمز ذخیره‌شده</button></div>
 <div id="settingsResult" class="muted"></div>
-<button id="scan">اسکن ساختار دیتابیس</button><div id="scanResult"></div>
+<div class="actions"><button id="scan">بارگذاری ایندکس محلی / اسکن اولیه</button><button id="rebuildIndex" class="secondary">بازسازی کامل ایندکس و استنتاج مجدد</button></div><p class="muted">در حالت عادی از ایندکس ذخیره‌شده استفاده می‌شود. بازسازی کامل فقط با فرمان دستی انجام می‌شود.</p><div id="scanResult"></div>
 </section>
 <section class="card"><h2>پرسش و گزارش‌گیری</h2>
 <p class="muted">درباره اشیای دیتابیس، جدول‌ها، ستون‌ها، روابط، کلیدها، ایندکس‌ها، رویه‌ها، توابع، تریگرها، مجوزها یا داده‌های واقعی سؤال کنید. برای نمودار، نوع نمودار و محورهای موردنظر را در سؤال مشخص کنید.</p>
@@ -112,7 +112,7 @@ async function runScanJob(startPath,targetId,body){
    const total=Number(state.total_tables)||0,done=Number(state.checked_table_count)||checked.length;
    const pct=total?Math.min(100,Math.round(done*100/total)):0;
    progress.value=pct;
-   const stages={queued:'در صف اجرا',starting:'شروع اسکن',catalog_inspection:'بررسی ساختار دیتابیس',constraint_validation:'بررسی قیود',data_profiling:'نمونه‌برداری و پروفایل داده‌ها',module_live_validation:'اعتبارسنجی Viewها',semantic_map_and_concept_inference:'استنتاج مفاهیم با Ollama',concept_inference:'استنتاج مفاهیم با Ollama',independent_hypothesis_validation:'آزمایش مستقل فرضیه‌ها',snapshot_persistence:'ذخیره نتیجه اسکن',business_rule_discovery:'کشف قواعد داده',profile_cache_persistence:'ذخیره پروفایل',semantic_map_cache_persistence:'ذخیره نقشه معنایی',completed:'اسکن تکمیل شد',failed:'اسکن ناموفق'};
+   const stages={queued:'در صف اجرا',starting:'شروع اسکن',catalog_inspection:'بررسی ساختار دیتابیس',constraint_validation:'بررسی قیود',data_profiling:'نمونه‌برداری و پروفایل داده‌ها',module_live_validation:'اعتبارسنجی Viewها',semantic_map_and_concept_inference:'استنتاج مفاهیم با Ollama',concept_inference:'استنتاج مفاهیم با Ollama',independent_hypothesis_validation:'آزمایش مستقل فرضیه‌ها',snapshot_persistence:'ذخیره نتیجه اسکن',business_rule_discovery:'کشف قواعد داده',profile_cache_persistence:'ذخیره پروفایل',semantic_map_cache_persistence:'ذخیره نقشه معنایی',local_index_reused:'استفاده از ایندکس محلی',completed:'اسکن تکمیل شد',failed:'اسکن ناموفق'};
    status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+(state.current_table?' | جدول در حال بررسی: '+state.current_table:'')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
    const checkedText=checked.slice(-150).map((name,index)=>(Math.max(1,checked.length-149)+index)+'. ✓ '+name).join('\n');
    const remainingText=remaining.slice(0,150).map((name,index)=>(done+index+1)+'. ○ '+name).join('\n');
@@ -448,10 +448,16 @@ $('scanSource').onclick=async()=>{
   await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs','sourceScanResult',{});
  }catch(e){}
 };
+$('rebuildSourceIndex').onclick=async()=>{
+ try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
+  if(!confirm('ایندکس این منبع با اسکن کامل و استنتاج مجدد جایگزین شود؟'))return;
+  await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs?force_rebuild=true','sourceScanResult',{});
+ }catch(e){}
+};
 $('saveSettings').onclick=async()=>{try{const r=await api('/api/settings',settingsPayload(),'PUT');$('password').value='';$('settingsResult').textContent=r.saved?'تنظیمات ذخیره شد؛ رمز عبور فقط در مخزن امن سیستم‌عامل نگهداری می‌شود.':''}catch(e){$('settingsResult').textContent=e.message}};
 $('deleteSettings').onclick=async()=>{if(!confirm('تمام تنظیمات ذخیره‌شده و رمز عبور حذف شود؟'))return;try{await api('/api/settings',null,'DELETE');$('password').value='';$('settingsResult').textContent='تنظیمات حذف شد.'}catch(e){$('settingsResult').textContent=e.message}};
 function renderScanResult(r,targetId='scanResult'){
-const root=$(targetId);root.innerHTML='';const wrap=document.createElement('div');wrap.className='scan-summary';
+const root=$(targetId);root.innerHTML='';if(r.index_reused){const cached=document.createElement('p');cached.className='status';cached.textContent='ایندکس محلی ذخیره‌شده استفاده شد؛ اتصال به SQL Server و استنتاج مجدد اجرا نشد. نسل ایندکس: '+(r.index_generation||1);root.append(cached)}const wrap=document.createElement('div');wrap.className='scan-summary';
 const summary=r.catalog_summary||{};const types=summary.object_type_counts||{};const typeCount=(...codes)=>codes.reduce((total,code)=>total+Number(types[code]?.count||0),0);const overview=document.createElement('div');overview.className='scan-section';
 const heading=document.createElement('h3');heading.textContent='خلاصه ساختار دیتابیس';overview.append(heading);
 const metrics=[['کل آبجکت‌ها',summary.object_count||r.catalog_counts?.objects||0],['جدول‌های کاربری',summary.user_table_count||r.catalog_counts?.table_details||0],['Viewها',Number(summary.view_count)||typeCount('V')],['رویه‌ها',Number(summary.procedure_count)||typeCount('P','PC','X')],['توابع',Number(summary.function_count)||typeCount('FN','IF','TF','FS','FT')],['Triggerها',Number(summary.trigger_count)||typeCount('TR','TA')],['Schemaها',r.catalog_counts?.schemas??0],['روابط کلید خارجی',r.catalog_counts?.foreign_keys??0]];
@@ -462,6 +468,7 @@ const areas=document.createElement('div');areas.className='scan-section';const a
 const coverage=document.createElement('p');coverage.className='muted';coverage.textContent='بخش‌های ناموفق: '+(r.coverage?.unavailable_count??0)+' | شناسه نسخه اسکن: '+r.snapshot_id;wrap.append(coverage);
 if(r.coverage?.limitations?.length){const list=document.createElement('ul');r.coverage.limitations.forEach(item=>{const li=document.createElement('li');if(typeof item==='string'){li.textContent=item}else if(item&&typeof item==='object'){const detail=item.detail||item.message||item.description||item.code||'محدودیت نامشخص';const areas=Array.isArray(item.areas)&&item.areas.length?' | '+item.areas.join('، '):'';const count=Number.isFinite(item.count)?' | تعداد: '+item.count:'';li.textContent=(item.code?'['+item.code+'] ':'')+detail+areas+count}else{li.textContent=String(item??'')}list.append(li)});wrap.append(list)}root.append(wrap)}
 $('scan').onclick=async()=>{try{await runScanJob('/api/database/scan-jobs','scanResult',credentials())}catch(e){}};
+$('rebuildIndex').onclick=async()=>{if(!confirm('ایندکس فعلی با اسکن کامل و استنتاج مجدد جایگزین شود؟'))return;try{await runScanJob('/api/database/scan-jobs','scanResult',{...credentials(),force_rebuild:true})}catch(e){}};
 $('ask').onclick=async()=>{try{
  $('answer').textContent='در حال تهیه گزارش...';$('chart').innerHTML='';$('data').innerHTML='';
  const source=selectedSource();

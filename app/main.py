@@ -1,4 +1,6 @@
+import hashlib
 import inspect
+import json
 import logging
 import threading
 import uuid
@@ -154,6 +156,7 @@ class ConnectionRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
     password: str | None = Field(default=None, max_length=1024)
     driver: str = Field(default="ODBC Driver 18 for SQL Server", max_length=128)
+    force_rebuild: bool = False
 
 
 class AskRequest(ConnectionRequest):
@@ -426,6 +429,115 @@ def _public_business_concept_evidence(evidence):
     return {key: evidence[key] for key in public_fields if key in evidence}
 
 
+
+def _catalog_fingerprint(snapshot):
+    """Stable structural fingerprint used to version the local knowledge index."""
+    catalog = (snapshot or {}).get("catalog") or {}
+    encoded = json.dumps(catalog, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _persist_database_index(source, snapshot_id, profile, semantic_map):
+    from app.analysis.data_profiler import DataProfiler
+    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+    snapshot_record = store.get_snapshot_record(snapshot_id)
+    if not snapshot_record:
+        raise RuntimeError("Cannot index a missing database snapshot")
+    profile_version = str(profile.get("method") or DataProfiler.VERSION)
+    semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_version}"
+    store.save_database_index(
+        source, snapshot_id, profile, semantic_map,
+        _catalog_fingerprint(snapshot_record["snapshot"]),
+        profile_version, semantic_map_version,
+    )
+
+
+def _cached_scan_response(source):
+    """Return the last complete local index without touching SQL Server or Ollama.
+
+    On upgrade, promote a complete legacy per-snapshot cache into the new
+    database-scoped index so existing users do not need an expensive first rebuild.
+    """
+    index = store.get_database_index(source)
+    if not index:
+        legacy = store.latest_snapshot_record_for_source(source)
+        if legacy:
+            from app.analysis.data_profiler import DataProfiler
+            from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+            legacy_profile = store.get_cached_analysis(
+                legacy["id"], "table_profile", DataProfiler.VERSION
+            )
+            if legacy_profile is not None:
+                legacy_semantic_version = (
+                    f"{SEMANTIC_MAP_VERSION}:{legacy_profile.get('method')}"
+                )
+                legacy_semantic_map = store.get_cached_analysis(
+                    legacy["id"], "semantic_map", legacy_semantic_version
+                )
+                if legacy_semantic_map is not None:
+                    store.save_database_index(
+                        source, legacy["id"], legacy_profile, legacy_semantic_map,
+                        _catalog_fingerprint(legacy["snapshot"]),
+                        str(legacy_profile.get("method") or DataProfiler.VERSION),
+                        legacy_semantic_version,
+                    )
+                    index = store.get_database_index(source)
+    if not index:
+        return None
+    record = store.get_snapshot_record(index["snapshot_id"])
+    if not record:
+        return None
+    snapshot = record["snapshot"]
+    profile = index.get("profile") or {}
+    semantic_map = index.get("semantic_map") or {}
+    concept_evidence = semantic_map.get("business_concept_evidence") or {}
+    lifecycle = semantic_map.get("document_lifecycle_evidence") or {}
+    validation = concept_evidence.get("independent_validation") or {}
+    return {
+        "snapshot_id": index["snapshot_id"],
+        "source": snapshot.get("source") or source,
+        "index_reused": True,
+        "index_generation": index.get("generation", 1),
+        "index_updated_at": index.get("updated_at"),
+        "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
+        "profile_summary": {
+            "indexed_table_count": profile.get("indexed_table_count", 0),
+            "profiled_table_count": profile.get("profiled_table_count", 0),
+            "failed_table_count": profile.get("failed_table_count", 0),
+            "truncated": profile.get("truncated", False),
+            "truncation_reasons": profile.get("truncation_reasons", []),
+            "table_truncated": profile.get("table_truncated", False),
+            "column_truncated_table_count": profile.get("column_truncated_table_count", 0),
+            "relationship_sampling_truncated": profile.get("relationship_sampling_truncated", False),
+            "deep_profile": profile.get("deep_profile", {}),
+            "raw_values_disclosed": False,
+            "semantic_map_version": index.get("semantic_map_version"),
+            "business_concept_hypothesis_count": semantic_map.get("business_concept_hypothesis_count", 0),
+            "business_concept_inference_status": concept_evidence.get("inference_status", "not_run"),
+            "business_concept_validation_status": concept_evidence.get("validation_status", "not_run"),
+            "business_concept_validation_candidate_count": validation.get("candidate_count", 0),
+            "business_concept_candidate_table_count": concept_evidence.get("candidate_table_count", 0),
+            "business_concept_attempted_batch_count": concept_evidence.get("attempted_batch_count", 0),
+            "business_concept_successful_batch_count": concept_evidence.get("successful_batch_count", 0),
+            "structural_hypothesis_count": semantic_map.get("structural_hypothesis_count", 0),
+            "data_shape_hypothesis_count": semantic_map.get("data_shape_hypothesis_count", 0),
+            "document_lifecycle_candidate_count": lifecycle.get("candidate_count", 0),
+            "validated_document_transition_count": lifecycle.get("validated_transition_count", 0),
+            "business_rule_candidate_count": 0,
+            "live_view_validation_count": (snapshot.get("module_live_validation") or {}).get("validated_count", 0),
+            "live_view_validation_failures": (snapshot.get("module_live_validation") or {}).get("failed_count", 0),
+            "document_lifecycle_evidence": lifecycle,
+        },
+        "coverage": snapshot.get("coverage", {}),
+        "catalog_summary": snapshot.get("catalog_summary", {}),
+        "constraint_validation": snapshot.get("constraint_validation", {}),
+        "catalog_counts": {
+            key: len(value) for key, value in (snapshot.get("catalog") or {}).items()
+            if isinstance(value, (list, tuple, dict))
+        },
+        "unavailable": snapshot.get("unavailable", []),
+    }
+
 def _discover_and_persist_business_rule_candidates(source, snapshot, profile):
     """Run bounded candidate discovery after a complete scan; never block scan publication."""
     try:
@@ -559,6 +671,12 @@ def health():
 
 @app.post("/api/database/scan")
 def scan_database(request: ConnectionRequest):
+    source_identity = _database_identity(request)
+    if not request.force_rebuild:
+        cached = _cached_scan_response(source_identity)
+        if cached is not None:
+            _scan_progress({"stage": "local_index_reused", "status": "completed"})
+            return cached
     connection = None
     scan_stage = "connect"
     try:
@@ -613,6 +731,7 @@ def scan_database(request: ConnectionRequest):
         store.save_cached_analysis(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
+        _persist_database_index(snapshot["source"], snapshot_id, profile, semantic_map)
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
             "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
             "profile_summary": {
@@ -671,8 +790,8 @@ def start_database_scan_job(request: ConnectionRequest):
 
 
 @app.post("/api/sources/{source_id}/scan-jobs")
-def start_registered_source_scan_job(source_id: str):
-    return _start_scan_job(lambda: scan_registered_source(source_id))
+def start_registered_source_scan_job(source_id: str, force_rebuild: bool = False):
+    return _start_scan_job(lambda: scan_registered_source(source_id, force_rebuild=force_rebuild))
 
 
 def _registered_source_credentials(source_id):
@@ -695,7 +814,16 @@ def _registered_source_credentials(source_id):
 
 
 @app.post("/api/sources/{source_id}/scan")
-def scan_registered_source(source_id: str):
+def scan_registered_source(source_id: str, force_rebuild: bool = False):
+    source_profile = sources.get(source_id)
+    if source_profile is None:
+        raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
+    source_identity = _database_identity(source_profile)
+    if not force_rebuild:
+        cached = _cached_scan_response(source_identity)
+        if cached is not None:
+            _scan_progress({"stage": "local_index_reused", "status": "completed"})
+            return cached
     profile, credentials = _registered_source_credentials(source_id)
     connection = None
     try:
@@ -735,6 +863,7 @@ def scan_registered_source(source_id: str):
         store.save_cached_analysis(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
+        _persist_database_index(snapshot["source"], snapshot_id, profile_data, semantic_map)
         return {
             "snapshot_id": snapshot_id,
             "source": snapshot["source"],
