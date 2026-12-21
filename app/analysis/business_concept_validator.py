@@ -244,8 +244,7 @@ def validate_business_concept_candidates(
                             f"AVG(TRY_CONVERT(float,{quoted})) AS [{prefix}_mean]",
                             f"STDEV(TRY_CONVERT(float,{quoted})) AS [{prefix}_stddev]",
                         ])
-                aliases[column["column_id"]] = prefix
-
+ 
             sql = (
                 "SELECT " + ", ".join(projection) + " FROM " +
                 _quote(schema) + "." + _quote(table_name)
