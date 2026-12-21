@@ -2,10 +2,16 @@
 
 آخرین به‌روزرسانی: 2026-12-21  
 شاخه مرجع: `main`  
-آخرین commit ادغام‌شده در زمان این ثبت: `53a797487a64b2f13ff4f2db7e4ed96bd6897aa1`  
-PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11) ادغام شده‌اند.  
+آخرین commit ادغام‌شده در زمان این ثبت: `17e4d75ced463c3bde798a07209b675cb44d5a22`  
+PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16) و [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) ادغام شده‌اند.  
 آخرین آزمون محلی گزارش‌شده توسط کاربر، روی commit `a1278df` و پیش از PR #11: **570 passed, 6 skipped**. شش تست پذیرش زنده به‌دلیل تنظیم‌نشدن متغیرهای اتصال SQL Server و Ollama اجرا نشده‌اند؛ بنابراین پذیرش عملی روی دیتابیس واقعی هنوز تأیید نشده است.  
 یادداشت: گزارش‌های تاریخ‌دار پایین این سند، تاریخچه تغییرات‌اند و ممکن است تصمیم‌های منسوخ پیش از PRهای #3 تا #5 را نقل کنند؛ برای وضعیت فعلی، این سربرگ و جدول وضعیت در سند `DATABASE-ACCURACY-ROADMAP.fa.md` ملاک است.
+
+## وضعیت پس از ادغام PR #16 و #17 — 2026-12-21
+
+- PR #16 (`1bd005e`) projection شواهد پروفایل و روابط را برای مدل به شناسه‌های opaque محدود کرد؛ PR #17 (`17e4d75`) مسیر باقی‌مانده نام‌های واقعی در متن سؤالِ semantic discovery و open-vocabulary expansion را نیز پالایش کرد. ارجاع یکتا به شناسه opaque تبدیل و ارجاع مبهم بدون حدس redacted می‌شود.
+- CI اجرای `50745951026` روی Ubuntu/Windows و Python 3.11/3.12 در هر چهار محیط موفق شد؛ هر محیط **580 passed, 6 skipped** و Ruff موفق بود. شش تست live acceptance به‌دلیل نبود تنظیمات SQL Server/Ollama در CI اجرا نشدند.
+- این تغییر نشت نام‌های کاتالوگ از prompt اکتشاف معنایی را می‌بندد؛ فرضیه‌سازی مفهومی بازواژگان و اثبات مستقل معنای تجاری هنوز تکمیل نشده‌اند.
 
 ## سند مرجع الزامی دقت پاسخ و نقشه راه
 
