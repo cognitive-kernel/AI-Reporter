@@ -316,7 +316,7 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     return result
 
 
-def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None):
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None):
     """Infer free-form concepts across the complete profiled catalog.
 
     ``max_batches`` is an explicit test/operator override. Normal database scans
@@ -360,8 +360,13 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None):
         batches = batches[:max(1, int(max_batches))]
     hypotheses = []
     errors = []
-    for batch in batches:
+    completed_tables = 0
+    if progress_callback:
+        progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": 0, "completed_batches": 0, "status": "running"})
+    for batch_index, batch in enumerate(batches, start=1):
         projected = _project_batch(batch, relationships, allow_value_terms)
+        if progress_callback:
+            progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": completed_tables, "completed_batches": batch_index - 1, "current_batch_tables": len(batch), "status": "running"})
         prompt = {
             "task": (
                 "Infer any distinct, plausible domain concepts represented by these structures. "
@@ -405,6 +410,9 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None):
             empty["successful_batch_count"] += 1
         except Exception as exc:
             errors.append(type(exc).__name__)
+        completed_tables += len(batch)
+        if progress_callback:
+            progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": completed_tables, "completed_batches": batch_index, "hypothesis_count": len(hypotheses), "successful_batches": empty["successful_batch_count"], "status": "running"})
 
     grouped = defaultdict(list)
     for hypothesis in hypotheses:
