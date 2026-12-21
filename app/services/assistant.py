@@ -2083,7 +2083,10 @@ class DatabaseAssistant:
                 {"role": "user", "content": prompt_json},
             ], response_format="json", max_output_tokens=1024)
             analysis = self._parse_discovery(raw)
-            analysis["business_concept_evidence"] = all_concept_evidence
+            from app.analysis.business_concepts import attach_open_vocabulary_hypotheses
+            analysis["business_concept_evidence"] = attach_open_vocabulary_hypotheses(
+                analysis, profile, all_concept_evidence
+            )
             analysis["semantic_map_summary"] = semantic_map_summary
             if analysis.get("role") == "unknown" or not analysis.get("tables"):
                 from app.analysis.discovery_fallback import build_discovery_fallback
