@@ -568,6 +568,7 @@ def scan_database(request: ConnectionRequest):
         from app.sqlserver.module_validation import validate_view_definitions
         scan_stage = "module_live_validation"
         _scan_progress({"stage": scan_stage, "status": "running"})
+        _scan_progress({"stage": "module_live_validation", "status": "running"})
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
@@ -652,6 +653,16 @@ def scan_database(request: ConnectionRequest):
             connection.close()
 
 
+@app.post("/api/database/scan-jobs")
+def start_database_scan_job(request: ConnectionRequest):
+    return _start_scan_job(lambda: scan_database(request))
+
+
+@app.post("/api/sources/{source_id}/scan-jobs")
+def start_registered_source_scan_job(source_id: str):
+    return _start_scan_job(lambda: scan_registered_source(source_id))
+
+
 def _registered_source_credentials(source_id):
     profile = sources.get(source_id)
     if profile is None:
@@ -677,18 +688,21 @@ def scan_registered_source(source_id: str):
     connection = None
     try:
         connection = connect(credentials)
+        _scan_progress({"stage": "catalog_inspection", "status": "running"})
         snapshot = inspect_database(connection)
+        _scan_progress({"stage": "constraint_validation", "status": "running"})
         snapshot["constraint_validation"] = validate_database_constraints(
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(profile)
-        profile_data = DataProfiler().profile(connection, snapshot)
+        _scan_progress({"stage": "data_profiling", "status": "running"})
+        profile_data = DataProfiler().profile(connection, snapshot, progress_callback=_scan_progress)
         from app.sqlserver.module_validation import validate_view_definitions
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
         semantic_map, concept_validation = _build_semantic_map_with_inference(
-            connection, profile_data, snapshot
+            connection, profile_data, snapshot, progress_callback=_scan_progress
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
