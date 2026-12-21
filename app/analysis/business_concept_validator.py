@@ -239,7 +239,6 @@ def validate_business_concept_candidates(
                 if check["metric"] in {"min", "max", "mean", "stddev"}
                 and selected_by_id[check["column_id"]]["data_type"] in _NUMERIC_TYPES
             }
-            extended_ids = distinct_ids | numeric_stat_ids
             for column_index, column in enumerate(selected):
                 quoted = _quote(column["name"])
                 prefix = f"c{column_index:03d}"
@@ -249,13 +248,13 @@ def validate_business_concept_candidates(
                 if column["column_id"] in distinct_ids:
                     projection.append(f"COUNT(DISTINCT {quoted}) AS [{prefix}_distinct]")
                 if column["column_id"] in numeric_stat_ids:
-                        projection.extend([
-                            f"MIN(TRY_CONVERT(float,{quoted})) AS [{prefix}_min]",
-                            f"MAX(TRY_CONVERT(float,{quoted})) AS [{prefix}_max]",
-                            f"AVG(TRY_CONVERT(float,{quoted})) AS [{prefix}_mean]",
-                            f"STDEV(TRY_CONVERT(float,{quoted})) AS [{prefix}_stddev]",
-                        ])
- 
+                    projection.extend([
+                        f"MIN(TRY_CONVERT(float,{quoted})) AS [{prefix}_min]",
+                        f"MAX(TRY_CONVERT(float,{quoted})) AS [{prefix}_max]",
+                        f"AVG(TRY_CONVERT(float,{quoted})) AS [{prefix}_mean]",
+                        f"STDEV(TRY_CONVERT(float,{quoted})) AS [{prefix}_stddev]",
+                    ])
+
             sql = (
                 "SELECT " + ", ".join(projection) + " FROM " +
                 _quote(schema) + "." + _quote(table_name)
