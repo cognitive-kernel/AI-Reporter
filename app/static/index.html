@@ -113,7 +113,7 @@ async function runScanJob(startPath,targetId,body){
    const pct=total?Math.min(100,Math.round(done*100/total)):0;
    progress.value=pct;
    const stages={queued:'در صف اجرا',starting:'شروع اسکن',catalog_inspection:'بررسی ساختار دیتابیس',constraint_validation:'بررسی قیود',data_profiling:'نمونه‌برداری و پروفایل داده‌ها',module_live_validation:'اعتبارسنجی Viewها',semantic_map_and_concept_inference:'استنتاج مفاهیم با Ollama',concept_inference:'استنتاج مفاهیم با Ollama',independent_hypothesis_validation:'آزمایش مستقل فرضیه‌ها',snapshot_persistence:'ذخیره نتیجه اسکن',business_rule_discovery:'کشف قواعد داده',profile_cache_persistence:'ذخیره پروفایل',semantic_map_cache_persistence:'ذخیره نقشه معنایی',completed:'اسکن تکمیل شد',failed:'اسکن ناموفق'};
-   status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
+   status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+(state.current_table?' | جدول در حال بررسی: '+state.current_table:'')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
    const checkedText=checked.slice(-150).map((name,index)=>(Math.max(1,checked.length-149)+index)+'. ✓ '+name).join('\n');
    const remainingText=remaining.slice(0,150).map((name,index)=>(done+index+1)+'. ○ '+name).join('\n');
    const inference=state.total_batches?('\n\nبسته‌های استنتاج: '+(state.completed_batches||0)+' از '+state.total_batches+' | فرضیه‌ها: '+(state.hypothesis_count||0)):'';
