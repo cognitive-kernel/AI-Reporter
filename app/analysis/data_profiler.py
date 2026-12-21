@@ -415,6 +415,11 @@ class DataProfiler:
             if cursor is not None:
                 cursor.close()
 
+        remaining_profile_budget = (
+            0 if budget_exhausted else max(
+                0, int(self.max_elapsed_seconds - (time.monotonic() - started_at))
+            )
+        )
         deep_profile_summary = _deep_profile_candidate_tables(
             connection, profiles,
             timeout=self.query_timeout_seconds,
@@ -422,8 +427,7 @@ class DataProfiler:
             max_columns=self.deep_profile_max_columns,
             sample_rows=self.deep_sample_rows,
             max_elapsed_seconds=min(
-                self.deep_profile_max_elapsed_seconds,
-                max(0, int(self.max_elapsed_seconds - (time.monotonic() - started_at))),
+                self.deep_profile_max_elapsed_seconds, remaining_profile_budget
             ),
         )
 
