@@ -132,3 +132,63 @@ def test_scan_time_inference_marks_invalid_model_json_structure_as_failed():
     assert result["status"] == "failed"
     assert result["hypotheses"] == []
     assert result["errors"] == ["ValueError"]
+
+
+
+def test_scan_time_inference_covers_every_profiled_table_not_only_first_24():
+    profile = {
+        "tables": [
+            {
+                "table_id": f"T{index:05d}",
+                "sampled_rows": 10,
+                "approximate_row_count": 10,
+                "columns": [{
+                    "column": f"private_{index}",
+                    "data_type": "int",
+                    "sample_non_null_count": 10,
+                    "sample_distinct_count": 5,
+                    "sample_distinct_ratio": 0.5,
+                }],
+            }
+            for index in range(1, 31)
+        ],
+        "data_relationships": {"relationships": []},
+    }
+    client = CaptureOllama(json.dumps({"hypotheses": []}))
+    result = discover_open_vocabulary_concepts(profile, client, "test-model")
+
+    assert result["candidate_table_count"] == 30
+    assert result["attempted_batch_count"] == 5
+    assert result["successful_batch_count"] == 5
+    assert result["selection"]["analyzed_tables"] == 30
+    assert result["selection"]["omitted_profiled_tables"] == 0
+    assert result["selection"]["full_profile_coverage"] is True
+    assert result["status"] == "completed"
+
+
+def test_scan_time_inference_reports_explicit_batch_limit_as_partial_coverage():
+    profile = {
+        "tables": [
+            {
+                "table_id": f"T{index:05d}",
+                "sampled_rows": 10,
+                "columns": [{
+                    "column": f"private_{index}",
+                    "data_type": "int",
+                    "sample_non_null_count": 10,
+                }],
+            }
+            for index in range(1, 19)
+        ],
+        "data_relationships": {"relationships": []},
+    }
+    client = CaptureOllama(json.dumps({"hypotheses": []}))
+    result = discover_open_vocabulary_concepts(
+        profile, client, "test-model", max_batches=1
+    )
+
+    assert result["attempted_batch_count"] == 1
+    assert result["selection"]["analyzed_tables"] == 6
+    assert result["selection"]["omitted_profiled_tables"] == 12
+    assert result["selection"]["full_profile_coverage"] is False
+    assert result["status"] == "partial"
