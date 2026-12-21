@@ -163,7 +163,12 @@ class KnowledgeStore:
     def save_cached_analysis(self, snapshot_id, cache_type, key, payload):
         digest = self._cache_key(key)
         serialized = self._json(payload)
-        if len(serialized.encode("utf-8")) > self.MAX_CACHED_ANALYSIS_BYTES:
+        # Only the optional semantic map may be skipped. Table profiles are
+        # required by profile endpoints and must remain available after scans.
+        if (
+            cache_type == "semantic_map"
+            and len(serialized.encode("utf-8")) > self.MAX_CACHED_ANALYSIS_BYTES
+        ):
             return False
         with self._connect() as db:
             db.execute(
