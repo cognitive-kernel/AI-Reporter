@@ -151,11 +151,19 @@ def test_open_vocabulary_hypothesis_keeps_only_bounded_generic_checks_on_referen
     result = attach_open_vocabulary_hypotheses(analysis, profile)
     hypothesis = result["hypotheses"][0]
 
-    assert hypothesis["referenced_column_ids"] == ["T7:C0001"]
-    assert hypothesis["validation_plan"]["checks"] == [{
-        "column_id": "T7:C0001",
-        "metric": "mean",
-        "operator": "gte",
-        "value": 10.0,
-    }]
+    assert hypothesis["referenced_column_ids"] == ["T7:C0001", "T7:C0002"]
+    assert hypothesis["validation_plan"]["checks"] == [
+        {
+            "column_id": "T7:C0001",
+            "metric": "mean",
+            "operator": "gte",
+            "value": 10.0,
+        },
+        {
+            "column_id": "T7:C0002",
+            "metric": "min",
+            "operator": "gte",
+            "value": 1.0,
+        },
+    ]
     assert hypothesis["validated_business_meaning"] is False
