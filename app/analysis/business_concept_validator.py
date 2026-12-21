@@ -331,6 +331,8 @@ def validate_business_concept_candidates(
                     "validated_business_meaning": False,
                     "validation_scope": (
                         "independent_generic_statistical_constraints_only_not_semantic_truth"
+                        if checks else
+                        "row_presence_and_column_coverage_only_not_semantic_truth"
                     ),
                     "raw_values_disclosed": False,
                 })
