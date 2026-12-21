@@ -2887,9 +2887,16 @@ class DatabaseAssistant:
             value, _ = json.JSONDecoder().raw_decode(text[start:])
         except json.JSONDecodeError as exc:
             raise AssistantError("Model did not return valid JSON") from exc
-        if not isinstance(value, dict) or set(value) - {
+        if not isinstance(value, dict):
+            raise AssistantError("Model response has an invalid structure")
+        # Models may append auxiliary keys (for example reasoning or metadata)
+        # even when JSON mode is requested. Keep only the planner contract so
+        # harmless extras do not invalidate an otherwise usable SQL plan.
+        allowed_keys = {
             "sql", "explanation", "chart", "parameters", "semantic_dictionary",
             "business_rule_ids",
-        }:
+        }
+        payload = {key: item for key, item in value.items() if key in allowed_keys}
+        if not payload:
             raise AssistantError("Model response has an invalid structure")
-        return value
+        return payload
