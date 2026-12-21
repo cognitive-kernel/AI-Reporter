@@ -1995,7 +1995,7 @@ class DatabaseAssistant:
                     "as opaque identifiers, never as evidence of business meaning. Analyze actual "
                     "profiled data distributions, value patterns, row shapes, SQL types, sampled "
                     "value-overlap evidence, query/module logic and relationships. "
-                    Do not use schema, table, column, SQL module, prior dictionary, or human-label names; all object references are opaque IDs. 
+                    "Do not use schema, table, column, SQL module, prior dictionary, or human-label names; all object references are opaque IDs. "
                     "A sampled overlap is probabilistic, not a verified foreign key. "
                     "Infer the requested operation, measures, dimensions and possible formula components "
                     "using open-vocabulary semantics, not a fixed business taxonomy. Keep hypotheses separate "
