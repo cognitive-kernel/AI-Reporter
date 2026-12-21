@@ -249,3 +249,29 @@ def test_pending_business_rule_candidates_are_automatically_staled_on_schema_cha
     assert {item["id"] for item in stale} == {candidate_id, approved_id}
     assert all(item["status"] == "stale" for item in stale)
     assert store.mark_stale_business_rule_candidates(source, "b" * 64) == 0
+
+
+
+def test_oversized_analysis_cache_is_skipped_without_failing(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot({"source": {"host": "db", "database": "large"}})
+    store.MAX_CACHED_ANALYSIS_BYTES = 32
+
+    saved = store.save_cached_analysis(
+        snapshot_id, "semantic_map", "large_catalog", {"payload": "x" * 100}
+    )
+
+    assert saved is False
+    assert store.get_cached_analysis(snapshot_id, "semantic_map", "large_catalog") is None
+
+
+def test_analysis_cache_within_limit_is_saved(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot({"source": {"host": "db", "database": "small"}})
+    store.MAX_CACHED_ANALYSIS_BYTES = 1024
+    payload = {"tables": [{"id": "T1"}]}
+
+    saved = store.save_cached_analysis(snapshot_id, "semantic_map", "small_catalog", payload)
+
+    assert saved is True
+    assert store.get_cached_analysis(snapshot_id, "semantic_map", "small_catalog") == payload
