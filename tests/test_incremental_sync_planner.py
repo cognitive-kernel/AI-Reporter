@@ -64,7 +64,13 @@ def _state(tables=None, version=20):
         {"schema_name": "dbo", "table_name": "Customers", "object_id": 20,
          "min_valid_version": 1},
     ]
-    return {\n        "current_version": version,\n        "catalog_fingerprint": _catalog_fingerprint(\n            _snapshot(version=version, tables=tables)\n        ),\n        "tables": tables,\n    }
+    return {
+        "current_version": version,
+        "catalog_fingerprint": _catalog_fingerprint(
+            _snapshot(version=version, tables=tables)
+        ),
+        "tables": tables,
+    }
 
 
 def test_quote_identifier_escapes_closing_bracket_and_rejects_control_chars():
