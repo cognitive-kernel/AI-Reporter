@@ -481,7 +481,7 @@ class DatabaseAssistant:
         return payload
 
 
-    def _plan_question(self, connection, question, schema_context, snapshot, profile,
+    def _plan_question(self, question, schema_context, snapshot, profile,
                        profile_candidates, opaque_catalog):
         from app.services.question_planner import (
             CATALOG_COLLECTIONS, build_question_plan_messages, parse_question_plan,
@@ -562,7 +562,7 @@ class DatabaseAssistant:
 
         try:
             question_plan = self._plan_question(
-                connection, question, schema_context, schema_snapshot, profile,
+                question, schema_context, schema_snapshot, profile,
                 profile_candidates, opaque_catalog,
             )
         except Exception as exc:
@@ -941,7 +941,7 @@ class DatabaseAssistant:
                 "You are an expert SQL Server database analyst and reporting assistant. "
                 "Return ONLY JSON with keys sql, explanation, chart, parameters, semantic_dictionary, and business_rule_ids. "
                 "semantic_dictionary must contain intent, concepts, operation, measures, dimensions, "
-                "formula_components, evidence_requirements, ambiguities, and descriptor objects named unit, currency, scale, time_grain, and measure_grain. Each descriptor must be an object with a concise value; never set validated=true because only independent database evidence or explicit business-owner confirmation can validate it. Use open-vocabulary natural "
+                "formula_components, evidence_requirements, ambiguities, and descriptor objects named unit, currency, scale, time_grain, and measure_grain. The operation must use one of: unknown, lookup, list, count, sum, average, minimum, maximum, grouped_count, grouped_sum, grouped_average, distribution, trend, comparison, existence, scalar. It must agree with the model-selected question plan; never replace a requested aggregate with a different operation. Each descriptor must be an object with a concise value; never set validated=true because only independent database evidence or explicit business-owner confirmation can validate it. Use open-vocabulary natural "
                 "concept descriptions; do not restrict concepts to a predefined business taxonomy or require "
                 "question words to match schema words. Formula components are hypotheses, not confirmed rules. "
                 "Do not include literal filter values, personal identifiers, credentials or raw sampled values "
@@ -1216,7 +1216,7 @@ class DatabaseAssistant:
                 discovery_data = {}
                 try:
                     discovery_result = self._discover_table_role(
-                        connection, question, schema_snapshot
+                        connection, question, schema_snapshot, question_plan=question_plan
                     )
                     discovery_data = discovery_result.get("data") or {}
                     query_evidence = discovery_data.get("query_evidence") or {}
@@ -1391,7 +1391,9 @@ class DatabaseAssistant:
                         "candidate_name": rule["candidate_name"],
                         "conformance": conformance,
                     })
-                self._validate_report_semantics(\n                    question_plan, payload.get("semantic_dictionary"), sql\n                )
+                self._validate_report_semantics(
+                    question_plan, payload.get("semantic_dictionary"), sql
+                )
                 from app.analysis.aggregation_safety import (
                     UnsafeAggregateJoin, validate_aggregate_join_safety,
                 )
@@ -2616,11 +2618,29 @@ class DatabaseAssistant:
     @staticmethod
     def _validate_report_semantics(question_plan, semantic_dictionary, sql):
         """Validate aggregate SQL against the model's structured operation, not question words."""
-        operation = str(
-            (question_plan or {}).get("semantic_operation")
-            or (semantic_dictionary or {}).get("operation")
-            or "unknown"
+        planned_operation = str(
+            (question_plan or {}).get("semantic_operation") or "unknown"
         ).casefold()
+        dictionary_operation = str(
+            (semantic_dictionary or {}).get("operation") or "unknown"
+        ).casefold()
+        known_operations = {
+            "unknown", "lookup", "list", "count", "sum", "average", "minimum",
+            "maximum", "grouped_count", "grouped_sum", "grouped_average",
+            "distribution", "trend", "comparison", "existence", "scalar",
+        }
+        if (
+            planned_operation in known_operations - {"unknown"}
+            and dictionary_operation in known_operations - {"unknown"}
+            and planned_operation != dictionary_operation
+        ):
+            raise AssistantError(
+                "عملیات معنایی SQL با برنامه تحلیل سؤال مطابقت ندارد؛ اجرا متوقف شد."
+            )
+        operation = (
+            planned_operation if planned_operation in known_operations - {"unknown"}
+            else dictionary_operation
+        )
         required_aggregates = {
             "count": "COUNT",
             "grouped_count": "COUNT",
