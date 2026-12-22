@@ -639,6 +639,29 @@ class DatabaseAssistant:
 
         if question_plan["action"] not in {"data_report", "document_lifecycle"}:
             raise AssistantError("Model selected an unsupported database action")
+        if (
+            profile is None
+            and self.knowledge_store
+            and self.snapshot_id is not None
+            and question_plan["semantic_operation"] != "scalar"
+        ):
+            return {
+                "answer": (
+                    "برای تهیه گزارش از داده‌های واقعی، ابتدا اسکن دستی دیتابیس را اجرا کنید "
+                    "تا ساختار و پروفایل داده‌ها در ایندکس محلی ثبت شود."
+                ),
+                "sql": None,
+                "semantic_dictionary": self._save_unresolved_dictionary(
+                    question,
+                    {
+                        "intent": "database profile required",
+                        "operation": question_plan["semantic_operation"],
+                        "ambiguities": ["The local table profile is missing; a manual scan is required."],
+                    },
+                ),
+                "data": {"validation": "profile_missing", "scan_required": True},
+                "chart": None,
+            }
 
         approved_business_rules_context = (
             self._compiled_approved_business_rule_context(
@@ -964,6 +987,8 @@ class DatabaseAssistant:
                 "Do not assign business meaning from a numeric/date shape alone; if independent evidence is insufficient, "
                 "return an explicit uncertainty instead of inventing a mapping. "
                 "The semantic-map role hypotheses are candidate evidence only, not verified business facts. "
+                "If relationship_coverage.complete is false, the relationship inventory is partial; "
+                "never infer that an absent cross-scope relationship does not exist. "
                 "Document lifecycle hypotheses may be derived from explicit role labels or name-independent date/number/relationship and low-cardinality shapes. "
                 "A low-cardinality field is only a possible state field; it may instead be a type, category or flag. "
                 "Never infer a state label or transition order from its column name, sample role or category count alone. "
@@ -1491,6 +1516,7 @@ class DatabaseAssistant:
             )
             report_data = {k: v for k, v in result.items() if k != "sql"}
             report_data["business_rule_validation"] = business_rule_validation
+            report_data["question_plan"] = question_plan
             return {"answer": summary, "sql": result["sql"],
                     "data": report_data,
                     "provenance": provenance, "claim_validation": claim_validation,
@@ -1747,9 +1773,26 @@ class DatabaseAssistant:
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
-            profile = DataProfiler().profile(connection, snapshot)
             if self.knowledge_store and self.snapshot_id is not None:
-                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION, profile)
+                return {
+                    "answer": (
+                        "برای تحلیل معنایی و کشف جدول‌های مرتبط، ابتدا اسکن دستی دیتابیس "
+                        "و ایجاد پروفایل محلی را اجرا کنید. در پاسخ به سؤال، اسکن کامل "
+                        "خودکار انجام نمی‌شود."
+                    ),
+                    "sql": None,
+                    "semantic_dictionary": self._save_unresolved_dictionary(
+                        question,
+                        {
+                            "intent": "database profile required",
+                            "operation": "semantic_discovery",
+                            "ambiguities": ["The local table profile is missing; a manual scan is required."],
+                        },
+                    ),
+                    "data": {"validation": "profile_missing", "scan_required": True},
+                    "chart": None,
+                }
+            profile = DataProfiler().profile(connection, snapshot)
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
         semantic_map = (
