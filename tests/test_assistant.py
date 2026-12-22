@@ -372,7 +372,7 @@ def test_assistant_generates_schema_independent_scalar_select():
     assert result["sql"] == "SELECT 1 AS health_check"
     assert result["data"]["rows"] == [{"health_check": 1}]
     assert connection.cursor_called is True
-    assert "Database-independent scalar requests" in ollama.messages[0][0]["content"]
+    assert "Database-independent scalar requests" in ollama.messages[1][0]["content"]
 
 
 def test_assistant_refusal_runs_discovery_but_does_not_execute_without_evidence(monkeypatch):
@@ -949,6 +949,22 @@ def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monk
 
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     snapshot_id = store.save_snapshot(_snapshot())
+    from app.analysis.data_profiler import DataProfiler
+    store.save_cached_analysis(snapshot_id, "table_profile", DataProfiler.VERSION, {
+        "profile_scope": "full_catalog",
+        "truncated": False,
+        "table_truncated": False,
+        "budget_exhausted": False,
+        "failed_table_count": 0,
+        "profiled_table_count": 1,
+        "indexed_table_count": 1,
+        "total_table_count": 1,
+        "tables": [{
+            "table_id": "T00001", "schema": "dbo", "table": "Report",
+            "columns": [],
+        }],
+        "data_relationships": {"relationships": []},
+    })
     assistant = DatabaseAssistant(
         FakeOllama([json.dumps({
             "sql": "SELECT secret FROM dbo.Missing",
@@ -963,7 +979,7 @@ def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monk
     )
     monkeypatch.setattr(
         DatabaseAssistant, "_discover_table_role",
-        staticmethod(lambda *args: {
+        staticmethod(lambda *args, **kwargs: {
             "data": {"query_evidence": {"tables": []}},
             "answer": "No validated candidate.",
         }),
@@ -995,11 +1011,14 @@ def test_failed_ollama_intent_analysis_still_creates_unresolved_dictionary(tmp_p
         knowledge_store=store, snapshot_id=snapshot_id,
     )
 
-    with pytest.raises(AssistantError):
-        assistant.answer(FakeConnection(), "Explain an unknown metric", _snapshot())
+    result = assistant.answer(
+        FakeConnection(), "Explain an unknown metric", _snapshot()
+    )
 
     entry = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")[0]
-    assert entry["operation"] == "semantic_analysis"
+    assert result["data"]["validation"] == "question_planning_failed"
+    assert result["sql"] is None
+    assert entry["operation"] == "question_planning"
     assert entry["evidence_status"] == "insufficient_evidence"
     assert entry["tables"] == []
 
@@ -1835,7 +1854,7 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     assert executed[0] == (sql, ["Approved"])
     assert result["data"]["business_rule_validation"][0]["id"] == rule_id
     assert result["data"]["business_rule_validation"][0]["conformance"]["valid"] is True
-    assert "Current-schema owner-approved rules" in ollama.messages[0][1]["content"]
+    assert "Current-schema owner-approved rules" in ollama.messages[1][1]["content"]
     assert any("Approved business-rule definitions" in message["content"]
                for message in ollama.messages[1] if message["role"] == "user")
     assert any("pre-SQL semantic intent extraction" in message["content"]
