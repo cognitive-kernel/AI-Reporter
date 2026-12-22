@@ -248,6 +248,16 @@ def _safe_plan(plan, allowed_ids):
     return {"checks": checks}
 
 
+def _safe_inference_error(exc):
+    """Expose stable, non-sensitive ValueError codes in live diagnostics."""
+    if not isinstance(exc, ValueError):
+        return type(exc).__name__
+    detail = " ".join(str(exc).split())
+    if detail and re.fullmatch(r"[A-Za-z0-9_.:-]{1,160}", detail):
+        return f"ValueError: {detail}"
+    return "ValueError: details_available_in_server_log"
+
+
 def _parse_response(raw, profile, allowed_columns_by_table):
     if not isinstance(raw, str) or not raw.strip():
         return []
@@ -451,11 +461,12 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         "batch_index": batch_index, "status": "running",
                     })
             except Exception as exc:
-                errors.append(type(exc).__name__)
+                error_detail = _safe_inference_error(exc)
+                errors.append(error_detail)
                 if progress_callback:
                     progress_callback({
                         "stage": "concept_inference", "event_type": "batch_failed",
-                        "message": f"بسته {batch_index}: خطا در استنتاج ({type(exc).__name__})",
+                        "message": f"بسته {batch_index}: خطا در استنتاج ({error_detail})",
                         "batch_index": batch_index, "status": "running",
                     })
         completed_tables += len(batch)
