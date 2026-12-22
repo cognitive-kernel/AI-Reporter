@@ -2771,6 +2771,8 @@ class DatabaseAssistant:
             str(node.sql_name()).upper()
             for node in tree.walk() if isinstance(node, exp.AggFunc)
         }
+        if "COUNT_BIG" in aggregate_functions:
+            aggregate_functions.add("COUNT")
         missing = sorted(required - aggregate_functions)
         if missing:
             raise AssistantError(
