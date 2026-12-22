@@ -13,6 +13,22 @@ class FakeOllama:
         ]
 
     def chat(self, model, messages, response_format=None, **kwargs):
+        if any(
+            message.get("role") == "system"
+            and "You are the question planner" in message.get("content", "")
+            for message in messages
+        ):
+            return json.dumps({
+                "action": "data_report",
+                "confidence": 0.99,
+                "semantic_operation": "unknown",
+                "required_aggregates": [],
+                "catalog_request": None,
+                "search_stored_values": False,
+                "include_document_lifecycle": False,
+                "clarifying_question": "",
+                "rationale": "Selected from scanned database evidence.",
+            })
         reply = self.replies.pop(0)
         try:
             payload = json.loads(reply)
