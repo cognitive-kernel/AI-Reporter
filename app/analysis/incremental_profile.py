@@ -81,7 +81,7 @@ def merge_incremental_profiles(previous_profile, partial_profile, plan, current_
         if not all(key) or key in previous_by_key:
             raise IncrementalProfileMergeError("previous_profile_table_identity_invalid")
         table_id = str(item.get("table_id") or "")
-        match = re.fullmatch(r"T(\\d+)", table_id, flags=re.IGNORECASE)
+        match = re.fullmatch(r"T(\d+)", table_id, flags=re.IGNORECASE)
         if not match or table_id in previous_id_to_identity:
             raise IncrementalProfileMergeError("previous_profile_table_ids_invalid")
         numeric_id = int(match.group(1))
