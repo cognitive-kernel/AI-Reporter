@@ -80,3 +80,58 @@ def test_analysis_checkpoints_are_persistent_scoped_and_fingerprint_aware(tmp_pa
     assert reopened.get_analysis_checkpoint(
         source, "concept_inference_batch", "batch-000001", "fingerprint-a"
     ) is None
+
+
+
+def test_large_database_index_is_compressed_without_losing_profile_or_semantics(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "knowledge.sqlite3"
+    store = KnowledgeStore(path)
+    source = {"host": "sql01", "port": 1433, "database": "Warehouse"}
+    profile = {
+        "tables": [
+            {
+                "table_id": f"T{index:05d}",
+                "schema": "dbo",
+                "table": f"Table{index}",
+                "columns": [
+                    {"column": f"Column{column}", "semantic_roles": ["identifier", "dimension"]}
+                    for column in range(25)
+                ],
+            }
+            for index in range(500)
+        ]
+    }
+    semantic_map = {
+        "business_concept_evidence": {
+            "hypotheses": [
+                {"concept": f"candidate_{index}", "evidence": "structural evidence " * 20}
+                for index in range(500)
+            ]
+        }
+    }
+    snapshot_id = store.save_snapshot({"source": source, "catalog": {"objects": []}})
+
+    store.save_database_index(
+        source, snapshot_id, profile, semantic_map, "fingerprint",
+        "profile-v1", "semantic-v1",
+    )
+
+    with sqlite3.connect(path) as db:
+        raw = db.execute(
+            "SELECT payload FROM database_indexes WHERE snapshot_id=?", (snapshot_id,)
+        ).fetchone()[0]
+
+    assert raw.startswith(store.PAYLOAD_COMPRESSION_PREFIX)
+    assert len(raw) < len(store._json({
+        "snapshot_id": snapshot_id,
+        "profile": profile,
+        "semantic_map": semantic_map,
+        "catalog_fingerprint": "fingerprint",
+        "profile_version": "profile-v1",
+        "semantic_map_version": "semantic-v1",
+    }))
+    restored = store.get_database_index(source)
+    assert restored["profile"] == profile
+    assert restored["semantic_map"] == semantic_map
