@@ -306,7 +306,7 @@ def _safe_inference_error(exc):
 
 def _parse_response(raw, profile, allowed_columns_by_table):
     if not isinstance(raw, str) or not raw.strip():
-        return []
+        raise ValueError("ollama_concept_response_is_not_json")
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
