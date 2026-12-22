@@ -50,6 +50,8 @@ _scan_jobs_lock = threading.Lock()
 def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
     source = snapshot.get("source") or {}
     catalog_fingerprint = _catalog_fingerprint(snapshot) if table_keys is None else ""
+    queue_initialized = False
+    candidate_table_keys = []
 
     def load(unit_key, fingerprint):
         return store.get_analysis_checkpoint(
@@ -62,13 +64,20 @@ def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
         )
 
     def publish_queue(payload):
+        nonlocal queue_initialized, candidate_table_keys
         # A partial incremental pass must never prune checkpoints for untouched tables.
         if table_keys is None:
-            store.prune_analysis_checkpoints(
-                source, "deep_profile_table", payload.get("candidate_table_keys", [])
-            )
+            if "candidate_table_keys" in payload:
+                candidate_table_keys = list(payload["candidate_table_keys"])
+                if not queue_initialized:
+                    store.prune_analysis_checkpoints(
+                        source, "deep_profile_table", candidate_table_keys
+                    )
+                    queue_initialized = True
+            persisted = dict(payload)
+            persisted.setdefault("candidate_table_keys", candidate_table_keys)
             store.save_analysis_checkpoint(
-                source, "deep_profile_queue", "queue", catalog_fingerprint, payload
+                source, "deep_profile_queue", "queue", catalog_fingerprint, persisted
             )
 
     return load, save, publish_queue if table_keys is None else None
