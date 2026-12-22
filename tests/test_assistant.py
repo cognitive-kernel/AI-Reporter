@@ -277,6 +277,27 @@ def test_question_planner_accepts_default_model_action():
     assert plan["confidence"] == 0.99
 
 
+def test_question_planner_retries_once_when_ollama_returns_invalid_json():
+    class RetryingOllama:
+        def __init__(self):
+            self.calls = 0
+
+        def chat(self, model, messages, response_format=None, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                return "not valid json"
+            return _question_plan()
+
+    ollama = RetryingOllama()
+    assistant = DatabaseAssistant(ollama, "local-model")
+    plan = assistant._plan_question(
+        "show orders", "{}", _snapshot(), None, [], OpaqueCatalog(_snapshot()),
+    )
+
+    assert plan["action"] == "data_report"
+    assert ollama.calls == 2
+
+
 def test_assistant_generates_executes_and_summarizes_select():
     ollama = FakeOllama(['{"sql":"SELECT id FROM dbo.Orders","explanation":""}', "تعداد یک رکورد"])
     connection = FakeConnection()
