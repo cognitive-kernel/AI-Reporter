@@ -47,7 +47,10 @@ def table_metadata_fingerprints(snapshot):
                 key = table_key(*identity(row))
             except ValueError:
                 continue
-            grouped.setdefault(key, {}).setdefault(area, []).append(row)
+            normalized_row = dict(row)
+            if area == "table_details":
+                normalized_row.pop("approximate_row_count", None)
+            grouped.setdefault(key, {}).setdefault(area, []).append(normalized_row)
 
     # A foreign key changes the relational meaning of both endpoint tables.
     for row in _rows(snapshot, "foreign_keys"):
@@ -144,8 +147,7 @@ def detect_changed_table_ids(connection, tracked_tables, previous_version,
             changed.update(int(row[0]) for row in cursor.fetchall())
     finally:
         cursor.close()
-        if old_timeout is not None:
-            connection.timeout = old_timeout
+        connection.timeout = old_timeout
     return changed
 
 
@@ -192,9 +194,12 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
         return {"mode": "full", "reason": "previous_profile_not_complete"}
     if previous_profile.get("truncated") or previous_profile.get("failed_table_count"):
         return {"mode": "full", "reason": "previous_profile_incomplete"}
-    if int(previous_profile.get("profiled_table_count") or 0) != int(
-        previous_profile.get("total_table_count") or -1
-    ):
+    try:
+        profiled_count = int(previous_profile.get("profiled_table_count") or 0)
+        total_count = int(previous_profile.get("total_table_count") or -1)
+    except (TypeError, ValueError):
+        return {"mode": "full", "reason": "previous_profile_table_coverage_invalid"}
+    if profiled_count != total_count:
         return {"mode": "full", "reason": "previous_profile_table_coverage_mismatch"}
 
     old_fingerprints = table_metadata_fingerprints(previous_snapshot)
