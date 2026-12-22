@@ -53,13 +53,13 @@ def _previous():
     }
 
 
-def test_merge_reuses_unchanged_profiles_and_reindexes_after_table_insertion():
+def test_merge_preserves_unchanged_table_ids_when_new_table_is_inserted_in_middle():
     previous = _previous()
     snapshot = {"catalog": {"table_details": [
         {"schema_name": "dbo", "table_name": "A"},
+        {"schema_name": "dbo", "table_name": "D"},
         {"schema_name": "dbo", "table_name": "B"},
         {"schema_name": "dbo", "table_name": "C"},
-        {"schema_name": "dbo", "table_name": "D"},
     ]}}
     plan = {
         "mode": "incremental",
@@ -79,8 +79,14 @@ def test_merge_reuses_unchanged_profiles_and_reindexes_after_table_insertion():
     merged = merge_incremental_profiles(previous, partial, plan, snapshot)
 
     assert [item["table_id"] for item in merged["tables"]] == [
-        "T00001", "T00002", "T00003", "T00004"
+        "T00001", "T00004", "T00002", "T00003"
     ]
+    assert merged["table_identity_map"]["T00002"] == {
+        "schema": "dbo", "table": "B"
+    }
+    assert merged["table_identity_map"]["T00003"] == {
+        "schema": "dbo", "table": "C"
+    }
     assert merged["profiled_table_count"] == 4
     assert len(merged["data_relationships"]["relationships"]) == 2
     assert merged["data_relationships"]["relationship_coverage"]["complete"] is False
