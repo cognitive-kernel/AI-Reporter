@@ -26,6 +26,26 @@ def _plan(**updates):
     return value
 
 
+def test_required_aggregates_are_validated_and_deduplicated():
+    parsed = parse_question_plan({
+        "action": "data_report",
+        "confidence": 0.9,
+        "semantic_operation": "comparison",
+        "required_aggregates": ["SUM", "COUNT", "SUM"],
+    })
+    assert parsed["required_aggregates"] == ["COUNT", "SUM"]
+
+
+def test_invalid_aggregate_function_is_rejected():
+    with pytest.raises(QuestionPlanError, match="aggregates_invalid"):
+        parse_question_plan({
+            "action": "data_report",
+            "confidence": 0.9,
+            "semantic_operation": "sum",
+            "required_aggregates": ["EXEC"],
+        })
+
+
 def test_catalog_plan_is_validated_and_limit_is_bounded():
     parsed = parse_question_plan(_plan(catalog_request={
         "collection": "tables", "operation": "list",
