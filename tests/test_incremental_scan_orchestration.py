@@ -41,6 +41,9 @@ def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
         def get_database_index(self, _source):
             return None
 
+        def get_incremental_sync_state(self, _source):
+            return None
+
     full = {"tables": [{"schema": "dbo", "table": "A"}]}
     monkeypatch.setattr(main, "store", FakeStore())
     monkeypatch.setattr(main, "_profile_database", lambda *_args, **_kwargs: full)
