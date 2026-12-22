@@ -179,6 +179,10 @@ def execute_catalog_query(request, snapshot, profile=None, opaque_catalog=None):
         }
 
     source_rows = catalog.get(area) or []
+    if isinstance(source_rows, dict):
+        source_rows = [source_rows]
+    if not isinstance(source_rows, list):
+        source_rows = []
     if collection == "tables" and not source_rows:
         source_rows = [
             {
