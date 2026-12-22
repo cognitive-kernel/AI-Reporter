@@ -32,8 +32,10 @@ class FakeOllama:
 
     def chat(self, model, messages, response_format=None, **kwargs):
         self.messages.append(messages)
-        is_question_planner = bool(
-            messages and "You are the question planner" in messages[0].get("content", "")
+        is_question_planner = any(
+            message.get("role") == "system"
+            and "You are the question planner" in message.get("content", "")
+            for message in messages
         )
         if is_question_planner:
             candidate = self.replies[0] if self.replies else None
