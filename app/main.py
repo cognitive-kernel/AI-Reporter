@@ -174,6 +174,10 @@ class AskRequest(ConnectionRequest):
     question: str = Field(min_length=1, max_length=4000)
 
 
+class ConceptInferenceRequest(ConnectionRequest):
+    max_inference_batches: int = Field(default=1, ge=1, le=50)
+
+
 class SourceRequest(BaseModel):
     display_name: str = Field(default="", max_length=200)
     host: str = Field(min_length=1, max_length=255)
@@ -1471,6 +1475,49 @@ def save_semantic_memory(request: SemanticCorrectionRequest):
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/database/concept-inference")
+def run_limited_concept_inference(request: ConceptInferenceRequest):
+    """Run bounded inference against an already persisted profile, without rescanning SQL."""
+    snapshot_record = store.latest_snapshot_record_for_source(_database_identity(request))
+    if snapshot_record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    profile = store.get_cached_analysis(
+        snapshot_record["id"], "table_profile", DataProfiler.VERSION
+    )
+    if not isinstance(profile, dict) or not profile.get("tables"):
+        raise HTTPException(
+            status_code=409,
+            detail="پروفایل ذخیره‌شده برای این دیتابیس موجود نیست؛ ابتدا اسکن کامل پروفایل را اجرا کنید.",
+        )
+    connection = None
+    try:
+        connection = connect(_credentials(request))
+        semantic_map, validation = _build_semantic_map_with_inference(
+            connection, profile, snapshot_record["snapshot"],
+            max_batches=request.max_inference_batches,
+        )
+        evidence = semantic_map.get("business_concept_evidence") or {}
+        return {
+            "snapshot_id": snapshot_record["id"],
+            "inference": _public_business_concept_evidence(evidence),
+            "independent_validation": validation,
+        }
+    except (SqlServerError, AssistantError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Bounded concept inference failed")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "concept_inference_failed",
+                "error_type": type(exc).__name__,
+            },
+        ) from exc
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 @app.post("/api/assistant/ask")
