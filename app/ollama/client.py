@@ -101,7 +101,19 @@ class OllamaClient:
         return normalized
 
     def chat(self, model, messages, response_format=None, max_output_tokens=1024):
-        if not model.strip() or not messages:
+        """Return response text while preserving the established public API."""
+        return self.chat_with_metadata(
+            model, messages, response_format=response_format,
+            max_output_tokens=max_output_tokens,
+        )["content"]
+
+    def chat_with_metadata(self, model, messages, response_format=None, max_output_tokens=1024):
+        """Return response text and safe Ollama completion metadata.
+
+        done_reason distinguishes malformed model output from output cut off
+        by the generation-token limit.
+        """
+        if not isinstance(model, str) or not model.strip() or not messages:
             raise ValueError("A model and at least one message are required")
         if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int):
             raise ValueError("max_output_tokens must be an integer")
@@ -133,8 +145,14 @@ class OllamaClient:
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
             raise OllamaError(self._http_error_message("Ollama inference", exc)) from exc
-        content = result.get("message", {}).get("content") if isinstance(result, dict) else None
+        message = result.get("message") if isinstance(result, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str) or not content.strip():
             raise OllamaError("Ollama returned an empty response")
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.IGNORECASE | re.DOTALL)
-        return content.strip()
+        return {
+            "content": content.strip(),
+            "done_reason": result.get("done_reason") if isinstance(result, dict) else None,
+            "prompt_eval_count": result.get("prompt_eval_count") if isinstance(result, dict) else None,
+            "eval_count": result.get("eval_count") if isinstance(result, dict) else None,
+        }

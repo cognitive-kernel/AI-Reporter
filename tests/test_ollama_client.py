@@ -52,6 +52,27 @@ def test_chat_uses_deterministic_options_and_strips_reasoning(monkeypatch):
     assert captured["format"] == "json"
 
 
+def test_chat_with_metadata_exposes_completion_reason_and_token_counts(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse({
+        "message": {"content": '{"hypotheses": []}'},
+        "done_reason": "length",
+        "prompt_eval_count": 1200,
+        "eval_count": 1024,
+    }))
+
+    result = OllamaClient().chat_with_metadata(
+        "qwen3:8b", [{"role": "user", "content": "infer"}],
+        response_format={"type": "object"}, max_output_tokens=1024,
+    )
+
+    assert result == {
+        "content": '{"hypotheses": []}',
+        "done_reason": "length",
+        "prompt_eval_count": 1200,
+        "eval_count": 1024,
+    }
+
+
 def test_chat_rejects_empty_response(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse({
         "message": {"content": " "}
