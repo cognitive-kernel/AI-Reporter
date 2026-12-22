@@ -714,3 +714,18 @@ class KnowledgeStore:
                 )
             return cursor.rowcount
 
+    def clear_analysis_checkpoint_units(self, source, stage, unit_keys):
+        """Invalidate selected completed units after their source tables change."""
+        database_key = self._database_key(source)
+        keys = sorted({str(key) for key in (unit_keys or []) if str(key)})
+        if not keys:
+            return 0
+        placeholders = ",".join("?" for _ in keys)
+        with self._connect() as db:
+            cursor = db.execute(
+                "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=? "
+                f"AND unit_key IN ({placeholders})",
+                (database_key, str(stage), *keys),
+            )
+            return cursor.rowcount
+
