@@ -44,6 +44,9 @@ def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
         def get_incremental_sync_state(self, _source):
             return None
 
+        def clear_analysis_checkpoints(self, *_args, **_kwargs):
+            pass
+
     full = {"tables": [{"schema": "dbo", "table": "A"}]}
     monkeypatch.setattr(main, "store", FakeStore())
     monkeypatch.setattr(main, "_profile_database", lambda *_args, **_kwargs: full)
@@ -72,6 +75,8 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
         "deleted_table_keys": [],
     }
 
+    invalidated = {}
+
     class FakeStore:
         def get_database_index(self, _source):
             return {"snapshot_id": 7, "profile": previous}
@@ -81,6 +86,20 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
 
         def get_snapshot_record(self, _snapshot_id):
             return {"snapshot": previous_snapshot}
+
+        def clear_analysis_checkpoint_units(self, source, stage, unit_keys):
+            invalidated.update({
+                "source": source, "stage": stage, "unit_keys": unit_keys,
+            })
+
+        def get_analysis_checkpoint(self, *_args, **_kwargs):
+            return None
+
+        def save_analysis_checkpoint(self, *_args, **_kwargs):
+            pass
+
+        def prune_analysis_checkpoints(self, *_args, **_kwargs):
+            return 0
 
     monkeypatch.setattr(main, "store", FakeStore())
     monkeypatch.setattr(incremental_sync, "_tracking_state", lambda _snapshot: {
@@ -122,6 +141,11 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
     )
 
     assert calls == [[("dbo", "B")]]
+    assert invalidated == {
+        "source": source,
+        "stage": "deep_profile_table",
+        "unit_keys": ['["dbo","b"]'],
+    }
     assert returned_plan is plan
     assert [item["table"] for item in result["tables"]] == ["A", "B"]
     assert result["incremental_sync"]["changed_table_count"] == 1

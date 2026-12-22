@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from app.config import get_settings
 from app.credentials import CredentialStore, CredentialStoreError
 from app.sources import SourceRegistry
-from app.analysis.data_profiler import DataProfiler
+from app.analysis.data_profiler import DataProfiler, deep_profile_table_key
 from app.analysis.multi_source_reconciliation import (
     aggregate_confirmed_source_results,
     describe_aggregate_output_candidates,
@@ -47,6 +47,50 @@ _scan_jobs = {}
 _scan_jobs_lock = threading.Lock()
 
 
+def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
+    source = snapshot.get("source") or {}
+    catalog_fingerprint = _catalog_fingerprint(snapshot) if table_keys is None else ""
+    queue_initialized = False
+    candidate_table_keys = []
+
+    def load(unit_key, fingerprint):
+        return store.get_analysis_checkpoint(
+            source, "deep_profile_table", unit_key, fingerprint
+        )
+
+    def save(unit_key, fingerprint, payload):
+        store.save_analysis_checkpoint(
+            source, "deep_profile_table", unit_key, fingerprint, payload
+        )
+
+    def publish_queue(payload):
+        nonlocal queue_initialized, candidate_table_keys
+        # A partial incremental pass must never prune checkpoints for untouched tables.
+        if table_keys is None:
+            if "candidate_table_keys" in payload:
+                candidate_table_keys = list(payload["candidate_table_keys"])
+                if not queue_initialized:
+                    store.prune_analysis_checkpoints(
+                        source, "deep_profile_table", candidate_table_keys
+                    )
+                    queue_initialized = True
+            persisted = {
+                key: value for key, value in payload.items()
+                if key not in {
+                    "candidate_table_keys", "completed_table_keys", "pending_table_keys"
+                }
+            }
+            queue_status = (
+                "in_progress" if int(payload.get("pending_table_count") or 0) else "completed"
+            )
+            store.save_analysis_checkpoint(
+                source, "deep_profile_queue", "queue", catalog_fingerprint, persisted,
+                status=queue_status,
+            )
+
+    return load, save, publish_queue if table_keys is None else None
+
+
 def _profile_database(connection, snapshot, table_keys=None):
     profiler = DataProfiler()
     method = profiler.profile
@@ -58,6 +102,14 @@ def _profile_database(connection, snapshot, table_keys=None):
         kwargs["table_keys"] = table_keys
     elif table_keys is not None:
         raise RuntimeError("The installed profiler does not support selected-table profiling")
+    if {"checkpoint_load", "checkpoint_save"} <= set(parameters):
+        load, save, queue = _deep_profile_checkpoint_handlers(snapshot, table_keys)
+        kwargs.update({
+            "checkpoint_load": load,
+            "checkpoint_save": save,
+            "queue_callback": queue,
+            "fingerprint_context": {"profiler_version": DataProfiler.VERSION},
+        })
     return method(connection, snapshot, **kwargs)
 
 
@@ -72,6 +124,9 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
     )
 
     def full_profile(reason):
+        # Without a safe incremental Change Tracking plan, prior deep samples
+        # cannot be trusted for rows that may have changed outside the shallow sample.
+        store.clear_analysis_checkpoints(source, "deep_profile_table")
         _scan_progress({
             "stage": "incremental_sync",
             "status": "running",
@@ -125,6 +180,10 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
 
     selected_keys = plan.get("profile_table_keys") or []
     if selected_keys:
+        changed_unit_keys = [deep_profile_table_key(schema, table) for schema, table in selected_keys]
+        store.clear_analysis_checkpoint_units(
+            source, "deep_profile_table", changed_unit_keys
+        )
         partial = _profile_database(connection, snapshot, table_keys=selected_keys)
         if (
             partial.get("table_truncated")
@@ -152,6 +211,18 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
         logger.warning("Incremental profile merge rejected; falling back to full profile: %s",
                        str(exc))
         return full_profile("incremental_profile_merge_rejected")
+
+    if hasattr(DataProfiler, "resume_deep_profiles"):
+        profiler = DataProfiler()
+        load, save, queue = _deep_profile_checkpoint_handlers(snapshot)
+        profiler.resume_deep_profiles(
+            connection, merged,
+            checkpoint_load=load,
+            checkpoint_save=save,
+            queue_callback=queue,
+            fingerprint_context={"profiler_version": DataProfiler.VERSION},
+            progress_callback=_scan_progress,
+        )
 
     _scan_progress({
         "stage": "incremental_sync",
@@ -615,6 +686,17 @@ def _catalog_fingerprint(snapshot):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _deep_profile_queue_complete(profile):
+    """A local index is reusable only when every eligible deep-profile unit is complete."""
+    deep_profile = profile.get("deep_profile") if isinstance(profile, dict) else None
+    if not isinstance(deep_profile, dict):
+        return False
+    try:
+        return int(deep_profile.get("pending_table_count")) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _has_complete_change_tracking(snapshot):
     """Only trust a no-reprofile cache hit when SQL Server tracks every user table."""
     rows = ((snapshot or {}).get("catalog") or {}).get("change_tracking") or []
@@ -882,7 +964,8 @@ def scan_database(request: ConnectionRequest):
         if not request.force_rebuild:
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
-                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
+                    and _deep_profile_queue_complete(active_index.get("profile") or {})):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
@@ -1049,7 +1132,8 @@ def scan_registered_source(
         if not force_rebuild:
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
-                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
+                    and _deep_profile_queue_complete(active_index.get("profile") or {})):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({

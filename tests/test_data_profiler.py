@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.analysis.data_profiler import DataProfiler, _value_kind
+from app.analysis.data_profiler import DataProfiler, _value_kind, deep_profile_table_key
 
 
 class FakeCursor:
@@ -657,3 +657,150 @@ def test_deep_profile_pass_has_no_fixed_24_table_ceiling_when_budget_allows():
     assert deep["truncated"] is False
     assert all(item["deep_profile_status"] == "sampled" for item in result["tables"])
 
+
+def test_deep_profile_checkpoint_reuses_unchanged_table_and_tracks_queue():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "opaque"}],
+        "columns": [{"schema_name": "s", "object_name": "opaque",
+                     "column_name": "measure", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+    checkpoints = {}
+    queue_events = []
+
+    def load(key, fingerprint):
+        return checkpoints.get((key, fingerprint))
+
+    def save(key, fingerprint, payload):
+        checkpoints[(key, fingerprint)] = payload
+
+    first = DataProfiler().profile(
+        connection, snapshot, checkpoint_load=load, checkpoint_save=save,
+        queue_callback=queue_events.append,
+    )
+    assert first["deep_profile"]["attempted_table_count"] == 1
+    assert first["deep_profile"]["pending_table_count"] == 0
+    assert queue_events[-1]["completed_table_keys"] == ['["s","opaque"]']
+
+    second_connection = FakeConnection()
+    second = DataProfiler().profile(
+        second_connection, snapshot, checkpoint_load=load, checkpoint_save=save,
+        queue_callback=queue_events.append,
+    )
+    assert second["deep_profile"]["reused_table_count"] == 1
+    assert second["deep_profile"]["attempted_table_count"] == 0
+    assert second["deep_profile"]["pending_table_count"] == 0
+    # The unchanged table is read once for the shallow profile, not a second time.
+    assert len(second_connection.fake_cursor.sql) == 1
+
+
+
+def test_deep_profile_checkpoint_fingerprint_invalidates_changed_table():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "opaque"}],
+        "columns": [{"schema_name": "s", "object_name": "opaque",
+                     "column_name": "measure", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+    checkpoints = {}
+
+    def load(key, fingerprint):
+        return checkpoints.get((key, fingerprint))
+
+    def save(key, fingerprint, payload):
+        checkpoints[(key, fingerprint)] = payload
+
+    DataProfiler().profile(
+        connection, snapshot, checkpoint_load=load, checkpoint_save=save
+    )
+
+    changed = {
+        "catalog": {
+            "table_details": [{"schema_name": "s", "table_name": "opaque"}],
+            "columns": [{"schema_name": "s", "object_name": "opaque",
+                         "column_name": "measure", "data_type": "float"}],
+            "foreign_keys": [],
+        }
+    }
+    refreshed = DataProfiler().profile(
+        FakeConnection(), changed, checkpoint_load=load, checkpoint_save=save
+    )
+    assert refreshed["deep_profile"]["reused_table_count"] == 0
+    assert refreshed["deep_profile"]["attempted_table_count"] == 1
+
+
+
+def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkeypatch):
+    ticks = iter([0.0, 2.0, 2.0])
+    monkeypatch.setattr("app.analysis.data_profiler.time.monotonic", lambda: next(ticks))
+    profile = {"tables": [{
+        "schema": "s", "table": "pending", "table_id": "T00001",
+        "sampled_rows": 8,
+        "columns": [{
+            "column": "x", "data_type": "decimal",
+            "sample_non_null_count": 8, "sample_distinct_count": 8,
+            "sample_distinct_ratio": 1.0, "sample_value_kinds": {"numeric": 8},
+        }],
+    }]}
+    queue = []
+    summary = DataProfiler(
+        deep_profile_max_elapsed_seconds=1,
+    ).resume_deep_profiles(
+        FakeConnection(), profile, queue_callback=queue.append
+    )
+
+    assert summary["budget_exhausted"] is True
+    assert summary["pending_table_count"] == 1
+    assert summary["pending_table_keys"] == ['["s","pending"]']
+    assert profile["truncated"] is True
+    assert queue[-1]["pending_table_keys"] == ['["s","pending"]']
+
+
+def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones():
+    base = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "existing"}],
+        "columns": [{"schema_name": "s", "object_name": "existing",
+                     "column_name": "value", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+    checkpoints = {}
+    def load(key, fingerprint):
+        return checkpoints.get((key, fingerprint))
+
+    def save(key, fingerprint, payload):
+        checkpoints[(key, fingerprint)] = payload
+
+    DataProfiler().profile(
+        FakeConnection(), base, checkpoint_load=load, checkpoint_save=save
+    )
+
+    expanded = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "existing"},
+            {"schema_name": "s", "table_name": "new_table"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": name,
+             "column_name": "value", "data_type": "decimal"}
+            for name in ("existing", "new_table")
+        ],
+        "foreign_keys": [],
+    }}
+    events = []
+    result = DataProfiler().profile(
+        FakeConnection(), expanded, checkpoint_load=load, checkpoint_save=save,
+        queue_callback=events.append,
+    )
+
+    assert result["deep_profile"]["candidate_table_count"] == 2
+    assert result["deep_profile"]["reused_table_count"] == 1
+    assert result["deep_profile"]["attempted_table_count"] == 1
+    assert result["deep_profile"]["pending_table_count"] == 0
+    assert set(events[-1]["candidate_table_keys"]) == {'["s","existing"]', '["s","new_table"]'}
+    assert events[-1]["completed_table_count"] == 2
+
+
+def test_deep_profile_table_checkpoint_keys_do_not_collide_on_dotted_identifiers():
+    assert deep_profile_table_key("a.b", "c") != deep_profile_table_key("a", "b.c")

@@ -688,3 +688,62 @@ class KnowledgeStore:
                 "updated_at=excluded.updated_at,table_states=excluded.table_states",
                 (database_key, version, catalog_fingerprint, now, serialized),
             )
+
+    def prune_analysis_checkpoints(self, source, stage, valid_unit_keys):
+        """Remove checkpoints whose source units no longer exist or qualify."""
+        database_key = self._database_key(source)
+        keys = sorted({str(key) for key in (valid_unit_keys or []) if str(key)})
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            if not keys:
+                cursor = db.execute(
+                    "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=?",
+                    (database_key, str(stage)),
+                )
+            else:
+                db.execute(
+                    "CREATE TEMP TABLE valid_checkpoint_units (unit_key TEXT PRIMARY KEY)"
+                )
+                db.executemany(
+                    "INSERT OR IGNORE INTO valid_checkpoint_units(unit_key) VALUES(?)",
+                    ((key,) for key in keys),
+                )
+                cursor = db.execute(
+                    "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=? "
+                    "AND unit_key NOT IN (SELECT unit_key FROM valid_checkpoint_units)",
+                    (database_key, str(stage)),
+                )
+            return cursor.rowcount
+
+    def clear_analysis_checkpoint_units(self, source, stage, unit_keys):
+        """Invalidate selected completed units after their source tables change."""
+        database_key = self._database_key(source)
+        keys = sorted({str(key) for key in (unit_keys or []) if str(key)})
+        if not keys:
+            return 0
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            db.execute(
+                "CREATE TEMP TABLE invalid_checkpoint_units (unit_key TEXT PRIMARY KEY)"
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO invalid_checkpoint_units(unit_key) VALUES(?)",
+                ((key,) for key in keys),
+            )
+            cursor = db.execute(
+                "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=? "
+                "AND unit_key IN (SELECT unit_key FROM invalid_checkpoint_units)",
+                (database_key, str(stage)),
+            )
+            return cursor.rowcount
+

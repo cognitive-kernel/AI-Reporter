@@ -361,3 +361,80 @@ def test_legacy_plain_json_payloads_remain_readable(tmp_path):
         )
 
     assert store.get_snapshot_record(snapshot_id)["snapshot"] == snapshot
+
+
+def test_analysis_checkpoint_pruning_removes_deleted_and_no_longer_eligible_units(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Warehouse"}
+    store.save_analysis_checkpoint(source, "deep_profile_table", "dbo.A", "a" * 64, {"ok": 1})
+    store.save_analysis_checkpoint(source, "deep_profile_table", "dbo.B", "b" * 64, {"ok": 2})
+    store.save_analysis_checkpoint(source, "deep_profile_queue", "queue", "c" * 64, {
+        "candidate_table_keys": ["dbo.A", "dbo.B"],
+        "pending_table_keys": [],
+    })
+
+    removed = store.prune_analysis_checkpoints(
+        source, "deep_profile_table", ["dbo.A"]
+    )
+
+    assert removed == 1
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", "dbo.A", "a" * 64
+    ) == {"ok": 1}
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", "dbo.B", "b" * 64
+    ) is None
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_queue", "queue", "c" * 64
+    )["candidate_table_keys"] == ["dbo.A", "dbo.B"]
+
+
+def test_analysis_checkpoint_units_can_be_invalidated_for_changed_tables(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "Warehouse"}
+    store.save_analysis_checkpoint(source, "deep_profile_table", "dbo.Changed", "a" * 64, {"old": True})
+    store.save_analysis_checkpoint(source, "deep_profile_table", "dbo.Stable", "b" * 64, {"old": True})
+
+    removed = store.clear_analysis_checkpoint_units(
+        source, "deep_profile_table", ["dbo.Changed"]
+    )
+
+    assert removed == 1
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", "dbo.Changed", "a" * 64
+    ) is None
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", "dbo.Stable", "b" * 64
+    ) == {"old": True}
+
+
+def test_checkpoint_pruning_handles_catalogs_larger_than_sqlite_bind_limit(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "LargeWarehouse"}
+    keys = [f"dbo.T{index:05d}" for index in range(1200)]
+    store.save_analysis_checkpoint(
+        source, "deep_profile_table", "seed", "0" * 64, {"index": -1}
+    )
+    database_key = store._database_key(source)
+    with store._connect() as db:
+        db.executemany(
+            "INSERT INTO analysis_checkpoints(database_key,stage,unit_key,fingerprint,"
+            "payload,status,updated_at) VALUES(?,?,?,?,?,'completed','test')",
+            [
+                (database_key, "deep_profile_table", key, f"{index:064x}",
+                 store._json({"index": index}))
+                for index, key in enumerate(keys)
+            ],
+        )
+
+    removed = store.prune_analysis_checkpoints(
+        source, "deep_profile_table", ["seed", *keys[:1100]]
+    )
+
+    assert removed == 100
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", keys[0], f"{0:064x}"
+    ) == {"index": 0}
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", keys[-1], f"{1199:064x}"
+    ) is None

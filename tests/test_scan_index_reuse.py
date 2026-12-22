@@ -23,6 +23,7 @@ def _profile():
         "profiled_table_count": 1,
         "failed_table_count": 0,
         "truncated": False,
+        "deep_profile": {"pending_table_count": 0},
         "raw_values_disclosed": False,
         "tables": [],
     }
@@ -102,3 +103,16 @@ def test_catalog_cache_reuse_requires_change_tracking_for_every_user_table():
     disabled = _snapshot({"host": "sql01"})
     disabled["catalog"]["change_tracking"][0]["current_version"] = None
     assert main._has_complete_change_tracking(disabled) is False
+
+
+def test_deep_profile_queue_must_be_complete_before_index_reuse():
+    assert main._deep_profile_queue_complete({
+        "deep_profile": {"pending_table_count": 0}
+    }) is True
+    assert main._deep_profile_queue_complete({
+        "deep_profile": {"pending_table_count": 3}
+    }) is False
+    assert main._deep_profile_queue_complete({}) is False
+    assert main._deep_profile_queue_complete({
+        "deep_profile": {"pending_table_count": "unknown"}
+    }) is False

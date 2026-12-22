@@ -1,3 +1,5 @@
+import hashlib
+import json
 import re
 from collections import Counter
 from datetime import date, datetime
@@ -157,33 +159,192 @@ def _deep_profile_score(table):
     return score if date_count or numeric_count or high_cardinality or low_cardinality_text else 0
 
 
+
+_DEEP_PROFILE_TABLE_FIELDS = (
+    "deep_profile_status", "deep_sampled_rows",
+    "deep_profiled_column_count", "deep_profile_columns_truncated",
+    "deep_profile_error",
+)
+
+
+def deep_profile_table_key(schema, table):
+    """Return an unambiguous key for arbitrary SQL Server schema/table identifiers."""
+    return json.dumps(
+        [str(schema or "").strip().casefold(), str(table or "").strip().casefold()],
+        ensure_ascii=False, separators=(",", ":"),
+    )
+
+
+def _deep_profile_table_key(table):
+    return deep_profile_table_key(table.get("schema"), table.get("table"))
+
+
+def _deep_profile_fingerprint(table, max_columns, sample_rows, context=None):
+    columns = []
+    for item in table.get("columns", []):
+        if not isinstance(item, dict):
+            continue
+        columns.append({
+            key: item.get(key) for key in (
+                "column", "data_type", "sample_non_null_count", "sample_null_count",
+                "sample_distinct_count", "sample_min", "sample_max", "sample_mean",
+                "sample_value_kinds", "shallow_sample_value_semantics",
+            ) if key in item
+        })
+    payload = {
+        "context": context or {},
+        "schema": table.get("schema"),
+        "table": table.get("table"),
+        "max_columns": int(max_columns),
+        "sample_rows": int(sample_rows),
+        "columns": columns,
+    }
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _deep_profile_checkpoint_payload(table):
+    return {
+        "table_fields": {
+            key: table[key] for key in _DEEP_PROFILE_TABLE_FIELDS if key in table
+        },
+        "columns": [
+            {
+                "column": item.get("column"),
+                **{
+                    key: value for key, value in item.items()
+                    if key.startswith("deep_")
+                },
+            }
+            for item in table.get("columns", [])
+            if isinstance(item, dict)
+        ],
+    }
+
+
+def _restore_deep_profile_checkpoint(table, payload):
+    if not isinstance(payload, dict):
+        return False
+    table_fields = payload.get("table_fields")
+    columns = payload.get("columns")
+    if not isinstance(table_fields, dict) or not isinstance(columns, list):
+        return False
+    by_name = {
+        str(item.get("column")): item for item in table.get("columns", [])
+        if isinstance(item, dict) and item.get("column")
+    }
+    for key in _DEEP_PROFILE_TABLE_FIELDS:
+        if key in table_fields:
+            table[key] = table_fields[key]
+    for saved in columns:
+        if not isinstance(saved, dict) or not saved.get("column"):
+            continue
+        target = by_name.get(str(saved["column"]))
+        if target is None:
+            continue
+        for key, value in saved.items():
+            if key != "column" and key.startswith("deep_"):
+                target[key] = value
+        deep_semantics = saved.get("deep_sample_value_semantics")
+        if deep_semantics:
+            target["sample_value_semantics"] = deep_semantics
+    return table.get("deep_profile_status") in {"sampled", "no_eligible_columns"}
+
+
+def _clear_deep_profile_result(table):
+    for key in _DEEP_PROFILE_TABLE_FIELDS:
+        table.pop(key, None)
+    for column in table.get("columns", []):
+        if isinstance(column, dict):
+            for key in list(column):
+                if key.startswith("deep_"):
+                    column.pop(key, None)
+
+
 def _deep_profile_candidate_tables(
     connection, profiles, timeout=5, max_tables=DEEP_PROFILE_MAX_TABLES,
     max_columns=DEEP_PROFILE_MAX_COLUMNS, sample_rows=DEEP_PROFILE_SAMPLE_ROWS,
     max_elapsed_seconds=DEEP_PROFILE_MAX_SECONDS,
+    checkpoint_load=None, checkpoint_save=None, queue_callback=None,
+    fingerprint_context=None,
 ):
-    """Collect a second, deeper bounded sample for data-shaped candidate tables."""
+    """Collect or resume a deeper bounded sample for data-shaped candidate tables."""
+
     ranked = sorted(
         ((_deep_profile_score(table), table) for table in profiles),
         key=lambda item: (item[0], str(item[1].get("table_id") or "")),
         reverse=True,
     )
     candidates = [table for score, table in ranked if score > 0]
-    selected = candidates[:max(1, int(max_tables))]
+    candidate_fingerprints = {}
+    completed_keys = []
+    pending = []
+    restored_truncated = False
+    for table in candidates:
+        key = _deep_profile_table_key(table)
+        fingerprint = _deep_profile_fingerprint(
+            table, max_columns, sample_rows, fingerprint_context
+        )
+        candidate_fingerprints[key] = fingerprint
+        cached = checkpoint_load(key, fingerprint) if checkpoint_load else None
+        if cached and _restore_deep_profile_checkpoint(table, cached):
+            completed_keys.append(key)
+            restored_truncated = (
+                restored_truncated or bool(table.get("deep_profile_columns_truncated"))
+            )
+        else:
+            _clear_deep_profile_result(table)
+            pending.append(table)
+    selected = pending[:max(1, int(max_tables))]
     summary = {
-        "method": "bounded_second_pass_data_shape_sample_v1",
+        "method": "bounded_second_pass_data_shape_sample_v2_resumable",
         "candidate_table_count": len(candidates),
         "selected_table_count": len(selected),
+        "reused_table_count": len(completed_keys),
+        "pending_table_count": len(pending),
         "sample_rows_per_table": max(1, int(sample_rows)),
         "max_columns_per_table": max(1, int(max_columns)),
         "max_elapsed_seconds": max(0, int(max_elapsed_seconds)),
         "attempted_table_count": 0,
         "failed_table_count": 0,
+        "completed_table_keys": list(completed_keys),
+        "pending_table_keys": [_deep_profile_table_key(item) for item in pending],
         "budget_exhausted": False,
-        "truncated": len(candidates) > len(selected),
+        "truncated": len(pending) > len(selected) or restored_truncated,
         "raw_values_disclosed": False,
     }
+
+    completed_key_set = set(completed_keys)
+    pending_key_set = {_deep_profile_table_key(item) for item in pending}
+
+    def publish_queue(include_keys=False, last_completed=None):
+        summary["completed_table_count"] = len(completed_key_set)
+        summary["pending_table_count"] = len(pending_key_set)
+        if include_keys:
+            summary["completed_table_keys"] = sorted(completed_key_set)
+            summary["pending_table_keys"] = [
+                _deep_profile_table_key(item) for item in candidates
+                if _deep_profile_table_key(item) in pending_key_set
+            ]
+        if queue_callback:
+            payload = {
+                "candidate_table_count": len(candidates),
+                "completed_table_count": len(completed_key_set),
+                "pending_table_count": len(pending_key_set),
+            }
+            if include_keys:
+                payload.update({
+                    "candidate_table_keys": [_deep_profile_table_key(item) for item in candidates],
+                    "completed_table_keys": summary["completed_table_keys"],
+                    "pending_table_keys": summary["pending_table_keys"],
+                })
+            if last_completed:
+                payload["last_completed_table_key"] = last_completed
+            queue_callback(payload)
+
+    publish_queue(include_keys=True)
     if not selected:
+        summary["truncated"] = bool(summary["pending_table_count"])
         summary["elapsed_seconds"] = 0.0
         return summary
 
@@ -204,6 +365,16 @@ def _deep_profile_candidate_tables(
             chosen = columns[:max(1, int(max_columns))]
             if not chosen:
                 table["deep_profile_status"] = "no_eligible_columns"
+                key = _deep_profile_table_key(table)
+                if checkpoint_save:
+                    checkpoint_save(
+                        key, candidate_fingerprints[key],
+                        _deep_profile_checkpoint_payload(table),
+                    )
+                completed_keys.append(key)
+                completed_key_set.add(key)
+                pending_key_set.discard(key)
+                publish_queue(last_completed=key)
                 continue
             schema, name = str(table.get("schema") or ""), str(table.get("table") or "")
             if not schema or not name:
@@ -245,6 +416,16 @@ def _deep_profile_candidate_tables(
                 if table["deep_profile_columns_truncated"]:
                     summary["truncated"] = True
                 summary["attempted_table_count"] += 1
+                key = _deep_profile_table_key(table)
+                if checkpoint_save:
+                    checkpoint_save(
+                        key, candidate_fingerprints[key],
+                        _deep_profile_checkpoint_payload(table),
+                    )
+                completed_keys.append(key)
+                completed_key_set.add(key)
+                pending_key_set.discard(key)
+                publish_queue(last_completed=key)
             except Exception as exc:
                 table["deep_profile_status"] = "query_failed"
                 table["deep_profile_error"] = type(exc).__name__
@@ -253,7 +434,8 @@ def _deep_profile_candidate_tables(
     finally:
         if cursor is not None:
             cursor.close()
-    if summary["attempted_table_count"] < len(selected):
+    publish_queue(include_keys=True)
+    if summary["pending_table_count"] or summary["failed_table_count"]:
         summary["truncated"] = True
     summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
     return summary
@@ -262,7 +444,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v16_full_candidate_deep_pass"
+    VERSION = "database_wide_profile_v17_resumable_deep_queue"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
@@ -288,7 +470,54 @@ class DataProfiler:
         self.excluded_types = (set(EXCLUDED_TYPES) if excluded_types is None
                                else {str(value).casefold() for value in excluded_types})
 
-    def profile(self, connection, snapshot, progress_callback=None, table_keys=None):
+
+    def resume_deep_profiles(
+        self, connection, profile, checkpoint_load=None, checkpoint_save=None,
+        queue_callback=None, fingerprint_context=None, progress_callback=None,
+    ):
+        """Resume pending deep-profile candidates without repeating completed tables."""
+        tables = profile.get("tables") if isinstance(profile, dict) else None
+        if not isinstance(tables, list):
+            raise ValueError("A full table profile is required for deep-profile resume")
+        summary = _deep_profile_candidate_tables(
+            connection, tables,
+            timeout=self.query_timeout_seconds,
+            max_tables=self.deep_profile_max_tables,
+            max_columns=self.deep_profile_max_columns,
+            sample_rows=self.deep_sample_rows,
+            max_elapsed_seconds=self.deep_profile_max_elapsed_seconds,
+            checkpoint_load=checkpoint_load,
+            checkpoint_save=checkpoint_save,
+            queue_callback=queue_callback,
+            fingerprint_context=fingerprint_context or {"profiler_version": self.VERSION},
+        )
+        profile["deep_profile"] = summary
+        reasons = [
+            item for item in profile.get("truncation_reasons", [])
+            if item != "deep_profile_limit_or_failure"
+        ]
+        if summary.get("truncated"):
+            reasons.append("deep_profile_limit_or_failure")
+        profile["truncation_reasons"] = list(dict.fromkeys(reasons))
+        profile["truncated"] = bool(reasons)
+        if progress_callback:
+            progress_callback({
+                "stage": "deep_profile_queue",
+                "status": "completed" if not summary.get("pending_table_count") else "running",
+                "message": (
+                    f"پروفایل عمیق: {summary.get('reused_table_count', 0)} جدول بازیابی شد، "
+                    f"{summary.get('attempted_table_count', 0)} جدول بررسی شد و "
+                    f"{summary.get('pending_table_count', 0)} جدول در صف باقی ماند"
+                ),
+                "deep_profile": summary,
+            })
+        return summary
+
+    def profile(
+        self, connection, snapshot, progress_callback=None, table_keys=None,
+        checkpoint_load=None, checkpoint_save=None, queue_callback=None,
+        fingerprint_context=None,
+    ):
         """Profile the full catalog or exact schema/table identities.
 
         Table IDs retain their full-catalog ordering so partial profiles can be
@@ -439,6 +668,10 @@ class DataProfiler:
                                     extract_value_semantics(values)
                                     if data_type in TEXT_TYPES else {}
                                 ),
+                                "shallow_sample_value_semantics": (
+                                    extract_value_semantics(values)
+                                    if data_type in TEXT_TYPES else {}
+                                ),
                             })
                     except Exception as exc:
                         failures.append({
@@ -484,6 +717,10 @@ class DataProfiler:
             max_elapsed_seconds=min(
                 self.deep_profile_max_elapsed_seconds, remaining_profile_budget
             ),
+            checkpoint_load=checkpoint_load,
+            checkpoint_save=checkpoint_save,
+            queue_callback=queue_callback,
+            fingerprint_context=fingerprint_context or {"profiler_version": self.VERSION},
         )
 
         identity_map = {
