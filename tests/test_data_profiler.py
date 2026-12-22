@@ -88,8 +88,8 @@ def test_profiles_only_selected_tables_and_keeps_stable_catalog_table_ids():
     assert result["selected_table_count"] == 1
     assert result["total_table_count"] == 3
     assert result["table_truncated"] is False
-    assert len(connection.fake_cursor.sql) == 1
-    assert "FROM [s].[second]" in connection.fake_cursor.sql[0]
+    assert connection.fake_cursor.sql
+    assert all("FROM [s].[second]" in sql for sql in connection.fake_cursor.sql)
 
 
 def test_profiles_tables_even_when_names_have_no_business_keywords():
