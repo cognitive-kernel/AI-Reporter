@@ -690,8 +690,16 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 if progress_callback:
                     progress_callback({
                         "stage": "concept_inference", "event_type": "batch_failed",
-                        "message": f"بسته {batch_index}: خطا در استنتاج ({error_detail})",
-                        "batch_index": batch_index, "status": "running",
+                        "message": (
+                            f"بسته {batch_index}: خطا در استنتاج ({error_detail})؛ "
+                            f"{batch_diagnostics['rejected_hypothesis_count']} فرضیه رد شد"
+                        ),
+                        "batch_index": batch_index,
+                        "rejected_hypothesis_count": batch_diagnostics[
+                            "rejected_hypothesis_count"
+                        ],
+                        "rejection_reasons": dict(batch_diagnostics["rejection_reasons"]),
+                        "status": "running",
                     })
         completed_tables += len(batch)
         batch_duration = max(0.0, time.monotonic() - batch_started_at)
@@ -708,6 +716,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 "completed_tables": completed_tables, "completed_batches": batch_index,
                 "hypothesis_count": len(hypotheses),
                 "successful_batches": empty["successful_batch_count"],
+                "raw_hypothesis_count": empty["raw_hypothesis_count"],
+                "rejected_hypothesis_count": empty["rejected_hypothesis_count"],
+                "zero_hypothesis_batch_count": empty["zero_hypothesis_batch_count"],
+                "rejected_only_batch_count": empty["rejected_only_batch_count"],
                 "batch_duration_seconds": round(batch_duration, 2),
                 "estimated_remaining_seconds": estimated_remaining_seconds,
                 "status": "running",
