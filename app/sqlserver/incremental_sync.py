@@ -27,6 +27,25 @@ def _rows(snapshot, area):
     return (((snapshot or {}).get("catalog") or {}).get(area) or [])
 
 
+def _catalog_fingerprint(snapshot):
+    catalog = (snapshot or {}).get("catalog") or {}
+    encoded = json.dumps(catalog, ensure_ascii=False, sort_keys=True, default=str)
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _is_unavailable(snapshot, area):
+    unavailable = (snapshot or {}).get("unavailable") or []
+    for item in unavailable:
+        if isinstance(item, dict):
+            label = " ".join(str(value) for value in item.values())
+        else:
+            label = str(item)
+        normalized = label.casefold().replace(" ", "_")
+        if area.casefold() in normalized:
+            return True
+    return False
+
+
 def table_metadata_fingerprints(snapshot):
     """Fingerprint metadata that can change the meaning or shape of one table."""
     grouped = {}
@@ -75,6 +94,8 @@ def table_metadata_fingerprints(snapshot):
 
 
 def _tracking_state(snapshot):
+    if _is_unavailable(snapshot, "change_tracking"):
+        return None
     rows = _rows(snapshot, "change_tracking")
     if not rows or not isinstance(rows[0], dict):
         return None
@@ -91,6 +112,8 @@ def _tracking_state(snapshot):
 
 
 def _tracking_tables(snapshot):
+    if _is_unavailable(snapshot, "change_tracking_tables"):
+        return None
     result = {}
     for row in _rows(snapshot, "change_tracking_tables"):
         if not isinstance(row, dict):
@@ -159,6 +182,12 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
         return {"mode": "full", "reason": "change_tracking_unavailable_or_incomplete"}
     if not isinstance(previous_state, dict):
         return {"mode": "full", "reason": "checkpoint_missing"}
+    checkpoint_fingerprint = previous_state.get("catalog_fingerprint")
+    if (
+        not isinstance(checkpoint_fingerprint, str)
+        or checkpoint_fingerprint != _catalog_fingerprint(previous_snapshot)
+    ):
+        return {"mode": "full", "reason": "checkpoint_catalog_fingerprint_mismatch"}
     try:
         previous_version = int(previous_state["current_version"])
         current_version = int(current_tracking["current_version"])
