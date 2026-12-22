@@ -185,7 +185,7 @@ def _save_incremental_sync_checkpoint(source, snapshot):
             list(tables.values()),
         )
         return True
-    except (KeyError, TypeError, ValueError):
+    except Exception:
         logger.exception("Could not publish incremental Change Tracking checkpoint")
         return False
 
