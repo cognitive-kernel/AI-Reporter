@@ -430,8 +430,6 @@ def _deep_profile_candidate_tables(
     finally:
         if cursor is not None:
             cursor.close()
-    if summary["attempted_table_count"] < len(selected):
-        summary["truncated"] = True
     publish_queue(include_keys=True)
     if summary["pending_table_count"] or summary["failed_table_count"]:
         summary["truncated"] = True
