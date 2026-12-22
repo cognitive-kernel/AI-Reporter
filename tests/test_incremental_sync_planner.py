@@ -191,3 +191,34 @@ def test_approximate_row_count_does_not_invalidate_table_metadata_fingerprint():
     before["catalog"]["table_details"][0]["approximate_row_count"] = 100
     after["catalog"]["table_details"][0]["approximate_row_count"] = 120
     assert table_metadata_fingerprints(before) == table_metadata_fingerprints(after)
+
+
+def test_planner_rejects_checkpoint_not_matching_previous_snapshot_version():
+    previous = _snapshot(version=9)
+    plan = build_incremental_plan(
+        _snapshot(version=20), previous, _state(version=10), _profile(), set(),
+    )
+    assert plan == {"mode": "full", "reason": "checkpoint_snapshot_version_mismatch"}
+
+
+def test_planner_rejects_checkpoint_table_identity_mismatch():
+    previous = _snapshot()
+    state = _state(tables=[
+        {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
+         "min_valid_version": 1},
+    ])
+    plan = build_incremental_plan(
+        _snapshot(), previous, state, _profile(), set(),
+    )
+    assert plan == {"mode": "full", "reason": "checkpoint_snapshot_table_mismatch"}
+
+
+def test_metadata_only_change_marks_table_for_reprofiling():
+    previous = _snapshot()
+    current = _snapshot()
+    current["catalog"]["columns"][0]["is_nullable"] = True
+    plan = build_incremental_plan(
+        current, previous, _state(), _profile(), set(),
+    )
+    assert plan["mode"] == "incremental"
+    assert plan["profile_table_keys"] == [("dbo", "Orders")]
