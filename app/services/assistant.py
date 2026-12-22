@@ -789,6 +789,10 @@ class DatabaseAssistant:
                         allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
                     )
                 )
+                context_payload["relationship_coverage"] = (
+                    (profile.get("data_relationships") or {}).get("relationship_coverage")
+                    or {"complete": True, "status": "not_reported"}
+                )
                 context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(
                     profile_candidates, schema_snapshot
                 )
