@@ -301,6 +301,7 @@ def _deep_profile_candidate_tables(
         "truncated": len(pending) > len(selected),
         "raw_values_disclosed": False,
     }
+
     def publish_queue():
         summary["completed_table_keys"] = sorted(set(completed_keys))
         summary["pending_table_keys"] = [
