@@ -1773,26 +1773,24 @@ class DatabaseAssistant:
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
-            if self.knowledge_store and self.snapshot_id is not None:
-                return {
-                    "answer": (
-                        "برای تحلیل معنایی و کشف جدول‌های مرتبط، ابتدا اسکن دستی دیتابیس "
-                        "و ایجاد پروفایل محلی را اجرا کنید. در پاسخ به سؤال، اسکن کامل "
-                        "خودکار انجام نمی‌شود."
-                    ),
-                    "sql": None,
-                    "semantic_dictionary": self._save_unresolved_dictionary(
-                        question,
-                        {
-                            "intent": "database profile required",
-                            "operation": "semantic_discovery",
-                            "ambiguities": ["The local table profile is missing; a manual scan is required."],
-                        },
-                    ),
-                    "data": {"validation": "profile_missing", "scan_required": True},
-                    "chart": None,
-                }
-            profile = DataProfiler().profile(connection, snapshot)
+            return {
+                "answer": (
+                    "برای تحلیل معنایی و کشف جدول‌های مرتبط، ابتدا اسکن دستی دیتابیس "
+                    "و ایجاد پروفایل محلی را اجرا کنید. در پاسخ به سؤال، اسکن کامل "
+                    "خودکار انجام نمی‌شود."
+                ),
+                "sql": None,
+                "semantic_dictionary": self._save_unresolved_dictionary(
+                    question,
+                    {
+                        "intent": "database profile required",
+                        "operation": "semantic_discovery",
+                        "ambiguities": ["The local table profile is missing; a manual scan is required."],
+                    },
+                ),
+                "data": {"validation": "profile_missing", "scan_required": True},
+                "chart": None,
+            }
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
         semantic_map = (
