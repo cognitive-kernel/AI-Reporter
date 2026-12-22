@@ -343,3 +343,18 @@ def test_concept_inference_progress_reports_batch_duration_and_eta():
     progress = next(event for event in events if event.get("event_type") == "batch_progress")
     assert progress["batch_duration_seconds"] >= 0
     assert progress["estimated_remaining_seconds"] == 0
+
+
+
+def test_concept_inference_retries_an_empty_model_response():
+    class EmptyThenValidOllama(CaptureOllama):
+        def chat(self, model, messages, **kwargs):
+            self.messages.append(messages)
+            self.options.append(kwargs)
+            return "" if len(self.messages) == 1 else json.dumps({"hypotheses": []})
+
+    client = EmptyThenValidOllama("")
+    result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
+
+    assert result["status"] == "completed"
+    assert len(client.messages) == 2
