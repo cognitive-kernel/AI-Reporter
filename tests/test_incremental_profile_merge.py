@@ -176,3 +176,31 @@ def test_merge_accepts_optional_enrichment_truncation_when_table_coverage_is_com
     assert merged["profiled_table_count"] == 4
     assert merged["truncated"] is True
     assert merged["table_truncated"] is False
+
+
+def test_merge_does_not_reuse_deleted_table_ids_for_new_tables():
+    previous = _previous()
+    snapshot = {"catalog": {"table_details": [
+        {"schema_name": "dbo", "table_name": "A"},
+        {"schema_name": "dbo", "table_name": "C"},
+        {"schema_name": "dbo", "table_name": "D"},
+    ]}}
+    plan = {
+        "mode": "incremental",
+        "new_table_keys": [("dbo", "D")],
+        "changed_table_keys": [],
+        "deleted_table_keys": [("dbo", "B")],
+        "profile_table_keys": [("dbo", "D")],
+    }
+    partial = {
+        "tables": [_table("dbo", "D", "T00001")],
+        "data_relationships": {"relationships": []},
+        "truncated": False,
+        "failures": [],
+    }
+
+    merged = merge_incremental_profiles(previous, partial, plan, snapshot)
+
+    assert [item["table_id"] for item in merged["tables"]] == [
+        "T00001", "T00003", "T00004"
+    ]
