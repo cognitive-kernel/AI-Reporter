@@ -90,3 +90,15 @@ def test_scan_promotes_legacy_snapshot_cache_before_reuse(monkeypatch, tmp_path)
 
     assert result["index_reused"] is True
     assert store.get_database_index(source)["snapshot_id"] == snapshot_id
+
+
+def test_catalog_cache_reuse_requires_change_tracking_for_every_user_table():
+    assert main._has_complete_change_tracking(_snapshot({"host": "sql01"})) is True
+
+    incomplete = _snapshot({"host": "sql01"})
+    incomplete["catalog"]["change_tracking"][0]["tracked_table_count"] = 0
+    assert main._has_complete_change_tracking(incomplete) is False
+
+    disabled = _snapshot({"host": "sql01"})
+    disabled["catalog"]["change_tracking"][0]["current_version"] = None
+    assert main._has_complete_change_tracking(disabled) is False
