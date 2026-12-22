@@ -166,6 +166,9 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
         return {"mode": "full", "reason": "checkpoint_invalid"}
     if current_version < previous_version:
         return {"mode": "full", "reason": "change_tracking_version_regressed"}
+    previous_tracking = _tracking_state(previous_snapshot)
+    if previous_tracking is None or int(previous_tracking["current_version"]) != previous_version:
+        return {"mode": "full", "reason": "checkpoint_snapshot_version_mismatch"}
 
     previous_tables = {}
     for item in previous_state.get("tables") or []:
@@ -178,6 +181,14 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
         if key in previous_tables or object_id <= 0 or minimum < 0:
             return {"mode": "full", "reason": "checkpoint_table_metadata_ambiguous"}
         previous_tables[key] = {"object_id": object_id, "min_valid_version": minimum}
+
+    previous_snapshot_tables = _tracking_tables(previous_snapshot)
+    if previous_snapshot_tables is None or {
+        key: value["object_id"] for key, value in previous_snapshot_tables.items()
+    } != {
+        key: value["object_id"] for key, value in previous_tables.items()
+    }:
+        return {"mode": "full", "reason": "checkpoint_snapshot_table_mismatch"}
 
     current_tables = _tracking_tables(current_snapshot)
     if current_tables is None:
