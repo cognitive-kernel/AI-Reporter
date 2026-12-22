@@ -180,7 +180,7 @@ def _deep_profile_fingerprint(table, max_columns, sample_rows, context=None):
             key: item.get(key) for key in (
                 "column", "data_type", "sample_non_null_count", "sample_null_count",
                 "sample_distinct_count", "sample_min", "sample_max", "sample_mean",
-                "sample_value_kinds", "sample_value_semantics",
+                "sample_value_kinds", "shallow_sample_value_semantics",
             ) if key in item
         })
     payload = {
@@ -418,7 +418,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v16_full_candidate_deep_pass"
+    VERSION = "database_wide_profile_v17_resumable_deep_queue"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
@@ -639,6 +639,10 @@ class DataProfiler:
                                 **_sample_statistics(values, sampled_rows, data_type),
                                 "sample_value_kinds": dict(kinds),
                                 "sample_value_semantics": (
+                                    extract_value_semantics(values)
+                                    if data_type in TEXT_TYPES else {}
+                                ),
+                                "shallow_sample_value_semantics": (
                                     extract_value_semantics(values)
                                     if data_type in TEXT_TYPES else {}
                                 ),
