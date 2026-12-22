@@ -166,6 +166,13 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
         return {"mode": "full", "reason": "checkpoint_invalid"}
     if current_version < previous_version:
         return {"mode": "full", "reason": "change_tracking_version_regressed"}
+    if (
+        (previous_snapshot or {}).get("module_analysis")
+        != (current_snapshot or {}).get("module_analysis")
+        or _rows(previous_snapshot, "modules") != _rows(current_snapshot, "modules")
+        or _rows(previous_snapshot, "triggers") != _rows(current_snapshot, "triggers")
+    ):
+        return {"mode": "full", "reason": "database_module_metadata_changed"}
     previous_tracking = _tracking_state(previous_snapshot)
     if previous_tracking is None or int(previous_tracking["current_version"]) != previous_version:
         return {"mode": "full", "reason": "checkpoint_snapshot_version_mismatch"}
