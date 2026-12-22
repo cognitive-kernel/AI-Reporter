@@ -65,7 +65,10 @@ def build_question_plan_messages(question, context):
                 "semantic_operation must be one of: unknown, lookup, list, count, sum, "
                 "average, minimum, maximum, grouped_count, grouped_sum, grouped_average, "
                 "distribution, trend, comparison, existence, scalar. "
+                "required_aggregates must list every requested aggregate function using only "
+                "COUNT, SUM, AVG, MIN or MAX; use an empty array when none is requested. "
                 "catalog_request must contain collection, operation, filters and limit. "
+                "For operation relationships, collection must be relationships or foreign_keys. "
                 "filters may contain only schema, name, table, column, type and contains. "
                 "Do not include SQL. Do not copy raw sample values or personal data into "
                 "the plan. Keep rationale short."
@@ -129,6 +132,8 @@ def parse_question_plan(value):
             raise QuestionPlanError("catalog_collection_not_allowed")
         if operation not in CATALOG_OPERATIONS:
             raise QuestionPlanError("catalog_operation_not_allowed")
+        if operation == "relationships" and collection not in {"relationships", "foreign_keys"}:
+            raise QuestionPlanError("catalog_relationship_collection_invalid")
         filters = request.get("filters") or {}
         if not isinstance(filters, dict) or set(filters) - FILTER_KEYS:
             raise QuestionPlanError("catalog_filters_invalid")
