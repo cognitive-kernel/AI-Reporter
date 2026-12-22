@@ -498,32 +498,53 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                     ]
                     for item in projected["tables"]
                 }
+                chat_with_metadata = getattr(ollama, "chat_with_metadata", None)
                 for attempt in range(_MAX_INVALID_RESPONSE_RETRIES + 1):
                     attempt_messages = messages
                     if attempt:
                         attempt_messages = [*messages, {
                             "role": "user",
                             "content": (
-                                "The previous response did not match the required JSON schema. "
-                                "Return only an object with a top-level hypotheses array. "
+                                "The previous response was invalid or reached its output-token limit. "
+                                "Return compact JSON only, with a top-level hypotheses array. "
+                                "Omit optional evidence_requirements, alternative_interpretations, "
+                                "and validation_plan fields when they add no useful evidence. "
                                 "Use only the opaque table and column IDs in the supplied evidence."
                             ),
                         }]
-                    raw = ollama.chat(
-                        model, attempt_messages, response_format=_CONCEPT_RESPONSE_SCHEMA,
-                        max_output_tokens=1024,
-                    )
+                    output_budget = 1024 if attempt == 0 else 2048
                     try:
+                        if callable(chat_with_metadata):
+                            response_data = chat_with_metadata(
+                                model, attempt_messages,
+                                response_format=_CONCEPT_RESPONSE_SCHEMA,
+                                max_output_tokens=output_budget,
+                            )
+                            raw = response_data["content"]
+                            if response_data.get("done_reason") == "length":
+                                raise ValueError(
+                                    "ollama_concept_response_truncated_at_token_limit"
+                                )
+                        else:
+                            raw = ollama.chat(
+                                model, attempt_messages,
+                                response_format=_CONCEPT_RESPONSE_SCHEMA,
+                                max_output_tokens=output_budget,
+                            )
                         parsed = _parse_response(raw, profile, allowed_columns_by_table)
                         break
-                    except ValueError:
+                    except ValueError as exc:
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
                             raise
+                        retry_reason = _safe_inference_error(exc)
                         if progress_callback:
                             progress_callback({
                                 "stage": "concept_inference",
                                 "event_type": "batch_retry",
-                                "message": f"بسته {batch_index}: پاسخ مدل با ساختار موردنیاز سازگار نبود؛ تلاش مجدد کنترل‌شده",
+                                "message": (
+                                    f"بسته {batch_index}: پاسخ مدل معتبر نبود "
+                                    f"({retry_reason})؛ تلاش مجدد با سقف خروجی بیشتر"
+                                ),
                                 "batch_index": batch_index,
                                 "attempt": attempt + 2,
                                 "status": "running",
