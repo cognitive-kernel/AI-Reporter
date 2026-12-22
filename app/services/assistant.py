@@ -1817,6 +1817,162 @@ class DatabaseAssistant:
             result.append(copied)
         return result
 
+    @staticmethod
+    def _format_live_data_search_result(search_result):
+        """Present only live match evidence; never infer matches from object names."""
+        matches = search_result.get("matches") or []
+        complete = bool(search_result.get("complete"))
+        terms = search_result.get("terms_used") or []
+        lines = []
+        for index, item in enumerate(matches, start=1):
+            columns = ", ".join(
+                f"[{column.get('column')}]"
+                for column in item.get("matched_columns", [])
+            )
+            matched_terms = ", ".join(item.get("matched_terms") or [])
+            lines.append(
+                f"{index}. [{item.get('schema')}].[{item.get('table')}] — "
+                f"ستون‌های دارای تطبیق: {columns} — اصطلاحات منطبق: {matched_terms}"
+            )
+
+        if matches:
+            answer = "تطبیق واقعی در محتوای داده‌های دیتابیس پیدا شد:"
+            answer += chr(10) + chr(10).join(lines)
+        elif complete:
+            answer = (
+                "در محتوای ستون‌های متنیِ قابل جست‌وجو، برای اصطلاحات استخراج‌شده "
+                "هیچ تطبیقی پیدا نشد."
+            )
+        else:
+            answer = (
+                "تا این مرحله تطبیق قطعی پیدا نشد؛ اسکن داده‌ها کامل نشده است و "
+                "نمی‌توان نتیجه منفی قطعی اعلام کرد."
+            )
+
+        coverage = (
+            f"پوشش اسکن: {search_result.get('scanned_table_count', 0)} از "
+            f"{search_result.get('eligible_table_count', 0)} جدول دارای ستون متنی؛ "
+            f"{search_result.get('failed_table_count', 0)} خطای اسکن."
+        )
+        answer += chr(10) + coverage
+        if not complete:
+            answer += chr(10) + "نتیجه ناقص است و نباید به‌عنوان نبود داده تلقی شود."
+        return {
+            "answer": answer,
+            "sql": None,
+            "data": {
+                "source": "live_sql_server_data_value_search",
+                "live_data_search": search_result,
+                "search_terms": terms,
+                "raw_values_disclosed": False,
+            },
+            "chart": None,
+        }
+
+    @staticmethod
+    def _name_blind_discovery_projection(candidates, relationship_graph,
+                                         indirect_paths, sampled_relationships):
+        """Project database evidence to opaque IDs before it reaches the model.
+
+        Object names, SQL fragments, prior labels and semantic role taxonomies
+        are deliberately excluded. Data-derived profiles and relationship
+        validation facts remain available.
+        """
+        projected_tables = []
+        column_ids = {}
+        for table in candidates or []:
+            if not isinstance(table, dict):
+                continue
+            table_id = str(table.get("table_id") or "")
+            if not table_id:
+                continue
+            projected_columns = []
+            for index, column in enumerate(table.get("columns") or [], start=1):
+                if not isinstance(column, dict):
+                    continue
+                column_id = f"{table_id}:C{index:04d}"
+                original_name = str(column.get("column") or column.get("column_name") or "")
+                if original_name:
+                    column_ids[(table_id, original_name.casefold())] = column_id
+                projected_columns.append({
+                    "column_id": column_id,
+                    **{
+                        key: column[key] for key in (
+                            "data_type", "is_nullable", "is_identity",
+                            "sampled_rows", "sample_distinct_count",
+                            "sample_distinct_ratio", "sample_null_count",
+                            "sample_null_ratio", "sample_min", "sample_max",
+                            "sample_value_kinds", "sample_value_semantics",
+                            "sample_statistics", "sampled_value_patterns",
+                        ) if key in column
+                    },
+                })
+            projected_tables.append({
+                "table_id": table_id,
+                **{
+                    key: table[key] for key in (
+                        "column_count", "profiled_column_count", "sampled_rows",
+                        "approximate_row_count", "relationship_count",
+                        "profiling_error", "column_profile_truncated",
+                    ) if key in table
+                },
+                "columns": projected_columns,
+            })
+
+        def opaque_edge(edge):
+            if not isinstance(edge, dict):
+                return None
+            source_id = str(edge.get("from_table_id") or "")
+            target_id = str(edge.get("to_table_id") or "")
+            if not source_id or not target_id:
+                return None
+            source_column = (edge.get("from_table") or {}).get("column")
+            target_column = (edge.get("to_table") or {}).get("column")
+            return {
+                "from_table_id": source_id,
+                "to_table_id": target_id,
+                "from_column_id": column_ids.get((source_id, str(source_column).casefold()))
+                    if source_column is not None else None,
+                "to_column_id": column_ids.get((target_id, str(target_column).casefold()))
+                    if target_column is not None else None,
+                **{
+                    key: edge[key] for key in (
+                        "direction", "evidence_type", "verified", "confidence",
+                        "validation_status", "shared_distinct_value_count",
+                        "smaller_sample_coverage", "larger_sample_coverage",
+                    ) if key in edge
+                },
+            }
+
+        projected_graph = [
+            item for item in (opaque_edge(edge) for edge in relationship_graph or [])
+            if item is not None
+        ]
+        projected_samples = [
+            item for item in (opaque_edge(edge) for edge in sampled_relationships or [])
+            if item is not None
+        ]
+        projected_paths = []
+        for path in indirect_paths or []:
+            if not isinstance(path, dict):
+                continue
+            projected_paths.append({
+                key: path[key] for key in (
+                    "table_ids", "hop_count", "evidence_type",
+                    "evidence_types", "all_edges_verified",
+                ) if key in path
+            })
+        return {
+            "candidates": projected_tables,
+            "relationship_graph": projected_graph,
+            "indirect_relationship_paths": projected_paths,
+            "sampled_value_relationships": projected_samples,
+            "identity_mapping": {
+                "table_ids": sorted({item["table_id"] for item in projected_tables}),
+                "column_ids": sorted(column_ids.values()),
+            },
+        }
+
     def _discover_table_role(self, connection, question, snapshot, question_plan=None):
         opaque_catalog = OpaqueCatalog(snapshot)
         corrections = (
