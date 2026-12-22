@@ -223,3 +223,43 @@ def test_scan_time_inference_emits_batch_progress_events():
     assert events[-1]["completed_tables"] == 13
     assert events[-1]["completed_batches"] == 3
     assert events[-1]["hypothesis_count"] == 0
+
+
+def test_scan_time_inference_reuses_completed_batch_checkpoint_without_model_call():
+    client = CaptureOllama(json.dumps({"hypotheses": []}))
+    saved = {}
+
+    def load(unit_key, fingerprint):
+        entry = saved.get(unit_key)
+        return entry[1] if entry and entry[0] == fingerprint else None
+
+    def save(unit_key, fingerprint, payload):
+        saved[unit_key] = (fingerprint, payload)
+
+    first = discover_open_vocabulary_concepts(
+        _profile(), client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert first["attempted_batch_count"] == 1
+    assert len(client.messages) == 1
+
+    second_client = CaptureOllama(json.dumps({"hypotheses": []}))
+    second = discover_open_vocabulary_concepts(
+        _profile(), second_client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert second["attempted_batch_count"] == 0
+    assert second["successful_batch_count"] == 1
+    assert second_client.messages == []
+    assert second["status"] == "completed"
+
+
+def test_inference_progress_contains_human_readable_batch_events():
+    events = []
+    discover_open_vocabulary_concepts(
+        _profile(), CaptureOllama(json.dumps({"hypotheses": []})), "test-model",
+        progress_callback=events.append,
+    )
+    messages = [event.get("message", "") for event in events]
+    assert any("آماده‌سازی شواهد" in message for message in messages)
+    assert any("استنتاج مدل تکمیل شد" in message for message in messages)
