@@ -47,12 +47,147 @@ _scan_jobs = {}
 _scan_jobs_lock = threading.Lock()
 
 
-def _profile_database(connection, snapshot):
+def _profile_database(connection, snapshot, table_keys=None):
     profiler = DataProfiler()
     method = profiler.profile
-    if "progress_callback" in inspect.signature(method).parameters:
-        return method(connection, snapshot, progress_callback=_scan_progress)
-    return method(connection, snapshot)
+    parameters = inspect.signature(method).parameters
+    kwargs = {}
+    if "progress_callback" in parameters:
+        kwargs["progress_callback"] = _scan_progress
+    if table_keys is not None and "table_keys" in parameters:
+        kwargs["table_keys"] = table_keys
+    elif table_keys is not None:
+        raise RuntimeError("The installed profiler does not support selected-table profiling")
+    return method(connection, snapshot, **kwargs)
+
+
+def _profile_database_incrementally(connection, snapshot, source, force_rebuild=False):
+    """Reuse unchanged table profiles only when SQL Server Change Tracking proves safety."""
+    from app.analysis.incremental_profile import (
+        IncrementalProfileMergeError, merge_incremental_profiles,
+    )
+    from app.sqlserver.incremental_sync import (
+        _tracking_state, _tracking_tables, build_incremental_plan,
+        detect_changed_table_ids,
+    )
+
+    def full_profile(reason):
+        _scan_progress({
+            "stage": "incremental_sync",
+            "status": "running",
+            "message": f"اسکن کامل پروفایل به‌دلیل {reason} اجرا می‌شود",
+            "incremental_mode": "full",
+            "incremental_reason": reason,
+        })
+        return _profile_database(connection, snapshot), {
+            "mode": "full", "reason": reason,
+        }
+
+    if force_rebuild:
+        return full_profile("forced_rebuild")
+
+    active_index = store.get_database_index(source)
+    previous_state = store.get_incremental_sync_state(source)
+    if not active_index or not previous_state:
+        return full_profile("incremental_checkpoint_or_index_missing")
+
+    previous_record = store.get_snapshot_record(active_index.get("snapshot_id"))
+    if not previous_record:
+        return full_profile("previous_snapshot_missing")
+
+    tracking = _tracking_state(snapshot)
+    tracked_tables = _tracking_tables(snapshot)
+    if tracking is None or tracked_tables is None:
+        return full_profile("change_tracking_unavailable_or_incomplete")
+
+    try:
+        changed_ids = detect_changed_table_ids(
+            connection,
+            tracked_tables,
+            previous_state.get("current_version"),
+            batch_size=100,
+            timeout=min(settings.sql_query_timeout_seconds, 10),
+        )
+        plan = build_incremental_plan(
+            snapshot,
+            previous_record.get("snapshot"),
+            previous_state,
+            active_index.get("profile"),
+            changed_ids,
+        )
+    except Exception as exc:
+        logger.warning("Incremental planning failed; falling back to full profile: %s",
+                       type(exc).__name__)
+        return full_profile("incremental_planning_failed")
+
+    if plan.get("mode") != "incremental":
+        return full_profile(str(plan.get("reason") or "incremental_plan_rejected"))
+
+    selected_keys = plan.get("profile_table_keys") or []
+    if selected_keys:
+        partial = _profile_database(connection, snapshot, table_keys=selected_keys)
+        if (
+            partial.get("table_truncated")
+            or partial.get("budget_exhausted")
+            or partial.get("failed_table_count")
+        ):
+            return full_profile("partial_profile_incomplete")
+    else:
+        partial = {
+            "method": DataProfiler.VERSION,
+            "tables": [],
+            "failures": [],
+            "failed_table_count": 0,
+            "truncated": False,
+            "truncation_reasons": [],
+            "data_relationships": {"relationships": [], "raw_values_disclosed": False},
+            "raw_values_disclosed": False,
+        }
+
+    try:
+        merged = merge_incremental_profiles(
+            active_index.get("profile"), partial, plan, snapshot,
+        )
+    except IncrementalProfileMergeError as exc:
+        logger.warning("Incremental profile merge rejected; falling back to full profile: %s",
+                       str(exc))
+        return full_profile("incremental_profile_merge_rejected")
+
+    _scan_progress({
+        "stage": "incremental_sync",
+        "status": "completed",
+        "message": (
+            f"پروفایل افزایشی تکمیل شد؛ {len(plan.get('new_table_keys', []))} جدول جدید، "
+            f"{len(plan.get('changed_table_keys', []))} جدول تغییرکرده و "
+            f"{len(plan.get('deleted_table_keys', []))} جدول حذف‌شده"
+        ),
+        "incremental_mode": "incremental",
+        "incremental_plan": plan,
+    })
+    return merged, plan
+
+
+def _save_incremental_sync_checkpoint(source, snapshot):
+    """Advance the Change Tracking watermark only after the local index is published."""
+    from app.sqlserver.incremental_sync import _tracking_state, _tracking_tables
+
+    tracking = _tracking_state(snapshot)
+    tables = _tracking_tables(snapshot)
+    if tracking is None or tables is None:
+        return False
+    try:
+        if len(tables) != int(tracking.get("user_table_count")):
+            return False
+        store.save_incremental_sync_state(
+            source,
+            int(tracking["current_version"]),
+            _catalog_fingerprint(snapshot),
+            list(tables.values()),
+        )
+        return True
+    except (KeyError, TypeError, ValueError):
+        logger.exception("Could not publish incremental Change Tracking checkpoint")
+        return False
 
 
 def _scan_progress(event):
@@ -759,7 +894,9 @@ def scan_database(request: ConnectionRequest):
         # a failed scan must not leave a seemingly usable partial snapshot.
         scan_stage = "data_profiling"
         _scan_progress({"stage": scan_stage, "status": "running"})
-        profile = _profile_database(connection, snapshot)
+        profile, incremental_plan = _profile_database_incrementally(
+            connection, snapshot, source_identity, force_rebuild=request.force_rebuild,
+        )
         from app.sqlserver.module_validation import validate_view_definitions
         scan_stage = "module_live_validation"
         _scan_progress({"stage": scan_stage, "status": "running"})
@@ -798,8 +935,10 @@ def scan_database(request: ConnectionRequest):
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
         _persist_database_index(snapshot["source"], snapshot_id, profile, semantic_map)
+        _save_incremental_sync_checkpoint(snapshot["source"], snapshot)
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
             "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
+            "incremental_sync": incremental_plan,
             "profile_summary": {
                 "indexed_table_count": profile["indexed_table_count"],
                 "profiled_table_count": profile["profiled_table_count"],
@@ -919,7 +1058,9 @@ def scan_registered_source(
                     })
                     return cached
         _scan_progress({"stage": "data_profiling", "status": "running"})
-        profile_data = _profile_database(connection, snapshot)
+        profile_data, incremental_plan = _profile_database_incrementally(
+            connection, snapshot, source_identity, force_rebuild=force_rebuild,
+        )
         from app.sqlserver.module_validation import validate_view_definitions
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
@@ -948,10 +1089,12 @@ def scan_registered_source(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
         _persist_database_index(snapshot["source"], snapshot_id, profile_data, semantic_map)
+        _save_incremental_sync_checkpoint(snapshot["source"], snapshot)
         return {
             "snapshot_id": snapshot_id,
             "source": snapshot["source"],
             "business_concept_evidence": concept_evidence,
+            "incremental_sync": incremental_plan,
             "profile_summary": {
                 "indexed_table_count": profile_data["indexed_table_count"],
                 "profiled_table_count": profile_data["profiled_table_count"],
