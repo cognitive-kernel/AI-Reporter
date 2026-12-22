@@ -1,6 +1,10 @@
 import json
 
-from app.analysis.autonomous_concept_discovery import discover_open_vocabulary_concepts
+from app.analysis.autonomous_concept_discovery import (
+    _stable_inference_batches,
+    concept_inference_batch_key,
+    discover_open_vocabulary_concepts,
+)
 
 
 class CaptureOllama:
@@ -394,3 +398,46 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
     retry = next(event for event in events if event.get("event_type") == "batch_retry")
     assert "ollama_concept_response_truncated_at_token_limit" in retry["message"]
 
+
+def test_semantic_inference_batches_are_stable_when_tables_are_added_or_deleted():
+    original = [{"table_id": f"T{index:05d}"} for index in range(1, 14)]
+    original_batches = _stable_inference_batches(original)
+
+    assert [key for key, _ in original_batches] == [
+        "batch-000000", "batch-000001", "batch-000002"
+    ]
+    assert [[item["table_id"] for item in batch] for _, batch in original_batches] == [
+        [f"T{index:05d}" for index in range(1, 7)],
+        [f"T{index:05d}" for index in range(7, 13)],
+        ["T00013"],
+    ]
+
+    with_new_table = [*original, {"table_id": "T00014"}]
+    new_batches = _stable_inference_batches(with_new_table)
+    assert [key for key, _ in new_batches[:2]] == [
+        "batch-000000", "batch-000001"
+    ]
+    assert [[item["table_id"] for item in batch] for _, batch in new_batches] == [
+        [f"T{index:05d}" for index in range(1, 7)],
+        [f"T{index:05d}" for index in range(7, 13)],
+        ["T00013", "T00014"],
+    ]
+
+    after_deletion = [item for item in original if item["table_id"] != "T00003"]
+    deleted_batches = _stable_inference_batches(after_deletion)
+    assert [key for key, _ in deleted_batches] == [
+        "batch-000000", "batch-000001", "batch-000002"
+    ]
+    assert [[item["table_id"] for item in batch] for _, batch in deleted_batches] == [
+        ["T00001", "T00002", "T00004", "T00005", "T00006"],
+        [f"T{index:05d}" for index in range(7, 13)],
+        ["T00013"],
+    ]
+
+
+def test_semantic_inference_batch_keys_use_fixed_table_id_ranges():
+    assert concept_inference_batch_key("T00001") == "batch-000000"
+    assert concept_inference_batch_key("T00006") == "batch-000000"
+    assert concept_inference_batch_key("T00007") == "batch-000001"
+    assert concept_inference_batch_key("T00013") == "batch-000002"
+    assert concept_inference_batch_key("nonstandard-id").startswith("table-")
