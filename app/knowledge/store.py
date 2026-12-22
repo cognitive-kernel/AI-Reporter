@@ -706,11 +706,17 @@ class KnowledgeStore:
                     (database_key, str(stage)),
                 )
             else:
-                placeholders = ",".join("?" for _ in keys)
+                db.execute(
+                    "CREATE TEMP TABLE valid_checkpoint_units (unit_key TEXT PRIMARY KEY)"
+                )
+                db.executemany(
+                    "INSERT OR IGNORE INTO valid_checkpoint_units(unit_key) VALUES(?)",
+                    ((key,) for key in keys),
+                )
                 cursor = db.execute(
                     "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=? "
-                    f"AND unit_key NOT IN ({placeholders})",
-                    (database_key, str(stage), *keys),
+                    "AND unit_key NOT IN (SELECT unit_key FROM valid_checkpoint_units)",
+                    (database_key, str(stage)),
                 )
             return cursor.rowcount
 
@@ -720,12 +726,18 @@ class KnowledgeStore:
         keys = sorted({str(key) for key in (unit_keys or []) if str(key)})
         if not keys:
             return 0
-        placeholders = ",".join("?" for _ in keys)
         with self._connect() as db:
+            db.execute(
+                "CREATE TEMP TABLE invalid_checkpoint_units (unit_key TEXT PRIMARY KEY)"
+            )
+            db.executemany(
+                "INSERT OR IGNORE INTO invalid_checkpoint_units(unit_key) VALUES(?)",
+                ((key,) for key in keys),
+            )
             cursor = db.execute(
                 "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=? "
-                f"AND unit_key IN ({placeholders})",
-                (database_key, str(stage), *keys),
+                "AND unit_key IN (SELECT unit_key FROM invalid_checkpoint_units)",
+                (database_key, str(stage)),
             )
             return cursor.rowcount
 
