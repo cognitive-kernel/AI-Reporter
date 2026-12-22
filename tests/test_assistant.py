@@ -247,6 +247,25 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
     assert "raw_values_disclosed" in prompt
 
 
+def test_data_report_requires_manual_scan_when_local_profile_is_missing():
+    class EmptyKnowledgeStore:
+        def get_cached_analysis(self, snapshot_id, category, version):
+            return None
+
+    ollama = FakeOllama([_question_plan(
+        action="data_report", semantic_operation="sum", required_aggregates=["SUM"],
+    )])
+    connection = FakeConnection()
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=EmptyKnowledgeStore(), snapshot_id=9,
+    ).answer(connection, "مجموع مبلغ سفارش‌ها", _snapshot())
+
+    assert result["data"]["validation"] == "profile_missing"
+    assert result["data"]["scan_required"] is True
+    assert connection.cursor_called is False
+    assert len(ollama.messages) == 1
+
+
 def test_assistant_generates_executes_and_summarizes_select():
     ollama = FakeOllama(['{"sql":"SELECT id FROM dbo.Orders","explanation":""}', "تعداد یک رکورد"])
     connection = FakeConnection()
