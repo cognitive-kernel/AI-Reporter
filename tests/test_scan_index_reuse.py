@@ -1,5 +1,3 @@
-import pytest
-
 import app.main as main
 from app.analysis.data_profiler import DataProfiler
 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
