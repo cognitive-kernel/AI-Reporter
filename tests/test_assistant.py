@@ -1513,7 +1513,14 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
                 return semantic_map
             return None
 
-    ollama = FakeOllama([json.dumps({"terms": ["لوله", "pipe"]})])
+    ollama = FakeOllama([
+        _question_plan(
+            action="stored_value_search",
+            semantic_operation="existence",
+            search_stored_values=True,
+        ),
+        json.dumps({"terms": ["لوله", "pipe"]}),
+    ])
     monkeypatch.setattr(assistant_module, "OllamaClient", FakeOllama)
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
@@ -1552,16 +1559,16 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
     assert result["data"]["live_data_search"]["matches"][0]["table"] == "OpaqueData"
     assert "تطبیق واقعی" in result["answer"]
     assert "OpaqueData" in result["answer"]
-    assert len(ollama.messages) == 1
+    assert len(ollama.messages) == 2
 
 
-def test_value_location_intent_does_not_treat_object_names_as_data_matches():
-    assert DatabaseAssistant._asks_data_value_location(
-        "لوله در کدام تیبل ها ثبت شده است؟"
-    ) is True
-    assert DatabaseAssistant._asks_data_value_location(
-        "کدام جدول‌ها به هم مرتبط هستند؟"
-    ) is False
+def test_question_plan_explicitly_selects_stored_value_search():
+    from app.services.question_planner import parse_question_plan
+
+    plan = parse_question_plan(json.loads(_question_plan(
+        action="stored_value_search", search_stored_values=True,
+    )))
+    assert plan["search_stored_values"] is True
 
 
 def test_live_data_search_result_never_claims_no_match_when_scan_is_partial():
@@ -1579,19 +1586,13 @@ def test_live_data_search_result_never_claims_no_match_when_scan_is_partial():
 
 
 
-@pytest.mark.parametrize("question", [
-    "چرخه وضعیت اسناد",
-    "تاریخچه وضعیت سندها",
-    "گردش وضعیت در فرایند",
-    "Show document lifecycle and state transitions",
-])
-def test_document_lifecycle_intent_is_language_aware(question):
-    assert DatabaseAssistant._asks_document_lifecycle(question) is True
+def test_document_lifecycle_action_is_model_selected():
+    from app.services.question_planner import parse_question_plan
 
-
-def test_ordinary_status_question_is_not_assumed_to_be_a_transition_history():
-    assert DatabaseAssistant._asks_document_lifecycle("تعداد اسناد بر اساس وضعیت") is False
-
+    plan = parse_question_plan(json.loads(_question_plan(
+        action="document_lifecycle", include_document_lifecycle=True,
+    )))
+    assert plan["include_document_lifecycle"] is True
 
 
 @pytest.mark.parametrize("base_url", [
