@@ -1,6 +1,6 @@
 """Model-driven question planning for SQL Server database analysis."""
 
-from copy import deepcopy
+import json
 
 
 class QuestionPlanError(ValueError):
@@ -14,7 +14,7 @@ CATALOG_COLLECTIONS = {
     "dependencies", "sequences", "types", "table_types",
     "xml_schema_collections", "principals", "role_memberships", "permissions",
     "extended_properties", "external_tables", "partition_schemes",
-    "fulltext_indexes", "database", "server_info", "metadata_permissions",
+    "fulltext_indexes", "database", "server_info", "metadata_permissions", "relationships",
 }
 CATALOG_OPERATIONS = {"count", "list", "describe", "relationships"}
 QUESTION_ACTIONS = {
@@ -76,7 +76,7 @@ def build_question_plan_messages(question, context):
             "content": (
                 "Question:\n" + str(question)
                 + "\n\nScanned database evidence and available actions:\n"
-                + __import__("json").dumps(
+                + json.dumps(
                     context, ensure_ascii=False, default=str
                 )
             ),
@@ -104,7 +104,7 @@ def parse_question_plan(value):
 
     search_stored_values = value.get("search_stored_values", False)
     include_document_lifecycle = value.get("include_document_lifecycle", False)
-    if type(search_stored_values) is not bool or type(include_document_lifecycle) is not bool:
+    if not isinstance(search_stored_values, bool) or not isinstance(include_document_lifecycle, bool):
         raise QuestionPlanError("question_plan_flags_invalid")
 
     request = value.get("catalog_request")
