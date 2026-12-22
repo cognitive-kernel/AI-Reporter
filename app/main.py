@@ -74,7 +74,12 @@ def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
                         source, "deep_profile_table", candidate_table_keys
                     )
                     queue_initialized = True
-            persisted = dict(payload)
+            persisted = {
+                key: value for key, value in payload.items()
+                if key not in {
+                    "candidate_table_keys", "completed_table_keys", "pending_table_keys"
+                }
+            }
             queue_status = (
                 "in_progress" if int(payload.get("pending_table_count") or 0) else "completed"
             )
