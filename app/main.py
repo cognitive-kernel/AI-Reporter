@@ -255,7 +255,7 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
         return full_profile("incremental_profile_merge_rejected")
 
     _invalidate_concept_inference_batches(
-        source, previous_profile, merged, plan
+        source, active_index.get("profile") or {}, merged, plan
     )
 
     if hasattr(DataProfiler, "resume_deep_profiles"):
