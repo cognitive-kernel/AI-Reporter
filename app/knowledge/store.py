@@ -728,6 +728,12 @@ class KnowledgeStore:
             return 0
         with self._connect() as db:
             db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            db.execute(
                 "CREATE TEMP TABLE invalid_checkpoint_units (unit_key TEXT PRIMARY KEY)"
             )
             db.executemany(
