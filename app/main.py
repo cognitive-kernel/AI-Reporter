@@ -669,6 +669,17 @@ def _catalog_fingerprint(snapshot):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _deep_profile_queue_complete(profile):
+    """A local index is reusable only when every eligible deep-profile unit is complete."""
+    deep_profile = profile.get("deep_profile") if isinstance(profile, dict) else None
+    if not isinstance(deep_profile, dict):
+        return False
+    try:
+        return int(deep_profile.get("pending_table_count")) == 0
+    except (TypeError, ValueError):
+        return False
+
+
 def _has_complete_change_tracking(snapshot):
     """Only trust a no-reprofile cache hit when SQL Server tracks every user table."""
     rows = ((snapshot or {}).get("catalog") or {}).get("change_tracking") or []
@@ -937,9 +948,7 @@ def scan_database(request: ConnectionRequest):
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
                     and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
-                    and int(((active_index.get("profile") or {}).get("deep_profile") or {}).get(
-                        "pending_table_count", 0
-                    ) or 0) == 0):
+                    and _deep_profile_queue_complete(active_index.get("profile") or {})):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
@@ -1107,9 +1116,7 @@ def scan_registered_source(
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
                     and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
-                    and int(((active_index.get("profile") or {}).get("deep_profile") or {}).get(
-                        "pending_table_count", 0
-                    ) or 0) == 0):
+                    and _deep_profile_queue_complete(active_index.get("profile") or {})):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
