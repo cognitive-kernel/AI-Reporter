@@ -663,10 +663,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         empty["rejected_only_batch_count"] += 1
                     else:
                         empty["zero_hypothesis_batch_count"] += 1
-                hypotheses.extend(parsed)
-                empty["successful_batch_count"] += 1
                 if checkpoint_save:
                     checkpoint_save(batch_key, input_fingerprint, parsed)
+                hypotheses.extend(parsed)
+                empty["successful_batch_count"] += 1
                 if progress_callback:
                     progress_callback({
                         "stage": "concept_inference", "event_type": "batch_completed",
