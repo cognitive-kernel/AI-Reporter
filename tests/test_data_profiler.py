@@ -62,6 +62,36 @@ def test_profiles_actual_values_without_returning_raw_cells_or_sensitive_columns
     assert connection.fake_cursor.closed is True
 
 
+def test_profiles_only_selected_tables_and_keeps_stable_catalog_table_ids():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "first"},
+            {"schema_name": "s", "table_name": "second"},
+            {"schema_name": "s", "table_name": "third"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": name,
+             "column_name": "amount", "data_type": "decimal"}
+            for name in ("first", "second", "third")
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler().profile(
+        connection, snapshot, table_keys=[("S", "SECOND")]
+    )
+
+    assert [item["table"] for item in result["tables"]] == ["second"]
+    assert result["tables"][0]["table_id"] == "T00002"
+    assert result["profile_scope"] == "selected_tables"
+    assert result["selected_table_count"] == 1
+    assert result["total_table_count"] == 3
+    assert result["table_truncated"] is False
+    assert len(connection.fake_cursor.sql) == 1
+    assert "FROM [s].[second]" in connection.fake_cursor.sql[0]
+
+
 def test_profiles_tables_even_when_names_have_no_business_keywords():
     connection = FakeConnection()
     snapshot = {"catalog": {
