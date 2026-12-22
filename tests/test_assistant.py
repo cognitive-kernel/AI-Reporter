@@ -503,7 +503,7 @@ def test_assistant_replans_with_live_discovery_evidence_after_catalog_rejection(
     ])
     investigation_calls = []
 
-    def investigate(connection_arg, question, snapshot):
+    def investigate(connection_arg, question, snapshot, question_plan=None):
         investigation_calls.append(question)
         return {
             "data": {
@@ -527,7 +527,7 @@ def test_assistant_replans_with_live_discovery_evidence_after_catalog_rejection(
 
     assert result["sql"] == "SELECT id FROM dbo.Orders"
     assert investigation_calls == ["show me order data"]
-    assert len(ollama.messages) == 3
+    assert len(ollama.messages) == 4
 
 
 def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
