@@ -49,7 +49,7 @@ _scan_jobs_lock = threading.Lock()
 
 def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
     source = snapshot.get("source") or {}
-    catalog_fingerprint = _catalog_fingerprint(snapshot)
+    catalog_fingerprint = _catalog_fingerprint(snapshot) if table_keys is None else ""
 
     def load(unit_key, fingerprint):
         return store.get_analysis_checkpoint(
