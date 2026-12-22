@@ -1054,7 +1054,7 @@ class DatabaseAssistant:
             "role": "user",
             "content": (
                 "Model-selected semantic question plan (this is the routing decision; "
-                "do not change the requested operation):\\n"
+                "do not change the requested operation):\n"
                 + json.dumps(question_plan, ensure_ascii=False, default=str)
             ),
         })
