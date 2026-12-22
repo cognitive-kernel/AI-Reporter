@@ -890,7 +890,8 @@ def scan_registered_source(source_id: str, force_rebuild: bool = False):
         snapshot["source"] = _database_identity(profile)
         if not force_rebuild:
             active_index = store.get_database_index(source_identity)
-            if active_index and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot):
+            if (_has_complete_change_tracking(snapshot) and active_index
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
