@@ -465,6 +465,7 @@ def _public_business_concept_evidence(evidence):
         "method", "status", "model", "hypotheses", "concepts",
         "hypothesis_count", "validated_concept_count", "raw_values_disclosed",
         "attempted_batch_count", "successful_batch_count", "candidate_table_count",
+        "available_batch_count", "processed_batch_count",
         "selection", "limitations", "errors", "independent_validation",
         "inference_status", "validation_status",
     )
