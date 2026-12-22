@@ -45,22 +45,25 @@ def _semantic_map():
     }
 
 
-def test_scan_reuses_persistent_index_without_connecting_to_sql_server(monkeypatch, tmp_path):
+def test_scan_reuses_persistent_index_after_confirming_catalog_is_unchanged(monkeypatch, tmp_path):
     source = {"host": "sql01", "port": 1433, "database": "Finance"}
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     snapshot_id = store.save_snapshot(_snapshot(source))
     profile, semantic_map = _profile(), _semantic_map()
     store.save_database_index(
         source, snapshot_id, profile, semantic_map,
-        "catalog-fingerprint", DataProfiler.VERSION,
+        main._catalog_fingerprint(_snapshot(source)), DataProfiler.VERSION,
         f"{SEMANTIC_MAP_VERSION}:{DataProfiler.VERSION}",
     )
     monkeypatch.setattr(main, "store", store)
 
-    def unexpected_connection(_credentials):
-        pytest.fail("cached scan must not connect to SQL Server")
+    class ReadOnlyConnection:
+        def close(self):
+            pass
 
-    monkeypatch.setattr(main, "connect", unexpected_connection)
+    monkeypatch.setattr(main, "connect", lambda _credentials: ReadOnlyConnection())
+    monkeypatch.setattr(main, "inspect_database", lambda _connection: _snapshot(source))
+    monkeypatch.setattr(main, "validate_database_constraints", lambda *_args, **_kwargs: {})
     request = main.ConnectionRequest(
         host=source["host"], port=source["port"], database=source["database"],
         username="readonly", password="secret",
