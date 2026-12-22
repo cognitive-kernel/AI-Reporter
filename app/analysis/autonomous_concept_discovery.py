@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import time
 import re
 from collections import defaultdict
 from urllib.parse import urlparse
