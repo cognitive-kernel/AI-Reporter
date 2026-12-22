@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+import time
 from collections import defaultdict
 from urllib.parse import urlparse
 
@@ -37,6 +38,51 @@ _ALLOWED_OPERATORS = {"gte", "lte", "eq", "between"}
 _BATCH_SIZE = 6
 _MAX_COLUMNS_PER_TABLE = 16
 _MAX_HYPOTHESES_PER_BATCH = 12
+_MAX_INVALID_RESPONSE_RETRIES = 1
+
+_CONCEPT_RESPONSE_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "hypotheses": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "concept": {"type": "string"},
+                    "table_id": {"type": "string"},
+                    "column_ids": {"type": "array", "items": {"type": "string"}},
+                    "reason": {"type": "string"},
+                    "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+                    "evidence_requirements": {"type": "array", "items": {"type": "string"}},
+                    "alternative_interpretations": {"type": "array", "items": {"type": "string"}},
+                    "validation_plan": {
+                        "type": "object",
+                        "properties": {
+                            "checks": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "column_id": {"type": "string"},
+                                        "metric": {"type": "string", "enum": sorted(_ALLOWED_METRICS)},
+                                        "operator": {"type": "string", "enum": sorted(_ALLOWED_OPERATORS)},
+                                        "value": {"type": "number"},
+                                        "lower": {"type": "number"},
+                                        "upper": {"type": "number"},
+                                    },
+                                    "required": ["column_id", "metric", "operator"],
+                                },
+                            },
+                        },
+                        "required": ["checks"],
+                    },
+                },
+                "required": ["concept", "table_id", "column_ids", "reason", "confidence"],
+            },
+        },
+    },
+    "required": ["hypotheses"],
+}
 
 
 def _finite(value):
@@ -376,9 +422,11 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     hypotheses = []
     errors = []
     completed_tables = 0
+    completed_batch_durations = []
     if progress_callback:
         progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": 0, "completed_batches": 0, "status": "running"})
     for batch_index, batch in enumerate(batches, start=1):
+        batch_started_at = time.monotonic()
         projected = _project_batch(batch, relationships, allow_value_terms)
         batch_key = f"batch-{batch_index:06d}"
         batch_table_ids = {str(item.get("table_id") or "") for item in batch}
@@ -444,16 +492,42 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         else:
             empty["attempted_batch_count"] += 1
             try:
-                raw = ollama.chat(
-                    model, messages, response_format="json", max_output_tokens=1024
-                )
                 allowed_columns_by_table = {
                     item["table_id"]: [
                         column["column_id"] for column in item.get("columns", [])
                     ]
                     for item in projected["tables"]
                 }
-                parsed = _parse_response(raw, profile, allowed_columns_by_table)
+                for attempt in range(_MAX_INVALID_RESPONSE_RETRIES + 1):
+                    attempt_messages = messages
+                    if attempt:
+                        attempt_messages = [*messages, {
+                            "role": "user",
+                            "content": (
+                                "The previous response did not match the required JSON schema. "
+                                "Return only an object with a top-level hypotheses array. "
+                                "Use only the opaque table and column IDs in the supplied evidence."
+                            ),
+                        }]
+                    raw = ollama.chat(
+                        model, attempt_messages, response_format=_CONCEPT_RESPONSE_SCHEMA,
+                        max_output_tokens=1024,
+                    )
+                    try:
+                        parsed = _parse_response(raw, profile, allowed_columns_by_table)
+                        break
+                    except ValueError:
+                        if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
+                            raise
+                        if progress_callback:
+                            progress_callback({
+                                "stage": "concept_inference",
+                                "event_type": "batch_retry",
+                                "message": f"بسته {batch_index}: پاسخ مدل با ساختار موردنیاز سازگار نبود؛ تلاش مجدد کنترل‌شده",
+                                "batch_index": batch_index,
+                                "attempt": attempt + 2,
+                                "status": "running",
+                            })
                 hypotheses.extend(parsed)
                 empty["successful_batch_count"] += 1
                 if checkpoint_save:
@@ -474,6 +548,11 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         "batch_index": batch_index, "status": "running",
                     })
         completed_tables += len(batch)
+        batch_duration = max(0.0, time.monotonic() - batch_started_at)
+        completed_batch_durations.append(batch_duration)
+        average_batch_duration = sum(completed_batch_durations) / len(completed_batch_durations)
+        remaining_batches = max(0, len(batches) - batch_index)
+        estimated_remaining_seconds = round(average_batch_duration * remaining_batches, 1)
         if progress_callback:
             progress_callback({
                 "stage": "concept_inference", "event_type": "batch_progress",
@@ -482,7 +561,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 "total_tables": len(selected), "total_batches": len(batches),
                 "completed_tables": completed_tables, "completed_batches": batch_index,
                 "hypothesis_count": len(hypotheses),
-                "successful_batches": empty["successful_batch_count"], "status": "running",
+                "successful_batches": empty["successful_batch_count"],
+                "batch_duration_seconds": round(batch_duration, 2),
+                "estimated_remaining_seconds": estimated_remaining_seconds,
+                "status": "running",
             })
 
     grouped = defaultdict(list)
