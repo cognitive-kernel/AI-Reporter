@@ -294,13 +294,50 @@ def _safe_inference_error(exc):
     return "ValueError: details_available_in_server_log"
 
 
-def _parse_response(raw, profile, allowed_columns_by_table):
+def _new_inference_diagnostics():
+    return {
+        "raw_hypothesis_count": 0,
+        "rejected_hypothesis_count": 0,
+        "rejection_reasons": {},
+    }
+
+
+def _record_hypothesis_rejection(diagnostics, reason, count=1):
+    count = max(0, int(count))
+    if not count:
+        return
+    diagnostics["rejected_hypothesis_count"] = (
+        int(diagnostics.get("rejected_hypothesis_count") or 0) + count
+    )
+    reasons = diagnostics.setdefault("rejection_reasons", {})
+    reasons[reason] = int(reasons.get(reason) or 0) + count
+
+
+def _merge_inference_diagnostics(target, source):
+    target["raw_hypothesis_count"] = (
+        int(target.get("raw_hypothesis_count") or 0)
+        + int(source.get("raw_hypothesis_count") or 0)
+    )
+    target["rejected_hypothesis_count"] = (
+        int(target.get("rejected_hypothesis_count") or 0)
+        + int(source.get("rejected_hypothesis_count") or 0)
+    )
+    reasons = target.setdefault("rejection_reasons", {})
+    for reason, count in (source.get("rejection_reasons") or {}).items():
+        reasons[reason] = int(reasons.get(reason) or 0) + int(count or 0)
+
+
+def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
+    diagnostics = diagnostics if isinstance(diagnostics, dict) else _new_inference_diagnostics()
+    diagnostics.setdefault("raw_hypothesis_count", 0)
+    diagnostics.setdefault("rejected_hypothesis_count", 0)
+    diagnostics.setdefault("rejection_reasons", {})
     if not isinstance(raw, str) or not raw.strip():
         raise ValueError("ollama_concept_response_is_not_json")
     try:
         payload = json.loads(raw)
     except (TypeError, ValueError):
-        match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        match = re.search(r"\\{.*\\}", raw, flags=re.DOTALL)
         if not match:
             raise ValueError("ollama_concept_response_is_not_json") from None
         try:
@@ -310,6 +347,12 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     items = payload.get("hypotheses") if isinstance(payload, dict) else None
     if not isinstance(items, list):
         raise ValueError("ollama_concept_response_has_invalid_structure")
+    diagnostics["raw_hypothesis_count"] += len(items)
+    if len(items) > _MAX_HYPOTHESES_PER_BATCH:
+        _record_hypothesis_rejection(
+            diagnostics, "hypothesis_item_limit_exceeded",
+            len(items) - _MAX_HYPOTHESES_PER_BATCH,
+        )
     profile_by_id = {
         str(table.get("table_id")): table for table in profile.get("tables", [])
         if isinstance(table, dict) and table.get("table_id")
@@ -317,26 +360,40 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     result = []
     for item in items[:_MAX_HYPOTHESES_PER_BATCH]:
         if not isinstance(item, dict):
+            _record_hypothesis_rejection(diagnostics, "item_not_object")
             continue
         table_id = str(item.get("table_id") or "")
         table = profile_by_id.get(table_id)
         allowed_ids = set(allowed_columns_by_table.get(table_id, []))
-        if table is None or not allowed_ids:
+        if table is None:
+            _record_hypothesis_rejection(diagnostics, "unknown_table_id")
+            continue
+        if not allowed_ids:
+            _record_hypothesis_rejection(diagnostics, "table_not_in_current_batch")
             continue
         raw_ids = item.get("column_ids")
         if not isinstance(raw_ids, list):
+            _record_hypothesis_rejection(diagnostics, "column_ids_not_array")
             continue
         column_ids = sorted({
             value for value in raw_ids
             if isinstance(value, str) and value in allowed_ids
         })
+        invalid_column_count = len(raw_ids) - len(column_ids)
+        if invalid_column_count:
+            _record_hypothesis_rejection(
+                diagnostics, "unknown_column_id", invalid_column_count
+            )
         if not column_ids:
+            _record_hypothesis_rejection(diagnostics, "no_valid_column_ids")
             continue
         concept = item.get("concept")
         if not isinstance(concept, str):
+            _record_hypothesis_rejection(diagnostics, "invalid_concept")
             continue
         concept = " ".join(concept.split())[:120]
         if not concept or concept.casefold() in {"unknown", "none", "n/a"}:
+            _record_hypothesis_rejection(diagnostics, "empty_concept")
             continue
         result.append({
             "concept": concept,
