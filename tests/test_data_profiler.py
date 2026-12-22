@@ -705,10 +705,12 @@ def test_deep_profile_checkpoint_fingerprint_invalidates_changed_table():
         "foreign_keys": [],
     }}
     checkpoints = {}
-    load = lambda key, fingerprint: checkpoints.get((key, fingerprint))
-    save = lambda key, fingerprint, payload: checkpoints.__setitem__(
-        (key, fingerprint), payload
-    )
+    def load(key, fingerprint):
+        return checkpoints.get((key, fingerprint))
+
+    def save(key, fingerprint, payload):
+        checkpoints[(key, fingerprint)] = payload
+
     DataProfiler().profile(
         connection, snapshot, checkpoint_load=load, checkpoint_save=save
     )
@@ -730,8 +732,6 @@ def test_deep_profile_checkpoint_fingerprint_invalidates_changed_table():
 
 
 def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkeypatch):
-    from app.analysis.data_profiler import DataProfiler
-
     ticks = iter([0.0, 2.0, 2.0])
     monkeypatch.setattr("app.analysis.data_profiler.time.monotonic", lambda: next(ticks))
     profile = {"tables": [{
@@ -765,10 +765,12 @@ def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones()
         "foreign_keys": [],
     }}
     checkpoints = {}
-    load = lambda key, fingerprint: checkpoints.get((key, fingerprint))
-    save = lambda key, fingerprint, payload: checkpoints.__setitem__(
-        (key, fingerprint), payload
-    )
+    def load(key, fingerprint):
+        return checkpoints.get((key, fingerprint))
+
+    def save(key, fingerprint, payload):
+        checkpoints[(key, fingerprint)] = payload
+
     DataProfiler().profile(
         FakeConnection(), base, checkpoint_load=load, checkpoint_save=save
     )
