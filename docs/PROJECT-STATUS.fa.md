@@ -1,11 +1,37 @@
 # وضعیت فنی پروژه AI-Reporter
 
-آخرین به‌روزرسانی: 2026-12-21  
+آخرین به‌روزرسانی: 2026-12-22  
 شاخه مرجع: `main`  
-آخرین commit ادغام‌شده در زمان این ثبت: `014da8b50e2b4d8f75ed48880507b3b7f629ba67`  
-PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16)، [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) و [#18](https://github.com/cognitive-kernel/AI-Reporter/pull/18) و [#19](https://github.com/cognitive-kernel/AI-Reporter/pull/19) و [#20](https://github.com/cognitive-kernel/AI-Reporter/pull/20) ادغام شده‌اند.  
+آخرین commit ادغام‌شده: `5701211cb275f607ba09d654586a267c20b3650f`  
+PRهای حذف نگاشت‌های ثابت و اصلاح مسیر داده‌محور: [#3](https://github.com/cognitive-kernel/AI-Reporter/pull/3)، [#4](https://github.com/cognitive-kernel/AI-Reporter/pull/4)، [#5](https://github.com/cognitive-kernel/AI-Reporter/pull/5)، [#7](https://github.com/cognitive-kernel/AI-Reporter/pull/7)، [#8](https://github.com/cognitive-kernel/AI-Reporter/pull/8)، [#9](https://github.com/cognitive-kernel/AI-Reporter/pull/9)، [#10](https://github.com/cognitive-kernel/AI-Reporter/pull/10) و [#11](https://github.com/cognitive-kernel/AI-Reporter/pull/11)، [#16](https://github.com/cognitive-kernel/AI-Reporter/pull/16)، [#17](https://github.com/cognitive-kernel/AI-Reporter/pull/17) و [#18](https://github.com/cognitive-kernel/AI-Reporter/pull/18) و [#19](https://github.com/cognitive-kernel/AI-Reporter/pull/19) و [#20](https://github.com/cognitive-kernel/AI-Reporter/pull/20)، [#28](https://github.com/cognitive-kernel/AI-Reporter/pull/28)، [#29](https://github.com/cognitive-kernel/AI-Reporter/pull/29)، [#30](https://github.com/cognitive-kernel/AI-Reporter/pull/30) و [#31](https://github.com/cognitive-kernel/AI-Reporter/pull/31) ادغام شده‌اند.  
 آخرین آزمون محلی گزارش‌شده توسط کاربر، روی commit `a1278df` و پیش از PR #11: **570 passed, 6 skipped**. شش تست پذیرش زنده به‌دلیل تنظیم‌نشدن متغیرهای اتصال SQL Server و Ollama اجرا نشده‌اند؛ بنابراین پذیرش عملی روی دیتابیس واقعی هنوز تأیید نشده است.  
 یادداشت: گزارش‌های تاریخ‌دار پایین این سند، تاریخچه تغییرات‌اند و ممکن است تصمیم‌های منسوخ پیش از PRهای #3 تا #5 را نقل کنند؛ برای وضعیت فعلی، این سربرگ و جدول وضعیت در سند `DATABASE-ACCURACY-ROADMAP.fa.md` ملاک است.
+
+
+## وضعیت اصلاح استنتاج و تطبیق با فهرست ۲۷ موردی — 2026-12-22
+
+آخرین commit اصلی: `5701211cb275f607ba09d654586a267c20b3650f`. اجرای CI روی این commit در هر چهار محیط Ubuntu/Windows و Python 3.11/3.12 موفق شده است: [GitHub Actions](https://github.com/cognitive-kernel/AI-Reporter/actions/runs/50993802680).
+
+| شماره | وضعیت واقعی |
+|---|---|
+| 1 تا 3 | PR #29 و PR #30 ادغام شده‌اند؛ Pull محلی فقط توسط کاربر روی رایانه خودش قابل انجام است. |
+| 4 تا 6 | endpoint اجرای محدود از پروفایل ذخیره‌شده در PR #30 اضافه شده است؛ اجرای واقعی با `qwen3:8b` و استخراج خطای همان محیط هنوز نیازمند اجرای محلی کاربر است. |
+| 7 | PR #31 خروجی Ollama را با JSON Schema محدود می‌کند و برای JSON خالی/نامعتبر یا ساختار نامعتبر یک بار retry هدفمند دارد؛ تست رگرسیون دارد. علت دقیق خطای قبلی روی سیستم کاربر هنوز بدون اجرای مجدد قابل اثبات نیست. |
+| 8 تا 12 | تست زنده اختیاری برای دو بسته واقعی Ollama و اعتبارسنجی aggregate اضافه شده است؛ بررسی کیفیت مفاهیم، فرضیه‌های رقیب، روابط و confidence روی دیتابیس مقصد هنوز اجرا نشده است. |
+| 13 تا 14 | checkpoint پایدار برای هر بسته استنتاج، fingerprint شواهد و بازیابی پس از توقف در PR #28 موجود است؛ خروجی هر بسته موفق در حافظه محلی ذخیره می‌شود. |
+| 15 | reuse بسته‌های استنتاج با fingerprint یکسان انجام می‌شود؛ پروفایل‌سازی per-table و جلوگیری از بازخوانی تمام جدول‌ها پس از تغییر بخشی از داده هنوز کامل نیست. |
+| 16 | تشخیص تغییر کاتالوگ و metadata مربوط به Change Tracking برای reuse ایندکس موجود است؛ وقتی Change Tracking کامل نباشد، تشخیص همه تغییرات صرفاً داده‌ای تضمین‌شده نیست. |
+| 17 | فرمان Full Rebuild checkpointهای همان دیتابیس را پاک می‌کند و اسکن/پروفایل/استنتاج را از نو اجرا می‌کند. |
+| 18 تا 21 | دستیار از snapshot، cache، بازیابی معنایی و SQL فقط‌خواندنی استفاده می‌کند و provenance پاسخ را می‌سازد؛ confidence کالیبره و اثبات معنای تجاری هنوز تکمیل نشده است. |
+| 22 | آزمون زنده پرسش/پاسخ Ollama و SQL Server وجود دارد، اما روی دیتابیس مقصد کاربر در این مرحله اجرا نشده است. |
+| 23 | batch استنتاج فعلاً ثابت و برابر ۶ جدول است؛ اندازه بسته تطبیقی و بهینه‌سازی حافظه بدون benchmark واقعی انجام نشده است. |
+| 24 | retry محدود فقط برای پاسخ خالی/JSON یا ساختار نامعتبر اضافه شده است؛ خطاهای شبکه/timeout به‌صورت خودکار retry نمی‌شوند. |
+| 25 | progress رویدادمحور و ETA مبتنی بر میانگین زمان بسته‌های تکمیل‌شده اضافه شده است؛ ETA تخمینی است، نه تضمین زمان پایان. |
+| 26 | تست‌های واحد/یکپارچه در CI چهارمحیطی اجرا می‌شوند؛ آزمون live acceptance به متغیرهای محیطی SQL Server/Ollama نیاز دارد و هنوز روی مقصد اجرا نشده است. |
+| 27 | PRهای #29، #30 و #31 پس از موفقیت CI ادغام شده‌اند. |
+
+**محدودیت مهم:** «پروفایل‌سازی همه جدول‌ها» با «پروفایل عمیق همه جدول‌ها» یکسان نیست. گذر عمیق همچنان محدود به تعداد مشخصی جدول نامزد است. همچنین هیچ تست CI عمومی نمی‌تواند کیفیت استنتاج مدل روی دیتابیس واقعی کاربر را اثبات کند.
+
 
 ## وضعیت پس از ادغام PR #16 و #17 — 2026-12-21
 
