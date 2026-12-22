@@ -107,6 +107,9 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
     )
 
     def full_profile(reason):
+        # Without a safe incremental Change Tracking plan, prior deep samples
+        # cannot be trusted for rows that may have changed outside the shallow sample.
+        store.clear_analysis_checkpoints(source, "deep_profile_table")
         _scan_progress({
             "stage": "incremental_sync",
             "status": "running",
@@ -160,6 +163,10 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
 
     selected_keys = plan.get("profile_table_keys") or []
     if selected_keys:
+        changed_unit_keys = [f"{schema}.{table}" for schema, table in selected_keys]
+        store.clear_analysis_checkpoint_units(
+            source, "deep_profile_table", changed_unit_keys
+        )
         partial = _profile_database(connection, snapshot, table_keys=selected_keys)
         if (
             partial.get("table_truncated")
