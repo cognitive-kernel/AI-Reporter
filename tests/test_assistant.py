@@ -233,7 +233,7 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
         ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
     ).answer(FakeConnection(), "چرخه وضعیت اسناد", snapshot)
 
-    prompt = json.dumps(ollama.messages[1], ensure_ascii=False)
+    prompt = json.dumps(ollama.messages[-2], ensure_ascii=False)
     assert result["answer"] == "one row"
     assert len(live_status_calls) == 1
     assert live_status_calls[0]["lifecycle"]["candidate_count"] == 1
