@@ -362,6 +362,7 @@ def test_legacy_plain_json_payloads_remain_readable(tmp_path):
 
     assert store.get_snapshot_record(snapshot_id)["snapshot"] == snapshot
 
+
 def test_analysis_checkpoint_pruning_removes_deleted_and_no_longer_eligible_units(tmp_path):
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     source = {"host": "sql01", "port": 1433, "database": "Warehouse"}
@@ -386,6 +387,7 @@ def test_analysis_checkpoint_pruning_removes_deleted_and_no_longer_eligible_unit
     assert store.get_analysis_checkpoint(
         source, "deep_profile_queue", "queue", "c" * 64
     )["candidate_table_keys"] == ["dbo.A", "dbo.B"]
+
 
 def test_analysis_checkpoint_units_can_be_invalidated_for_changed_tables(tmp_path):
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
