@@ -488,7 +488,65 @@ class DatabaseAssistant:
         )
 
         catalog = (snapshot or {}).get("catalog") or {}
+        semantic_map_context = {}
+        if profile and self.knowledge_store and self.snapshot_id is not None:
+            try:
+                from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+                semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+                semantic_map = self.knowledge_store.get_cached_analysis(
+                    self.snapshot_id, "semantic_map", semantic_map_version
+                )
+                if isinstance(semantic_map, dict):
+                    candidate_ids = {
+                        str(item.get("table_id")) for item in profile_candidates
+                        if item.get("table_id")
+                    }
+                    evidence_items = []
+                    for area in (
+                        "business_concept_evidence",
+                        "structural_role_evidence",
+                        "data_shape_evidence",
+                        "document_lifecycle_evidence",
+                    ):
+                        evidence = semantic_map.get(area) or {}
+                        hypotheses = (
+                            evidence.get("hypotheses")
+                            or evidence.get("candidates")
+                            or []
+                        )
+                        for item in hypotheses:
+                            if not isinstance(item, dict):
+                                continue
+                            if str(item.get("table_id") or "") not in candidate_ids:
+                                continue
+                            evidence_items.append({
+                                key: item.get(key) for key in (
+                                    "table_id", "role", "concept", "candidate_role",
+                                    "confidence", "confidence_score", "evidence",
+                                    "status_columns", "categorical_state_candidate_columns",
+                                ) if item.get(key) is not None
+                            })
+                    semantic_map_context = {
+                        "summary": {
+                            "table_count": semantic_map.get("table_count", 0),
+                            "relationship_count": semantic_map.get("data_relationship_count", 0),
+                            "business_hypothesis_count": (
+                                semantic_map.get("business_concept_evidence") or {}
+                            ).get("hypothesis_count", 0),
+                            "structural_hypothesis_count": (
+                                semantic_map.get("structural_role_evidence") or {}
+                            ).get("hypothesis_count", 0),
+                            "data_shape_hypothesis_count": (
+                                semantic_map.get("data_shape_evidence") or {}
+                            ).get("hypothesis_count", 0),
+                        },
+                        "candidate_hypotheses": evidence_items[:40],
+                    }
+            except Exception:
+                semantic_map_context = {}
+
         context = {
+            "semantic_map_evidence": semantic_map_context,
             "catalog_summary": (snapshot or {}).get("catalog_summary") or {},
             "catalog_area_counts": {
                 key: len(value) for key, value in catalog.items()
