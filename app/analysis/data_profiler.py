@@ -167,8 +167,16 @@ _DEEP_PROFILE_TABLE_FIELDS = (
 )
 
 
+def deep_profile_table_key(schema, table):
+    """Return an unambiguous key for arbitrary SQL Server schema/table identifiers."""
+    return json.dumps(
+        [str(schema or ""), str(table or "")],
+        ensure_ascii=False, separators=(",", ":"),
+    )
+
+
 def _deep_profile_table_key(table):
-    return f"{str(table.get('schema') or '').strip()}.{str(table.get('table') or '').strip()}"
+    return deep_profile_table_key(table.get("schema"), table.get("table"))
 
 
 def _deep_profile_fingerprint(table, max_columns, sample_rows, context=None):
