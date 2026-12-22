@@ -103,9 +103,10 @@ def parse_question_plan(value):
     if not 0 <= confidence <= 1:
         raise QuestionPlanError("question_plan_confidence_out_of_range")
 
-    semantic_operation = str(value.get("semantic_operation") or "unknown").strip().casefold()
+    raw_semantic_operation = value.get("semantic_operation")
+    semantic_operation = str(raw_semantic_operation or "unknown").strip().casefold()
     if semantic_operation not in SEMANTIC_OPERATIONS:
-        semantic_operation = "unknown"
+        raise QuestionPlanError("question_plan_semantic_operation_invalid")
     required_aggregates = value.get("required_aggregates") or []
     if (
         not isinstance(required_aggregates, list)
