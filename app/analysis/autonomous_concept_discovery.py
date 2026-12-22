@@ -689,7 +689,8 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                     progress_callback({
                         "stage": "concept_inference", "event_type": "batch_completed",
                         "message": (
-                            f"بسته {batch_index}: {len(parsed)} فرضیه پذیرفته شد؛ "
+                            f"بسته {batch_index}: استنتاج مدل تکمیل شد؛ "
+                            f"{len(parsed)} فرضیه پذیرفته شد؛ "
                             f"{batch_diagnostics['rejected_hypothesis_count']} مورد رد شد"
                         ),
                         "batch_index": batch_index,
