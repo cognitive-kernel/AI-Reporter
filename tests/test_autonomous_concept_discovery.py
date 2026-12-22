@@ -9,9 +9,11 @@ class CaptureOllama:
     def __init__(self, response):
         self.response = response
         self.messages = []
+        self.options = []
 
     def chat(self, model, messages, **kwargs):
         self.messages.append(messages)
+        self.options.append(kwargs)
         return self.response
 
 
@@ -294,3 +296,50 @@ def test_scan_time_inference_does_not_expose_unstructured_exception_text():
     failed = next(event for event in events if event.get("event_type") == "batch_failed")
     assert "sensitive server response" not in failed["message"]
     assert result["errors"] == ["RuntimeError"]
+
+
+def test_concept_inference_uses_structured_json_schema():
+    client = CaptureOllama(json.dumps({"hypotheses": []}))
+
+    result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
+
+    assert result["status"] == "completed"
+    schema = client.options[0]["response_format"]
+    assert schema["type"] == "object"
+    assert "hypotheses" in schema["required"]
+    assert schema["properties"]["hypotheses"]["type"] == "array"
+
+
+def test_concept_inference_retries_once_when_model_returns_invalid_structure():
+    class RepairingOllama(CaptureOllama):
+        def chat(self, model, messages, **kwargs):
+            self.messages.append(messages)
+            self.options.append(kwargs)
+            return (
+                json.dumps({"items": []})
+                if len(self.messages) == 1
+                else json.dumps({"hypotheses": []})
+            )
+
+    client = RepairingOllama("")
+    events = []
+    result = discover_open_vocabulary_concepts(
+        _profile(), client, "test-model", progress_callback=events.append
+    )
+
+    assert result["status"] == "completed"
+    assert len(client.messages) == 2
+    assert any(event.get("event_type") == "batch_retry" for event in events)
+    assert "required JSON schema" in client.messages[1][-1]["content"]
+
+
+def test_concept_inference_progress_reports_batch_duration_and_eta():
+    events = []
+    discover_open_vocabulary_concepts(
+        _profile(), CaptureOllama(json.dumps({"hypotheses": []})),
+        "test-model", progress_callback=events.append,
+    )
+
+    progress = next(event for event in events if event.get("event_type") == "batch_progress")
+    assert progress["batch_duration_seconds"] >= 0
+    assert progress["estimated_remaining_seconds"] == 0
