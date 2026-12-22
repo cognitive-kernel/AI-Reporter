@@ -51,16 +51,22 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     })
     import app.analysis.semantic_map as semantic_map_module
     monkeypatch.setattr(main.ollama, "health", lambda: {"available": False, "models": []})
-    monkeypatch.setattr(semantic_map_module, "build_semantic_map", lambda profile, snapshot, **kwargs: {
-        "method": semantic_map_module.VERSION, "table_count": 0,
-        "business_concept_hypothesis_count": 0,
-        "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
-    })
+    inference_options = {}
+    def fake_semantic_map(profile, snapshot, **kwargs):
+        inference_options.update(kwargs)
+        return {
+            "method": semantic_map_module.VERSION, "table_count": 0,
+            "business_concept_hypothesis_count": 0,
+            "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
+        }
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", fake_semantic_map)
     response = client.post("/api/database/scan", json={
         "host": "sql01", "port": 1433, "database": "Reporting",
-        "username": "reader", "password": "not-persisted"
+        "username": "reader", "password": "not-persisted",
+        "max_inference_batches": 2,
     })
     assert response.status_code == 200
+    assert inference_options["max_batches"] == 2
     snapshot = main.store.latest_snapshot()
     assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
     assert "password" not in snapshot
@@ -509,3 +515,14 @@ def test_favicon_route_serves_generated_ico(client):
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("image/x-icon")
     assert response.content[:4] == b"\x00\x00\x01\x00"
+
+
+
+def test_scan_rejects_unbounded_inference_override(client):
+    response = client.post("/api/database/scan", json={
+        "host": "sql01", "port": 1433, "database": "Reporting",
+        "username": "reader", "password": "test-password",
+        "max_inference_batches": 51,
+    })
+
+    assert response.status_code == 422
