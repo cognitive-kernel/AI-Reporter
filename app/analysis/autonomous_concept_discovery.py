@@ -318,7 +318,7 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     return result
 
 
-def discover_open_vocabulary_concepts(\n    profile, ollama, model, max_batches=None, progress_callback=None,\n    checkpoint_load=None, checkpoint_save=None,\n):
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None, checkpoint_load=None, checkpoint_save=None):
     """Infer free-form concepts across the complete profiled catalog.
 
     ``max_batches`` is an explicit test/operator override. Normal database scans
