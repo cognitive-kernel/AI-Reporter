@@ -213,7 +213,7 @@ def _select_tables(profile):
 def concept_inference_batch_key(table_id):
     """Stable checkpoint key for a table's fixed ID-range inference batch."""
     value = str(table_id or "")
-    match = re.fullmatch(r"T(\\d+)", value, flags=re.IGNORECASE)
+    match = re.fullmatch(r"T(\d+)", value, flags=re.IGNORECASE)
     if match and int(match.group(1)) > 0:
         bucket = (int(match.group(1)) - 1) // _BATCH_SIZE
         return f"batch-{bucket:06d}"
@@ -227,7 +227,7 @@ def _stable_inference_batches(tables):
     fallback = []
     for table in tables:
         table_id = str(table.get("table_id") or "")
-        match = re.fullmatch(r"T(\\d+)", table_id, flags=re.IGNORECASE)
+        match = re.fullmatch(r"T(\d+)", table_id, flags=re.IGNORECASE)
         if match and int(match.group(1)) > 0:
             number = int(match.group(1))
             numeric_groups[(number - 1) // _BATCH_SIZE].append((number, table_id, table))
