@@ -45,8 +45,24 @@ def merge_incremental_profiles(previous_profile, partial_profile, plan, current_
         raise IncrementalProfileMergeError("incremental_plan_required")
     if previous_profile.get("profile_scope") != "full_catalog":
         raise IncrementalProfileMergeError("previous_profile_not_full_catalog")
-    if previous_profile.get("truncated") or previous_profile.get("failed_table_count"):
+    if (
+        previous_profile.get("table_truncated")
+        or previous_profile.get("budget_exhausted")
+        or previous_profile.get("failed_table_count")
+    ):
         raise IncrementalProfileMergeError("previous_profile_incomplete")
+    try:
+        previous_profiled_count = int(previous_profile.get("profiled_table_count") or 0)
+        previous_indexed_count = int(previous_profile.get("indexed_table_count") or 0)
+        previous_total_count = int(previous_profile.get("total_table_count") or 0)
+    except (TypeError, ValueError):
+        raise IncrementalProfileMergeError("previous_profile_coverage_invalid") from None
+    if (
+        previous_total_count <= 0
+        or previous_profiled_count != previous_total_count
+        or previous_indexed_count != previous_total_count
+    ):
+        raise IncrementalProfileMergeError("previous_profile_coverage_incomplete")
 
     catalog = (current_snapshot or {}).get("catalog") or {}
     catalog_tables = catalog.get("table_details") or []

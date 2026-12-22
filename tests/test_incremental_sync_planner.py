@@ -52,7 +52,10 @@ def _profile(count=2):
         "truncated": False,
         "failed_table_count": 0,
         "profiled_table_count": count,
+        "indexed_table_count": count,
         "total_table_count": count,
+        "table_truncated": False,
+        "budget_exhausted": False,
         "tables": [],
     }
 
@@ -185,7 +188,7 @@ def test_incremental_plan_separates_changed_new_deleted_and_unchanged_tables():
      _state(), _profile()),
     ("checkpoint_missing", _snapshot(), None, _profile()),
     ("previous_profile_incomplete", _snapshot(), _state(),
-     {**_profile(), "truncated": True}),
+     {**_profile(), "table_truncated": True, "truncated": True}),
     ("change_tracking_checkpoint_expired",
      _snapshot(version=10, tables=[
          {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
@@ -278,3 +281,16 @@ def test_planner_fails_closed_when_change_tracking_metadata_is_unavailable():
         "mode": "full",
         "reason": "change_tracking_unavailable_or_incomplete",
     }
+
+
+def test_planner_allows_optional_enrichment_truncation_with_full_table_coverage():
+    previous = _snapshot()
+    profile = {
+        **_profile(),
+        "truncated": True,
+        "truncation_reasons": ["relationship_sample_limit", "deep_profile_limit_or_failure"],
+    }
+    plan = build_incremental_plan(
+        _snapshot(version=21), previous, _state(), profile, set(),
+    )
+    assert plan["mode"] == "incremental"

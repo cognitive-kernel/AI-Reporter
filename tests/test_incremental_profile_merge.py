@@ -27,7 +27,12 @@ def _previous():
     return {
         "profile_scope": "full_catalog",
         "truncated": False,
+        "table_truncated": False,
+        "budget_exhausted": False,
         "failed_table_count": 0,
+        "profiled_table_count": 3,
+        "indexed_table_count": 3,
+        "total_table_count": 3,
         "tables": [
             _table("dbo", "A", "T00001"),
             _table("dbo", "B", "T00002"),
@@ -131,5 +136,37 @@ def test_merge_rejects_missing_selected_table_profile():
 def test_merge_rejects_incomplete_previous_profile():
     previous = _previous()
     previous["truncated"] = True
+    previous["table_truncated"] = True
     with pytest.raises(IncrementalProfileMergeError, match="previous_profile_incomplete"):
         merge_incremental_profiles(previous, {}, {"mode": "incremental"}, {})
+
+
+def test_merge_accepts_optional_enrichment_truncation_when_table_coverage_is_complete():
+    previous = _previous()
+    previous["truncated"] = True
+    previous["truncation_reasons"] = ["relationship_sample_limit"]
+    snapshot = {"catalog": {"table_details": [
+        {"schema_name": "dbo", "table_name": "A"},
+        {"schema_name": "dbo", "table_name": "B"},
+        {"schema_name": "dbo", "table_name": "C"},
+        {"schema_name": "dbo", "table_name": "D"},
+    ]}}
+    plan = {
+        "mode": "incremental",
+        "new_table_keys": [("dbo", "D")],
+        "changed_table_keys": [],
+        "deleted_table_keys": [],
+        "profile_table_keys": [("dbo", "D")],
+    }
+    partial = {
+        "tables": [_table("dbo", "D", "T00004")],
+        "data_relationships": {"relationships": []},
+        "truncated": False,
+        "failures": [],
+    }
+
+    merged = merge_incremental_profiles(previous, partial, plan, snapshot)
+
+    assert merged["profiled_table_count"] == 4
+    assert merged["truncated"] is True
+    assert merged["table_truncated"] is False
