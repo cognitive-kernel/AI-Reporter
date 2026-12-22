@@ -587,13 +587,14 @@ class DatabaseAssistant:
         )
         try:
             return parse_question_plan(self._parse_json_object(raw))
-        except (AssistantError, QuestionPlanError):
+        except (AssistantError, QuestionPlanError) as exc:
             repair_messages = messages + [
                 {"role": "assistant", "content": str(raw)[:4000]},
                 {
                     "role": "user",
                     "content": (
                         "The previous response did not satisfy the required JSON contract. "
+                        f"Validation feedback: {type(exc).__name__}: {str(exc)[:240]}. "
                         "Repair it and return exactly one valid JSON object with every required "
                         "key and allowed value. Do not add markdown, explanation, SQL, or "
                         "unrequested fields. Re-evaluate the same question using only the "
