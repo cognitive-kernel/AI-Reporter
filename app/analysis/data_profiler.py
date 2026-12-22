@@ -298,7 +298,7 @@ def _deep_profile_candidate_tables(
         "completed_table_keys": list(completed_keys),
         "pending_table_keys": [_deep_profile_table_key(item) for item in pending],
         "budget_exhausted": False,
-        "truncated": len(candidates) > len(selected),
+        "truncated": len(pending) > len(selected),
         "raw_values_disclosed": False,
     }
     def publish_queue():
