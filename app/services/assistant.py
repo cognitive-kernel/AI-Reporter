@@ -522,7 +522,7 @@ class DatabaseAssistant:
                             evidence_items.append({
                                 key: item.get(key) for key in (
                                     "table_id", "role", "concept", "candidate_role",
-                                    "confidence", "confidence_score", "evidence",
+                                    "confidence", "confidence_score",
                                     "status_columns", "categorical_state_candidate_columns",
                                 ) if item.get(key) is not None
                             })
