@@ -40,16 +40,24 @@ def test_metadata_table_count_uses_table_details():
             ],
         }
     }
-    result = DatabaseAssistant._answer_metadata_count(
-        "این دیتابیس چند تیبل دارد؟", snapshot
+    from app.services.catalog_query import execute_catalog_query
+    result = execute_catalog_query(
+        {"collection": "tables", "operation": "count", "filters": {}, "limit": 20},
+        snapshot,
     )
-    assert result["data"]["table_count"] == 3
+    assert result["data"]["count"] == 3
     assert "3" in result["answer"]
 
 
-def test_sales_table_discovery_is_routed_to_data_analysis_not_name_matching():
-    assert DatabaseAssistant._asks_table_discovery("تیبل فروش اسمش چیه؟") is True
-    assert DatabaseAssistant._asks_table_discovery("تعداد جدول‌ها چقدر است؟") is False
+def test_sales_table_discovery_uses_model_selected_semantic_action():
+    from app.services.question_planner import parse_question_plan
+
+    plan = parse_question_plan({
+        "action": "semantic_discovery",
+        "confidence": 0.95,
+        "semantic_operation": "lookup",
+    })
+    assert plan["action"] == "semantic_discovery"
 
 
 def test_discovery_parser_accepts_qwen_think_block_and_json():
