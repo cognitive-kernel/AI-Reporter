@@ -412,9 +412,19 @@ def test_checkpoint_pruning_handles_catalogs_larger_than_sqlite_bind_limit(tmp_p
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     source = {"host": "sql01", "port": 1433, "database": "LargeWarehouse"}
     keys = [f"dbo.T{index:05d}" for index in range(1200)]
-    for index, key in enumerate(keys):
-        store.save_analysis_checkpoint(
-            source, "deep_profile_table", key, f"{index:064x}", {"index": index}
+    store.save_analysis_checkpoint(
+        source, "deep_profile_table", "seed", "0" * 64, {"index": -1}
+    )
+    database_key = store._database_key(source)
+    with store._connect() as db:
+        db.executemany(
+            "INSERT INTO analysis_checkpoints(database_key,stage,unit_key,fingerprint,"
+            "payload,status,updated_at) VALUES(?,?,?,?,?,'completed','test')",
+            [
+                (database_key, "deep_profile_table", key, f"{index:064x}",
+                 store._json({"index": index}))
+                for index, key in enumerate(keys)
+            ],
         )
 
     removed = store.prune_analysis_checkpoints(
