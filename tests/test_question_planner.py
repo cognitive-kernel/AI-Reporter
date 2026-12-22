@@ -36,6 +36,15 @@ def test_required_aggregates_are_validated_and_deduplicated():
     assert parsed["required_aggregates"] == ["COUNT", "SUM"]
 
 
+def test_invalid_semantic_operation_is_rejected():
+    with pytest.raises(QuestionPlanError, match="semantic_operation_invalid"):
+        parse_question_plan({
+            "action": "data_report",
+            "confidence": 0.9,
+            "semantic_operation": "arbitrary_operation",
+        })
+
+
 def test_invalid_aggregate_function_is_rejected():
     with pytest.raises(QuestionPlanError, match="aggregates_invalid"):
         parse_question_plan({
