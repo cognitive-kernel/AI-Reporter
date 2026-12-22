@@ -7,7 +7,7 @@ from app.knowledge.store import KnowledgeStore
 def _snapshot(source):
     return {
         "source": source,
-        "catalog": {"objects": [], "columns": []},
+        "catalog": {"objects": [], "columns": [], "change_tracking": [{"current_version": 12, "tracked_table_count": 1, "user_table_count": 1}]},
         "catalog_summary": {"object_count": 0},
         "coverage": {"unavailable_count": 0, "limitations": []},
         "constraint_validation": {},
