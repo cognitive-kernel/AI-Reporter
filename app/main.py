@@ -113,6 +113,47 @@ def _profile_database(connection, snapshot, table_keys=None):
     return method(connection, snapshot, **kwargs)
 
 
+def _invalidate_concept_inference_batches(source, previous_profile, merged_profile, plan):
+    """Invalidate only stable inference batches touched by changed/new/deleted tables."""
+    from app.analysis.autonomous_concept_discovery import concept_inference_batch_key
+
+    def identity(schema, table):
+        return str(schema or "").casefold(), str(table or "").casefold()
+
+    previous_ids = {
+        identity(item.get("schema"), item.get("table")): str(item.get("table_id") or "")
+        for item in (previous_profile or {}).get("tables", [])
+        if isinstance(item, dict)
+    }
+    current_ids = {
+        identity(item.get("schema"), item.get("table")): str(item.get("table_id") or "")
+        for item in (merged_profile or {}).get("tables", [])
+        if isinstance(item, dict)
+    }
+    changed_keys = {
+        identity(schema, table)
+        for schema, table in (
+            (plan.get("new_table_keys") or []) + (plan.get("changed_table_keys") or [])
+        )
+    }
+    deleted_keys = {
+        identity(schema, table) for schema, table in (plan.get("deleted_table_keys") or [])
+    }
+    affected = set()
+    for key in changed_keys:
+        table_id = current_ids.get(key)
+        if table_id:
+            affected.add(concept_inference_batch_key(table_id))
+    for key in deleted_keys:
+        table_id = previous_ids.get(key)
+        if table_id:
+            affected.add(concept_inference_batch_key(table_id))
+    if affected:
+        store.clear_analysis_checkpoint_units(
+            source, "concept_inference_batch", sorted(affected)
+        )
+
+
 def _profile_database_incrementally(connection, snapshot, source, force_rebuild=False):
     """Reuse unchanged table profiles only when SQL Server Change Tracking proves safety."""
     from app.analysis.incremental_profile import (
@@ -124,9 +165,10 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
     )
 
     def full_profile(reason):
-        # Without a safe incremental Change Tracking plan, prior deep samples
-        # cannot be trusted for rows that may have changed outside the shallow sample.
+        # Without a safe incremental Change Tracking plan, prior table samples
+        # and semantic inference batches cannot be trusted.
         store.clear_analysis_checkpoints(source, "deep_profile_table")
+        store.clear_analysis_checkpoints(source, "concept_inference_batch")
         _scan_progress({
             "stage": "incremental_sync",
             "status": "running",
@@ -211,6 +253,10 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
         logger.warning("Incremental profile merge rejected; falling back to full profile: %s",
                        str(exc))
         return full_profile("incremental_profile_merge_rejected")
+
+    _invalidate_concept_inference_batches(
+        source, previous_profile, merged, plan
+    )
 
     if hasattr(DataProfiler, "resume_deep_profiles"):
         profiler = DataProfiler()
