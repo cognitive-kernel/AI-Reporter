@@ -288,9 +288,34 @@ class DataProfiler:
         self.excluded_types = (set(EXCLUDED_TYPES) if excluded_types is None
                                else {str(value).casefold() for value in excluded_types})
 
-    def profile(self, connection, snapshot, progress_callback=None):
+    def profile(self, connection, snapshot, progress_callback=None, table_keys=None):
+        """Profile the full catalog or exact schema/table identities.
+
+        Table IDs retain their full-catalog ordering so partial profiles can be
+        merged without renumbering unchanged tables.
+        """
         catalog = snapshot.get("catalog", {})
-        tables = catalog.get("table_details", [])
+        all_tables = catalog.get("table_details", [])
+        normalized_keys = None
+        if table_keys is not None:
+            normalized_keys = {
+                (str(schema or "").casefold(), str(table or "").casefold())
+                for schema, table in table_keys
+                if str(schema or "").strip() and str(table or "").strip()
+            }
+            selected = [
+                (index, item) for index, item in enumerate(all_tables, start=1)
+                if (
+                    str(item.get("schema_name") or "").casefold(),
+                    str(item.get("table_name") or "").casefold(),
+                ) in normalized_keys
+            ]
+            selection_truncated = len(selected) > self.max_tables
+            selected = selected[:self.max_tables]
+        else:
+            selected = list(enumerate(all_tables[:self.max_tables], start=1))
+            selection_truncated = len(all_tables) > len(selected)
+        tables = [item for _, item in selected]
         columns = catalog.get("columns", [])
         foreign_keys = catalog.get("foreign_keys", [])
         by_table = {}
@@ -320,15 +345,16 @@ class DataProfiler:
                 "stage": "data_profiling",
                 "table_queue": [
                     f"{item.get('schema_name') or ''}.{item.get('table_name') or ''}"
-                    for item in tables[:self.max_tables]
+                    for item in tables
                 ],
-                "total_tables": min(len(tables), self.max_tables),
+                "total_tables": len(tables),
+                "profile_scope": "selected_tables" if normalized_keys is not None else "full_catalog",
             })
         if tables:
             connection.timeout = self.query_timeout_seconds
         cursor = connection.cursor() if tables else None
         try:
-            for table_index, table in enumerate(tables[:self.max_tables], start=1):
+            for processed_index, (table_index, table) in enumerate(selected, start=1):
                 if time.monotonic() - started_at >= self.max_elapsed_seconds:
                     budget_exhausted = True
                     break
@@ -339,8 +365,8 @@ class DataProfiler:
                     progress_callback({
                         "stage": "data_profiling",
                         "current_table": f"{schema}.{name}",
-                        "processed_tables": table_index,
-                        "total_tables": min(len(tables), self.max_tables),
+                        "processed_tables": processed_index,
+                        "total_tables": len(selected),
                     })
                 table_columns = by_table.get((schema.casefold(), name.casefold()), [])
                 if not schema or not name:
@@ -421,7 +447,7 @@ class DataProfiler:
                         })
 
                 if progress_callback:
-                    progress_callback({"stage": "data_profiling", "completed_table": f"{schema}.{name}", "processed_tables": table_index, "total_tables": min(len(tables), self.max_tables)})
+                    progress_callback({"stage": "data_profiling", "completed_table": f"{schema}.{name}", "processed_tables": processed_index, "total_tables": len(selected)})
                 relationship_count = links[(schema.casefold(), name.casefold())]
                 row_estimate = table.get("approximate_row_count")
                 profiles.append({
@@ -511,7 +537,11 @@ class DataProfiler:
             bool(data_relationships.get("truncated")) or relationship_sampling_truncated
         )
         data_relationships["sampled_column_limit"] = MAX_RELATIONSHIP_COLUMNS
-        table_truncated = len(tables) > processed_table_count
+        table_truncated = (
+            (len(all_tables) > processed_table_count)
+            if normalized_keys is None
+            else (selection_truncated or budget_exhausted)
+        )
         column_truncated_table_count = sum(
             bool(item.get("column_profile_truncated")) for item in profiles
         )
@@ -528,7 +558,7 @@ class DataProfiler:
         return {
             "method": self.VERSION,
             "profiled_table_count": sum(not item["profiling_error"] for item in profiles),
-            "total_table_count": len(tables),
+            "total_table_count": len(all_tables),
             "indexed_table_count": len(profiles),
             "truncated": truncated,
             "truncation_reasons": truncation_reasons,
@@ -538,6 +568,8 @@ class DataProfiler:
             "relationship_sampling_truncated": relationship_sampling_truncated,
             "budget_exhausted": budget_exhausted,
             "processed_table_count": processed_table_count,
+            "profile_scope": "selected_tables" if normalized_keys is not None else "full_catalog",
+            "selected_table_count": len(selected),
             "failed_table_count": len(failures),
             "failures": failures[:200],
             # Preserve every table. Question-specific retrieval happens later.
