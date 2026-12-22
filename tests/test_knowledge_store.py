@@ -301,3 +301,63 @@ def test_oversized_semantic_map_is_skipped(tmp_path):
 
     assert saved is False
     assert store.get_cached_analysis(snapshot_id, "semantic_map", "large_catalog") is None
+
+
+
+def test_large_snapshot_and_cache_payloads_are_compressed_and_round_trip(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "knowledge.sqlite3"
+    store = KnowledgeStore(path)
+    source = {"host": "sql01", "port": 1433, "database": "Warehouse"}
+    payload = {
+        "tables": [
+            {
+                "schema": "dbo",
+                "name": f"Table{index}",
+                "columns": [
+                    {
+                        "name": f"Column{column}",
+                        "description": "repeated structural metadata " * 12,
+                    }
+                    for column in range(20)
+                ],
+            }
+            for index in range(500)
+        ]
+    }
+    snapshot = {"source": source, "catalog": payload}
+    snapshot_id = store.save_snapshot(snapshot)
+    assert store.save_cached_analysis(snapshot_id, "table_profile", "v1", payload)
+
+    with sqlite3.connect(path) as db:
+        snapshot_raw = db.execute(
+            "SELECT payload FROM snapshots WHERE id=?", (snapshot_id,)
+        ).fetchone()[0]
+        cache_raw = db.execute(
+            "SELECT payload FROM analysis_cache WHERE snapshot_id=?", (snapshot_id,)
+        ).fetchone()[0]
+
+    assert snapshot_raw.startswith(store.PAYLOAD_COMPRESSION_PREFIX)
+    assert cache_raw.startswith(store.PAYLOAD_COMPRESSION_PREFIX)
+    assert len(snapshot_raw) < len(store._json(snapshot))
+    assert len(cache_raw) < len(store._json(payload))
+    assert store.get_snapshot_record(snapshot_id)["snapshot"] == snapshot
+    assert store.get_cached_analysis(snapshot_id, "table_profile", "v1") == payload
+
+
+def test_legacy_plain_json_payloads_remain_readable(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "knowledge.sqlite3"
+    store = KnowledgeStore(path)
+    snapshot = {"source": {"host": "db", "database": "legacy"}, "catalog": {"version": 1}}
+    snapshot_id = store.save_snapshot(snapshot)
+
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "UPDATE snapshots SET payload=? WHERE id=?",
+            (store._json(snapshot), snapshot_id),
+        )
+
+    assert store.get_snapshot_record(snapshot_id)["snapshot"] == snapshot
