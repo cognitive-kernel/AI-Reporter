@@ -936,7 +936,10 @@ def scan_database(request: ConnectionRequest):
         if not request.force_rebuild:
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
-                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
+                    and int(((active_index.get("profile") or {}).get("deep_profile") or {}).get(
+                        "pending_table_count", 0
+                    ) or 0) == 0):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
@@ -1103,7 +1106,10 @@ def scan_registered_source(
         if not force_rebuild:
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
-                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
+                    and int(((active_index.get("profile") or {}).get("deep_profile") or {}).get(
+                        "pending_table_count", 0
+                    ) or 0) == 0):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
