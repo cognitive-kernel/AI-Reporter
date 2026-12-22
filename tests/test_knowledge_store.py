@@ -407,3 +407,24 @@ def test_analysis_checkpoint_units_can_be_invalidated_for_changed_tables(tmp_pat
         source, "deep_profile_table", "dbo.Stable", "b" * 64
     ) == {"old": True}
 
+
+def test_checkpoint_pruning_handles_catalogs_larger_than_sqlite_bind_limit(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    source = {"host": "sql01", "port": 1433, "database": "LargeWarehouse"}
+    keys = [f"dbo.T{index:05d}" for index in range(1200)]
+    for index, key in enumerate(keys):
+        store.save_analysis_checkpoint(
+            source, "deep_profile_table", key, f"{index:064x}", {"index": index}
+        )
+
+    removed = store.prune_analysis_checkpoints(
+        source, "deep_profile_table", keys[:1100]
+    )
+
+    assert removed == 100
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", keys[0], f"{0:064x}"
+    ) == {"index": 0}
+    assert store.get_analysis_checkpoint(
+        source, "deep_profile_table", keys[-1], f"{1199:064x}"
+    ) is None
