@@ -7,6 +7,7 @@ No catalog identifiers, SQL fragments, raw rows, or raw text samples are sent.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
@@ -316,7 +317,7 @@ def _parse_response(raw, profile, allowed_columns_by_table):
     return result
 
 
-def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None):
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None, checkpoint_load=None, checkpoint_save=None):
     """Infer free-form concepts across the complete profiled catalog.
 
     ``max_batches`` is an explicit test/operator override. Normal database scans
@@ -365,8 +366,30 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": 0, "completed_batches": 0, "status": "running"})
     for batch_index, batch in enumerate(batches, start=1):
         projected = _project_batch(batch, relationships, allow_value_terms)
+        batch_key = f"batch-{batch_index:06d}"
+        batch_table_ids = {str(item.get("table_id") or "") for item in batch}
+        related_edges = [
+            edge for edge in relationships if isinstance(edge, dict)
+            and (
+                str(edge.get("from_table_id") or "") in batch_table_ids
+                or str(edge.get("to_table_id") or "") in batch_table_ids
+            )
+        ]
+        input_fingerprint = hashlib.sha256(json.dumps(
+            {"version": "concept-inference-checkpoint-v2", "model": model,
+             "evidence": projected, "related_relationships": related_edges},
+            ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
+        ).encode("utf-8")).hexdigest()
+        cached_batch = checkpoint_load(batch_key, input_fingerprint) if checkpoint_load else None
         if progress_callback:
-            progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": completed_tables, "completed_batches": batch_index - 1, "current_batch_tables": len(batch), "status": "running"})
+            progress_callback({
+                "stage": "concept_inference", "event_type": "batch_started",
+                "message": f"بسته {batch_index} از {len(batches)}: آماده‌سازی شواهد {len(batch)} جدول",
+                "batch_index": batch_index, "total_tables": len(selected),
+                "total_batches": len(batches), "completed_tables": completed_tables,
+                "completed_batches": batch_index - 1, "current_batch_tables": len(batch),
+                "status": "running",
+            })
         prompt = {
             "task": (
                 "Infer any distinct, plausible domain concepts represented by these structures. "
@@ -394,25 +417,58 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             },
             {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))},
         ]
-        empty["attempted_batch_count"] += 1
-        try:
-            raw = ollama.chat(
-                model, messages, response_format="json", max_output_tokens=1024
-            )
-            allowed_columns_by_table = {
-                item["table_id"]: [
-                    column["column_id"] for column in item.get("columns", [])
-                ]
-                for item in projected["tables"]
-            }
-            parsed = _parse_response(raw, profile, allowed_columns_by_table)
+        if cached_batch is not None:
+            parsed = cached_batch if isinstance(cached_batch, list) else []
             hypotheses.extend(parsed)
             empty["successful_batch_count"] += 1
-        except Exception as exc:
-            errors.append(type(exc).__name__)
+            if progress_callback:
+                progress_callback({
+                    "stage": "concept_inference", "event_type": "batch_reused",
+                    "message": f"بسته {batch_index}: نتایج معتبر قبلی بازیابی شد؛ {len(parsed)} فرضیه",
+                    "batch_index": batch_index, "status": "running",
+                })
+        else:
+            empty["attempted_batch_count"] += 1
+            try:
+                raw = ollama.chat(
+                    model, messages, response_format="json", max_output_tokens=1024
+                )
+                allowed_columns_by_table = {
+                    item["table_id"]: [
+                        column["column_id"] for column in item.get("columns", [])
+                    ]
+                    for item in projected["tables"]
+                }
+                parsed = _parse_response(raw, profile, allowed_columns_by_table)
+                hypotheses.extend(parsed)
+                empty["successful_batch_count"] += 1
+                if checkpoint_save:
+                    checkpoint_save(batch_key, input_fingerprint, parsed)
+                if progress_callback:
+                    progress_callback({
+                        "stage": "concept_inference", "event_type": "batch_completed",
+                        "message": f"بسته {batch_index}: استنتاج مدل تکمیل شد؛ {len(parsed)} فرضیه استخراج شد",
+                        "batch_index": batch_index, "status": "running",
+                    })
+            except Exception as exc:
+                errors.append(type(exc).__name__)
+                if progress_callback:
+                    progress_callback({
+                        "stage": "concept_inference", "event_type": "batch_failed",
+                        "message": f"بسته {batch_index}: خطا در استنتاج ({type(exc).__name__})",
+                        "batch_index": batch_index, "status": "running",
+                    })
         completed_tables += len(batch)
         if progress_callback:
-            progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": completed_tables, "completed_batches": batch_index, "hypothesis_count": len(hypotheses), "successful_batches": empty["successful_batch_count"], "status": "running"})
+            progress_callback({
+                "stage": "concept_inference", "event_type": "batch_progress",
+                "message": f"پیشرفت استنتاج: {completed_tables} از {len(selected)} جدول؛ "
+                           f"{empty['successful_batch_count']} بسته موفق",
+                "total_tables": len(selected), "total_batches": len(batches),
+                "completed_tables": completed_tables, "completed_batches": batch_index,
+                "hypothesis_count": len(hypotheses),
+                "successful_batches": empty["successful_batch_count"], "status": "running",
+            })
 
     grouped = defaultdict(list)
     for hypothesis in hypotheses:

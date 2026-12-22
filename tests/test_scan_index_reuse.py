@@ -1,5 +1,3 @@
-import pytest
-
 import app.main as main
 from app.analysis.data_profiler import DataProfiler
 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
@@ -9,7 +7,7 @@ from app.knowledge.store import KnowledgeStore
 def _snapshot(source):
     return {
         "source": source,
-        "catalog": {"objects": [], "columns": []},
+        "catalog": {"objects": [], "columns": [], "change_tracking": [{"current_version": 12, "tracked_table_count": 1, "user_table_count": 1}]},
         "catalog_summary": {"object_count": 0},
         "coverage": {"unavailable_count": 0, "limitations": []},
         "constraint_validation": {},
@@ -45,22 +43,25 @@ def _semantic_map():
     }
 
 
-def test_scan_reuses_persistent_index_without_connecting_to_sql_server(monkeypatch, tmp_path):
+def test_scan_reuses_persistent_index_after_confirming_catalog_is_unchanged(monkeypatch, tmp_path):
     source = {"host": "sql01", "port": 1433, "database": "Finance"}
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     snapshot_id = store.save_snapshot(_snapshot(source))
     profile, semantic_map = _profile(), _semantic_map()
     store.save_database_index(
         source, snapshot_id, profile, semantic_map,
-        "catalog-fingerprint", DataProfiler.VERSION,
+        main._catalog_fingerprint(_snapshot(source)), DataProfiler.VERSION,
         f"{SEMANTIC_MAP_VERSION}:{DataProfiler.VERSION}",
     )
     monkeypatch.setattr(main, "store", store)
 
-    def unexpected_connection(_credentials):
-        pytest.fail("cached scan must not connect to SQL Server")
+    class ReadOnlyConnection:
+        def close(self):
+            pass
 
-    monkeypatch.setattr(main, "connect", unexpected_connection)
+    monkeypatch.setattr(main, "connect", lambda _credentials: ReadOnlyConnection())
+    monkeypatch.setattr(main, "inspect_database", lambda _connection: _snapshot(source))
+    monkeypatch.setattr(main, "validate_database_constraints", lambda *_args, **_kwargs: {})
     request = main.ConnectionRequest(
         host=source["host"], port=source["port"], database=source["database"],
         username="readonly", password="secret",
@@ -89,3 +90,15 @@ def test_scan_promotes_legacy_snapshot_cache_before_reuse(monkeypatch, tmp_path)
 
     assert result["index_reused"] is True
     assert store.get_database_index(source)["snapshot_id"] == snapshot_id
+
+
+def test_catalog_cache_reuse_requires_change_tracking_for_every_user_table():
+    assert main._has_complete_change_tracking(_snapshot({"host": "sql01"})) is True
+
+    incomplete = _snapshot({"host": "sql01"})
+    incomplete["catalog"]["change_tracking"][0]["tracked_table_count"] = 0
+    assert main._has_complete_change_tracking(incomplete) is False
+
+    disabled = _snapshot({"host": "sql01"})
+    disabled["catalog"]["change_tracking"][0]["current_version"] = None
+    assert main._has_complete_change_tracking(disabled) is False

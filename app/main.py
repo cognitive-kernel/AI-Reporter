@@ -85,6 +85,15 @@ def _update_scan_job(job_id, event):
             key: value for key, value in event.items()
             if key not in {"table_queue", "current_table"}
         })
+        message = event.get("message")
+        if message:
+            job.setdefault("events", []).append({
+                "stage": event.get("stage", job.get("stage")),
+                "message": str(message)[:500],
+                "event_type": event.get("event_type", "progress"),
+                "updated": __import__("time").time(),
+            })
+            job["events"] = job["events"][-250:]
         job["checked_table_count"] = len(job.get("checked_tables", []))
         job["remaining_table_count"] = len(job.get("remaining_tables", []))
         job["updated"] = __import__("time").time()
@@ -129,7 +138,7 @@ def _start_scan_job(runner):
             "job_id": job_id, "status": "queued", "stage": "queued",
             "checked_tables": [], "remaining_tables": [],
             "checked_table_count": 0, "remaining_table_count": 0,
-            "total_tables": 0, "updated": __import__("time").time(),
+            "total_tables": 0, "events": [], "updated": __import__("time").time(),
         }
     threading.Thread(
         target=_run_scan_job, args=(job_id, runner), daemon=True,
@@ -359,11 +368,22 @@ def _build_semantic_map_with_inference(connection, profile, snapshot, progress_c
         )
 
     from app.analysis.semantic_map import build_semantic_map
+    source_identity = snapshot.get("source") or {}
+    def load_checkpoint(unit_key, fingerprint):
+        return store.get_analysis_checkpoint(
+            source_identity, "concept_inference_batch", unit_key, fingerprint
+        )
+    def save_checkpoint(unit_key, fingerprint, payload):
+        store.save_analysis_checkpoint(
+            source_identity, "concept_inference_batch", unit_key, fingerprint, payload
+        )
     semantic_map = build_semantic_map(
         profile, snapshot,
         ollama=ollama if ollama_status.get("available") else None,
         model=scan_model,
         progress_callback=progress_callback,
+        checkpoint_load=load_checkpoint,
+        checkpoint_save=save_checkpoint,
     )
     concept_evidence = semantic_map.get("business_concept_evidence") or {}
     validation = {
@@ -374,6 +394,13 @@ def _build_semantic_map_with_inference(connection, profile, snapshot, progress_c
         "status": "not_required",
     }
     if concept_evidence.get("hypothesis_count", 0):
+        if progress_callback:
+            progress_callback({
+                "stage": "independent_hypothesis_validation",
+                "event_type": "validation_started",
+                "message": f"آزمایش مستقل {concept_evidence.get('hypothesis_count', 0)} فرضیه با کوئری‌های تجمیعی فقط‌خواندنی آغاز شد",
+                "status": "running",
+            })
         try:
             from app.analysis.business_concept_validator import validate_business_concept_candidates
             validation = validate_business_concept_candidates(
@@ -382,6 +409,13 @@ def _build_semantic_map_with_inference(connection, profile, snapshot, progress_c
                 max_candidates=100, max_elapsed_seconds=180,
             )
             concept_evidence["independent_validation"] = validation
+            if progress_callback:
+                progress_callback({
+                    "stage": "independent_hypothesis_validation",
+                    "event_type": "validation_completed",
+                    "message": f"آزمایش مستقل پایان یافت؛ {validation.get('candidate_count', 0)} فرضیه بررسی شد، {validation.get('validated_concept_count', 0)} مورد دارای شواهد آماری بود",
+                    "status": "running",
+                })
             validation_by_key = {
                 (str(item.get("concept")), str(item.get("table_id"))): item
                 for item in validation.get("results", [])
@@ -435,6 +469,20 @@ def _catalog_fingerprint(snapshot):
     catalog = (snapshot or {}).get("catalog") or {}
     encoded = json.dumps(catalog, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _has_complete_change_tracking(snapshot):
+    """Only trust a no-reprofile cache hit when SQL Server tracks every user table."""
+    rows = ((snapshot or {}).get("catalog") or {}).get("change_tracking") or []
+    if not rows or not isinstance(rows[0], dict):
+        return False
+    state = rows[0]
+    try:
+        tracked = int(state.get("tracked_table_count") or 0)
+        total = int(state.get("user_table_count") or 0)
+    except (TypeError, ValueError):
+        return False
+    return state.get("current_version") is not None and tracked == total
 
 
 def _persist_database_index(source, snapshot_id, profile, semantic_map):
@@ -672,11 +720,8 @@ def health():
 @app.post("/api/database/scan")
 def scan_database(request: ConnectionRequest):
     source_identity = _database_identity(request)
-    if not request.force_rebuild:
-        cached = _cached_scan_response(source_identity)
-        if cached is not None:
-            _scan_progress({"stage": "local_index_reused", "status": "completed"})
-            return cached
+    if request.force_rebuild:
+        store.clear_analysis_checkpoints(source_identity)
     connection = None
     scan_stage = "connect"
     try:
@@ -690,6 +735,17 @@ def scan_database(request: ConnectionRequest):
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(request)
+        if not request.force_rebuild:
+            active_index = store.get_database_index(source_identity)
+            if (_has_complete_change_tracking(snapshot) and active_index
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
+                cached = _cached_scan_response(source_identity)
+                if cached is not None:
+                    _scan_progress({
+                        "stage": "local_index_reused", "status": "completed",
+                        "message": "ساختار دیتابیس تغییر نکرده است؛ ایندکس محلی معتبر بازیابی شد و استنتاج تکرار نشد",
+                    })
+                    return cached
         # Complete profiling and semantic indexing before publishing a snapshot;
         # a failed scan must not leave a seemingly usable partial snapshot.
         scan_stage = "data_profiling"
@@ -819,11 +875,8 @@ def scan_registered_source(source_id: str, force_rebuild: bool = False):
     if source_profile is None:
         raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
     source_identity = _database_identity(source_profile)
-    if not force_rebuild:
-        cached = _cached_scan_response(source_identity)
-        if cached is not None:
-            _scan_progress({"stage": "local_index_reused", "status": "completed"})
-            return cached
+    if force_rebuild:
+        store.clear_analysis_checkpoints(source_identity)
     profile, credentials = _registered_source_credentials(source_id)
     connection = None
     try:
@@ -835,6 +888,17 @@ def scan_registered_source(source_id: str, force_rebuild: bool = False):
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(profile)
+        if not force_rebuild:
+            active_index = store.get_database_index(source_identity)
+            if (_has_complete_change_tracking(snapshot) and active_index
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
+                cached = _cached_scan_response(source_identity)
+                if cached is not None:
+                    _scan_progress({
+                        "stage": "local_index_reused", "status": "completed",
+                        "message": "ساختار دیتابیس تغییر نکرده است؛ ایندکس محلی معتبر بازیابی شد و استنتاج تکرار نشد",
+                    })
+                    return cached
         _scan_progress({"stage": "data_profiling", "status": "running"})
         profile_data = _profile_database(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions

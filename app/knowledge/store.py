@@ -517,3 +517,70 @@ class KnowledgeStore:
                 "DELETE FROM database_indexes WHERE database_key=?", (database_key,)
             )
             return cursor.rowcount == 1
+
+
+    def get_analysis_checkpoint(self, source, stage, unit_key, fingerprint):
+        """Load a completed unit only when its input fingerprint still matches."""
+        database_key = self._database_key(source)
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            row = db.execute(
+                "SELECT payload FROM analysis_checkpoints WHERE database_key=? "
+                "AND stage=? AND unit_key=? AND fingerprint=? AND status='completed'",
+                (database_key, str(stage), str(unit_key), str(fingerprint)),
+            ).fetchone()
+        return json.loads(row[0]) if row else None
+
+    def save_analysis_checkpoint(
+        self, source, stage, unit_key, fingerprint, payload, status="completed",
+    ):
+        """Atomically persist one completed analysis unit for crash-safe resume."""
+        database_key = self._database_key(source)
+        serialized = self._json(payload)
+        if len(serialized.encode("utf-8")) > 16 * 1024 * 1024:
+            raise ValueError("Analysis checkpoint exceeds the 16 MiB safety limit")
+        if status not in {"completed", "failed", "in_progress"}:
+            raise ValueError("Unsupported analysis checkpoint status")
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            db.execute(
+                "INSERT INTO analysis_checkpoints(database_key,stage,unit_key,fingerprint,"
+                "payload,status,updated_at) VALUES(?,?,?,?,?,?,?) "
+                "ON CONFLICT(database_key,stage,unit_key) DO UPDATE SET "
+                "fingerprint=excluded.fingerprint,payload=excluded.payload,"
+                "status=excluded.status,updated_at=excluded.updated_at",
+                (database_key, str(stage), str(unit_key), str(fingerprint),
+                 serialized, status, now),
+            )
+
+    def clear_analysis_checkpoints(self, source, stage=None):
+        """Invalidate checkpoints for one database, optionally for one stage."""
+        database_key = self._database_key(source)
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            if stage is None:
+                cursor = db.execute(
+                    "DELETE FROM analysis_checkpoints WHERE database_key=?", (database_key,)
+                )
+            else:
+                cursor = db.execute(
+                    "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=?",
+                    (database_key, str(stage)),
+                )
+            return cursor.rowcount

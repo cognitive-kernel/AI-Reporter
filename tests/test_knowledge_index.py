@@ -54,3 +54,29 @@ def test_database_index_can_be_explicitly_invalidated_without_deleting_snapshots
     assert store.get_database_index(source) is None
     assert store.get_snapshot_record(snapshot_id)["snapshot"]["source"] == source
     assert store.delete_database_index(source) is False
+
+
+def test_analysis_checkpoints_are_persistent_scoped_and_fingerprint_aware(tmp_path):
+    path = tmp_path / "knowledge.sqlite3"
+    source = {"host": "sql01", "port": 1433, "database": "Warehouse"}
+    other = {"host": "sql02", "port": 1433, "database": "Warehouse"}
+    store = KnowledgeStore(path)
+    store.save_analysis_checkpoint(
+        source, "concept_inference_batch", "batch-000001", "fingerprint-a",
+        [{"concept": "observed record family"}],
+    )
+
+    reopened = KnowledgeStore(path)
+    assert reopened.get_analysis_checkpoint(
+        source, "concept_inference_batch", "batch-000001", "fingerprint-a"
+    ) == [{"concept": "observed record family"}]
+    assert reopened.get_analysis_checkpoint(
+        source, "concept_inference_batch", "batch-000001", "fingerprint-b"
+    ) is None
+    assert reopened.get_analysis_checkpoint(
+        other, "concept_inference_batch", "batch-000001", "fingerprint-a"
+    ) is None
+    assert reopened.clear_analysis_checkpoints(source, "concept_inference_batch") == 1
+    assert reopened.get_analysis_checkpoint(
+        source, "concept_inference_batch", "batch-000001", "fingerprint-a"
+    ) is None
