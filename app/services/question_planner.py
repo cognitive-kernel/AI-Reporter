@@ -60,7 +60,7 @@ def build_question_plan_messages(question, context):
                 "Use the supplied catalog evidence to decide whether a question is answerable "
                 "from the local index or needs live data. "
                 "Return only one JSON object with keys action, confidence, semantic_operation, "
-                "catalog_request, search_stored_values, include_document_lifecycle, "
+                "required_aggregates, catalog_request, search_stored_values, include_document_lifecycle, "
                 "clarifying_question, and rationale. confidence must be from 0 to 1. "
                 "semantic_operation must be one of: unknown, lookup, list, count, sum, "
                 "average, minimum, maximum, grouped_count, grouped_sum, grouped_average, "
@@ -101,6 +101,17 @@ def parse_question_plan(value):
     semantic_operation = str(value.get("semantic_operation") or "unknown").strip().casefold()
     if semantic_operation not in SEMANTIC_OPERATIONS:
         semantic_operation = "unknown"
+    required_aggregates = value.get("required_aggregates") or []
+    if (
+        not isinstance(required_aggregates, list)
+        or len(required_aggregates) > 5
+        or any(
+            str(item).upper() not in {"COUNT", "SUM", "AVG", "MIN", "MAX"}
+            for item in required_aggregates
+        )
+    ):
+        raise QuestionPlanError("question_plan_aggregates_invalid")
+    required_aggregates = sorted({str(item).upper() for item in required_aggregates})
 
     search_stored_values = value.get("search_stored_values", False)
     include_document_lifecycle = value.get("include_document_lifecycle", False)
@@ -153,6 +164,7 @@ def parse_question_plan(value):
         "action": action,
         "confidence": confidence,
         "semantic_operation": semantic_operation,
+        "required_aggregates": required_aggregates,
         "catalog_request": normalized_request,
         "search_stored_values": search_stored_values,
         "include_document_lifecycle": include_document_lifecycle,
