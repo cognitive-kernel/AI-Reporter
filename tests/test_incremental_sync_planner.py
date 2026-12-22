@@ -56,7 +56,7 @@ def _profile(count=2):
     }
 
 
-def _state(tables=None, version=10):
+def _state(tables=None, version=20):
     tables = tables or [
         {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
          "min_valid_version": 1},
@@ -172,7 +172,7 @@ def test_incremental_plan_separates_changed_new_deleted_and_unchanged_tables():
     ("previous_profile_incomplete", _snapshot(), _state(),
      {**_profile(), "truncated": True}),
     ("change_tracking_checkpoint_expired",
-     _snapshot(tables=[
+     _snapshot(version=10, tables=[
          {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
           "min_valid_version": 12},
          {"schema_name": "dbo", "table_name": "Customers", "object_id": 20,
