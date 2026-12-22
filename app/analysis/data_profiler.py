@@ -170,7 +170,7 @@ _DEEP_PROFILE_TABLE_FIELDS = (
 def deep_profile_table_key(schema, table):
     """Return an unambiguous key for arbitrary SQL Server schema/table identifiers."""
     return json.dumps(
-        [str(schema or ""), str(table or "")],
+        [str(schema or "").strip().casefold(), str(table or "").strip().casefold()],
         ensure_ascii=False, separators=(",", ":"),
     )
 
