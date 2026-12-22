@@ -235,3 +235,28 @@ def test_module_or_trigger_changes_force_full_refresh():
         current, previous, _state(), _profile(), set(),
     )
     assert plan == {"mode": "full", "reason": "database_module_metadata_changed"}
+
+
+def test_planner_rejects_checkpoint_catalog_fingerprint_mismatch():
+    previous = _snapshot()
+    state = _state()
+    state["catalog_fingerprint"] = "0" * 64
+    plan = build_incremental_plan(
+        _snapshot(version=20), previous, state, _profile(), set(),
+    )
+    assert plan == {
+        "mode": "full",
+        "reason": "checkpoint_catalog_fingerprint_mismatch",
+    }
+
+
+def test_planner_fails_closed_when_change_tracking_metadata_is_unavailable():
+    current = _snapshot(version=20)
+    current["unavailable"] = ["change_tracking_tables"]
+    plan = build_incremental_plan(
+        current, _snapshot(), _state(), _profile(), set(),
+    )
+    assert plan == {
+        "mode": "full",
+        "reason": "change_tracking_unavailable_or_incomplete",
+    }
