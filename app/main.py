@@ -1500,6 +1500,19 @@ def run_limited_concept_inference(request: ConceptInferenceRequest):
             max_batches=request.max_inference_batches,
         )
         evidence = semantic_map.get("business_concept_evidence") or {}
+        if evidence.get("status") in {"completed", "partial"}:
+            from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+            semantic_map_version = (
+                f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+            )
+            store.save_cached_analysis(
+                snapshot_record["id"], "semantic_map",
+                semantic_map_version, semantic_map,
+            )
+            _persist_database_index(
+                _database_identity(request), snapshot_record["id"],
+                profile, semantic_map,
+            )
         return {
             "snapshot_id": snapshot_record["id"],
             "inference": _public_business_concept_evidence(evidence),
