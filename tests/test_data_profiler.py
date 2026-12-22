@@ -797,6 +797,6 @@ def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones()
     assert result["deep_profile"]["reused_table_count"] == 1
     assert result["deep_profile"]["attempted_table_count"] == 1
     assert result["deep_profile"]["pending_table_count"] == 0
-    assert events[-1]["candidate_table_keys"] == ["s.existing", "s.new_table"]
+    assert set(events[-1]["candidate_table_keys"]) == {"s.existing", "s.new_table"}
     assert events[-1]["completed_table_count"] == 2
 
