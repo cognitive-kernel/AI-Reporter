@@ -167,6 +167,11 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
             return None
 
     ollama = FakeOllama([
+        _question_plan(
+            action="document_lifecycle",
+            semantic_operation="list",
+            include_document_lifecycle=True,
+        ),
         json.dumps({"sql": "SELECT A1 AS id FROM dbo.Orders", "explanation": ""}),
         "one row",
     ])
@@ -174,7 +179,6 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
 
     from app.analysis import document_lifecycle
 
-    assert DatabaseAssistant._asks_document_lifecycle("چرخه وضعیت اسناد")
     assert DatabaseAssistant._ollama_endpoint_is_loopback(ollama)
     live_status_calls = []
 
@@ -229,7 +233,7 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
         ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
     ).answer(FakeConnection(), "چرخه وضعیت اسناد", snapshot)
 
-    prompt = json.dumps(ollama.messages[0], ensure_ascii=False)
+    prompt = json.dumps(ollama.messages[1], ensure_ascii=False)
     assert result["answer"] == "one row"
     assert len(live_status_calls) == 1
     assert live_status_calls[0]["lifecycle"]["candidate_count"] == 1
@@ -408,16 +412,14 @@ def test_assistant_rejects_model_generated_mutation():
 
 
 
-def test_table_discovery_intent_does_not_depend_on_business_vocabulary():
-    assert DatabaseAssistant._asks_table_discovery("اسم جدول فروش چیه؟") is True
-    assert DatabaseAssistant._asks_table_discovery("which table stores transactions?") is True
-    assert DatabaseAssistant._asks_table_discovery(
-        "identify tables related to an unfamiliar operational concept"
-    ) is True
-    assert DatabaseAssistant._asks_table_discovery(
-        "شناسایی جدول‌های مرتبط با یک مفهوم ناشناخته"
-    ) is True
-    assert DatabaseAssistant._asks_table_discovery("show me sales totals") is False
+def test_question_plan_can_select_semantic_discovery_without_phrase_matching():
+    from app.services.question_planner import parse_question_plan
+
+    plan = parse_question_plan(json.loads(_question_plan(
+        action="semantic_discovery", semantic_operation="lookup",
+    )))
+    assert plan["action"] == "semantic_discovery"
+    assert plan["semantic_operation"] == "lookup"
 
 
 def test_discovery_resolves_anonymous_model_table_id_after_analysis():
@@ -638,79 +640,82 @@ def test_discovery_runs_read_only_business_concept_validation():
 
 
 
-def test_explicit_first_twenty_table_names_uses_catalog_without_semantic_discovery():
+def test_model_selected_catalog_listing_uses_saved_snapshot():
+    from app.services.catalog_query import execute_catalog_query
+
     snapshot = {"catalog": {"table_details": [
         {"schema_name": "z_schema", "table_name": "ZTable"},
         {"schema_name": "dbo", "table_name": "TableB"},
         {"schema_name": "dbo", "table_name": "TableA"},
     ]}}
-
-    result = DatabaseAssistant._answer_table_list("20 جدول اول دیتابیس رو اسمشون رو بده", snapshot)
-
+    result = execute_catalog_query(
+        {"collection": "tables", "operation": "list", "filters": {}, "limit": 20},
+        snapshot,
+    )
     assert result["data"]["returned_count"] == 3
-    assert [item["qualified_name"] for item in result["data"]["tables"]] == [
-        "[dbo].[TableA]", "[dbo].[TableB]", "[z_schema].[ZTable]",
+    assert [item["table_name"] for item in result["data"]["rows"]] == [
+        "ZTable", "TableB", "TableA",
     ]
-    assert result["sql"] is None
-    assert "semantic" not in result["data"]["source"]
+    assert result["data"]["source"] == "saved_database_catalog"
 
 
-def test_explicit_table_list_parses_persian_digit_and_caps_requested_limit():
+def test_model_selected_catalog_listing_caps_requested_limit():
+    from app.services.catalog_query import execute_catalog_query
+
     snapshot = {"catalog": {"table_details": [
         {"schema_name": "dbo", "table_name": f"T{i:03d}"} for i in range(1, 31)
     ]}}
+    result = execute_catalog_query(
+        {"collection": "tables", "operation": "list", "filters": {}, "limit": 500},
+        snapshot,
+    )
+    assert result["data"]["returned_count"] == 30
+    assert result["data"]["rows"][0]["table_name"] == "T001"
+    assert result["data"]["rows"][-1]["table_name"] == "T030"
 
-    result = DatabaseAssistant._answer_table_list("۲۰ جدول اول", snapshot)
 
-    assert result["data"]["returned_count"] == 20
-    assert result["data"]["tables"][0]["table"] == "T001"
-    assert result["data"]["tables"][-1]["table"] == "T020"
-
-
-def test_aggregate_intent_requires_sql_aggregate_and_grouping():
+def test_model_selected_aggregate_requires_sql_aggregate_and_grouping():
+    plan = {"semantic_operation": "sum", "required_aggregates": ["SUM"]}
     with pytest.raises(AssistantError, match="SUM"):
-        DatabaseAssistant._validate_report_intent(
-            "مجموع مبلغ فروش", "SELECT TOP 500 Amount FROM dbo.T1"
+        DatabaseAssistant._validate_report_semantics(
+            plan, {"operation": "sum"}, "SELECT TOP 500 Amount FROM dbo.T1"
         )
+
+    grouped_plan = {
+        "semantic_operation": "grouped_sum", "required_aggregates": ["SUM"],
+    }
     with pytest.raises(AssistantError, match="GROUP BY"):
-        DatabaseAssistant._validate_report_intent(
-            "مجموع فروش به تفکیک ماه",
+        DatabaseAssistant._validate_report_semantics(
+            grouped_plan, {"operation": "grouped_sum"},
             "SELECT SUM(Amount) AS Total FROM dbo.T1",
         )
-    DatabaseAssistant._validate_report_intent(
-        "مجموع فروش به تفکیک ماه",
+    DatabaseAssistant._validate_report_semantics(
+        grouped_plan, {"operation": "grouped_sum"},
         "SELECT MONTH(DocumentDate) AS Month, SUM(Amount) AS Total "
         "FROM dbo.T1 GROUP BY MONTH(DocumentDate)",
     )
 
 
-
-
-def test_aggregate_validator_requires_the_requested_aggregate_function():
+def test_model_selected_aggregate_requires_all_requested_functions():
+    plan = {
+        "semantic_operation": "comparison",
+        "required_aggregates": ["COUNT", "SUM"],
+    }
     with pytest.raises(AssistantError, match="COUNT"):
-        DatabaseAssistant._validate_report_intent(
-            "تعداد سفارش‌ها", "SELECT SUM(Amount) AS Total FROM dbo.T1"
+        DatabaseAssistant._validate_report_semantics(
+            plan, {"operation": "comparison"},
+            "SELECT SUM(Amount) AS Total FROM dbo.T1",
         )
-    with pytest.raises(AssistantError, match="AVG"):
-        DatabaseAssistant._validate_report_intent(
-            "میانگین مبلغ سفارش‌ها", "SELECT SUM(Amount) AS Total FROM dbo.T1"
-        )
-    DatabaseAssistant._validate_report_intent(
-        "تعداد سفارش‌ها", "SELECT COUNT(*) AS Total FROM dbo.T1"
-    )
-    DatabaseAssistant._validate_report_intent(
-        "میانگین تعداد سفارش‌ها",
-        "SELECT AVG(Quantity) AS AverageQuantity FROM dbo.T1",
-    )
-    DatabaseAssistant._validate_report_intent(
-        "تعداد و مجموع مبلغ سفارش‌ها",
+    DatabaseAssistant._validate_report_semantics(
+        plan, {"operation": "comparison"},
         "SELECT COUNT(*) AS Orders, SUM(Amount) AS Total FROM dbo.T1",
     )
 
 
-def test_detail_report_is_not_forced_to_use_aggregate_sql():
-    DatabaseAssistant._validate_report_intent(
-        "فهرست فاکتورهای امروز",
+def test_model_selected_detail_report_is_not_forced_to_use_aggregate_sql():
+    DatabaseAssistant._validate_report_semantics(
+        {"semantic_operation": "list", "required_aggregates": []},
+        {"operation": "list"},
         "SELECT InvoiceNo, DocumentDate FROM dbo.T1",
     )
 
