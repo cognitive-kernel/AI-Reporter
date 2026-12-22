@@ -330,7 +330,7 @@ def test_concept_inference_retries_once_when_model_returns_invalid_structure():
     assert result["status"] == "completed"
     assert len(client.messages) == 2
     assert any(event.get("event_type") == "batch_retry" for event in events)
-    assert "required JSON schema" in client.messages[1][-1]["content"]
+    assert "top-level hypotheses array" in client.messages[1][-1]["content"]
 
 
 def test_concept_inference_progress_reports_batch_duration_and_eta():
