@@ -526,3 +526,70 @@ def test_scan_rejects_unbounded_inference_override(client):
     })
 
     assert response.status_code == 422
+
+
+
+def test_limited_concept_inference_reuses_persisted_profile_without_full_scan(
+    client, monkeypatch,
+):
+    source = {"host": "sql01", "port": 1433, "database": "Reporting"}
+    snapshot = {"source": source, "catalog": {"table_details": []}}
+    snapshot_id = main.store.save_snapshot(snapshot)
+    profile = {"method": main.DataProfiler.VERSION, "tables": [{"table_id": "T1"}]}
+    main.store.save_cached_analysis(
+        snapshot_id, "table_profile", main.DataProfiler.VERSION, profile
+    )
+
+    class FakeConnection:
+        closed = False
+
+        def close(self):
+            self.closed = True
+
+    connection = FakeConnection()
+    monkeypatch.setattr(main, "connect", lambda credentials: connection)
+    observed = {}
+
+    def fake_inference(conn, cached_profile, cached_snapshot, **kwargs):
+        observed["profile"] = cached_profile
+        observed["snapshot"] = cached_snapshot
+        observed.update(kwargs)
+        return {
+            "business_concept_evidence": {
+                "status": "partial",
+                "model": "qwen3:8b",
+                "hypothesis_count": 0,
+                "available_batch_count": 1847,
+                "processed_batch_count": 1,
+                "selection": {"full_profile_coverage": False},
+            }
+        }, {"status": "not_required"}
+
+    monkeypatch.setattr(main, "_build_semantic_map_with_inference", fake_inference)
+    response = client.post("/api/database/concept-inference", json={
+        **source,
+        "username": "reader",
+        "password": "test-password",
+        "max_inference_batches": 1,
+    })
+
+    assert response.status_code == 200
+    assert observed["profile"] == profile
+    assert observed["snapshot"] == snapshot
+    assert observed["max_batches"] == 1
+    assert response.json()["inference"]["processed_batch_count"] == 1
+    assert response.json()["inference"]["available_batch_count"] == 1847
+    assert connection.closed is True
+
+
+def test_limited_concept_inference_rejects_missing_saved_profile(client):
+    response = client.post("/api/database/concept-inference", json={
+        "host": "sql01",
+        "port": 1433,
+        "database": "Missing",
+        "username": "reader",
+        "password": "test-password",
+        "max_inference_batches": 1,
+    })
+
+    assert response.status_code == 409
