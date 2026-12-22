@@ -523,23 +523,31 @@ def test_semantic_inference_reuses_unchanged_batches_after_table_changes():
 
 def test_inference_retries_hypotheses_with_invalid_references_and_reports_diagnostics():
     class RepairingReferencesOllama(CaptureOllama):
-        def chat(self, model, messages, **kwargs):
+        def chat_with_metadata(self, model, messages, **kwargs):
             self.messages.append(messages)
             self.options.append(kwargs)
-            if len(self.messages) == 1:
-                return json.dumps({"hypotheses": [{
+            content = (
+                json.dumps({"hypotheses": [{
                     "concept": "ledger amount",
                     "table_id": "T404",
                     "column_ids": ["T404:C0001"],
                     "reason": "invalid table reference",
                 }]})
-            return json.dumps({"hypotheses": [{
-                "concept": "ledger amount",
-                "table_id": "T00001",
-                "column_ids": ["T00001:C0001"],
-                "reason": "observed numeric distribution",
-                "confidence": "medium",
-            }]})
+                if len(self.messages) == 1 else
+                json.dumps({"hypotheses": [{
+                    "concept": "ledger amount",
+                    "table_id": "T00001",
+                    "column_ids": ["T00001:C0001"],
+                    "reason": "observed numeric distribution",
+                    "confidence": "medium",
+                }]})
+            )
+            return {
+                "content": content,
+                "done_reason": "stop",
+                "prompt_eval_count": 100 if len(self.messages) == 1 else 120,
+                "eval_count": 50 if len(self.messages) == 1 else 60,
+            }
 
     client = RepairingReferencesOllama("")
     events = []
@@ -551,6 +559,8 @@ def test_inference_retries_hypotheses_with_invalid_references_and_reports_diagno
     assert result["hypothesis_count"] == 1
     assert result["rejected_hypothesis_count"] == 1
     assert result["rejection_reasons"]["unknown_table_id"] == 1
+    assert result["prompt_eval_token_count"] == 220
+    assert result["response_eval_token_count"] == 110
     assert len(client.messages) == 2
     assert "unknown_table_id" in client.messages[1][-1]["content"]
     completed = next(
