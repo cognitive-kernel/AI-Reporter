@@ -706,11 +706,8 @@ def health():
 @app.post("/api/database/scan")
 def scan_database(request: ConnectionRequest):
     source_identity = _database_identity(request)
-    if not request.force_rebuild:
-        cached = _cached_scan_response(source_identity)
-        if cached is not None:
-            _scan_progress({"stage": "local_index_reused", "status": "completed"})
-            return cached
+    if request.force_rebuild:
+        store.clear_analysis_checkpoints(source_identity)
     connection = None
     scan_stage = "connect"
     try:
@@ -724,6 +721,16 @@ def scan_database(request: ConnectionRequest):
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(request)
+        if not request.force_rebuild:
+            active_index = store.get_database_index(source_identity)
+            if active_index and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot):
+                cached = _cached_scan_response(source_identity)
+                if cached is not None:
+                    _scan_progress({
+                        "stage": "local_index_reused", "status": "completed",
+                        "message": "ساختار دیتابیس تغییر نکرده است؛ ایندکس محلی معتبر بازیابی شد و استنتاج تکرار نشد",
+                    })
+                    return cached
         # Complete profiling and semantic indexing before publishing a snapshot;
         # a failed scan must not leave a seemingly usable partial snapshot.
         scan_stage = "data_profiling"
@@ -853,11 +860,8 @@ def scan_registered_source(source_id: str, force_rebuild: bool = False):
     if source_profile is None:
         raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
     source_identity = _database_identity(source_profile)
-    if not force_rebuild:
-        cached = _cached_scan_response(source_identity)
-        if cached is not None:
-            _scan_progress({"stage": "local_index_reused", "status": "completed"})
-            return cached
+    if force_rebuild:
+        store.clear_analysis_checkpoints(source_identity)
     profile, credentials = _registered_source_credentials(source_id)
     connection = None
     try:
@@ -869,6 +873,16 @@ def scan_registered_source(source_id: str, force_rebuild: bool = False):
             connection, snapshot, timeout=settings.sql_query_timeout_seconds,
         )
         snapshot["source"] = _database_identity(profile)
+        if not force_rebuild:
+            active_index = store.get_database_index(source_identity)
+            if active_index and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot):
+                cached = _cached_scan_response(source_identity)
+                if cached is not None:
+                    _scan_progress({
+                        "stage": "local_index_reused", "status": "completed",
+                        "message": "ساختار دیتابیس تغییر نکرده است؛ ایندکس محلی معتبر بازیابی شد و استنتاج تکرار نشد",
+                    })
+                    return cached
         _scan_progress({"stage": "data_profiling", "status": "running"})
         profile_data = _profile_database(connection, snapshot)
         from app.sqlserver.module_validation import validate_view_definitions
