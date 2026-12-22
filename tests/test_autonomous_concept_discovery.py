@@ -358,3 +358,39 @@ def test_concept_inference_retries_an_empty_model_response():
 
     assert result["status"] == "completed"
     assert len(client.messages) == 2
+
+def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
+    class TruncatingOllama:
+        base_url = "http://127.0.0.1:11434"
+
+        def __init__(self):
+            self.budgets = []
+
+        def chat_with_metadata(self, model, messages, **kwargs):
+            self.budgets.append(kwargs["max_output_tokens"])
+            if len(self.budgets) == 1:
+                return {
+                    "content": '{"hypotheses":',
+                    "done_reason": "length",
+                    "prompt_eval_count": 7000,
+                    "eval_count": 1024,
+                }
+            return {
+                "content": json.dumps({"hypotheses": []}),
+                "done_reason": "stop",
+                "prompt_eval_count": 7000,
+                "eval_count": 18,
+            }
+
+    client = TruncatingOllama()
+    events = []
+    result = discover_open_vocabulary_concepts(
+        _profile(), client, "qwen3:8b", progress_callback=events.append
+    )
+
+    assert result["status"] == "completed"
+    assert result["successful_batch_count"] == 1
+    assert client.budgets == [1024, 2048]
+    retry = next(event for event in events if event.get("event_type") == "batch_retry")
+    assert "ollama_concept_response_truncated_at_token_limit" in retry["message"]
+
