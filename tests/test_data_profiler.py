@@ -681,7 +681,7 @@ def test_deep_profile_checkpoint_reuses_unchanged_table_and_tracks_queue():
     )
     assert first["deep_profile"]["attempted_table_count"] == 1
     assert first["deep_profile"]["pending_table_count"] == 0
-    assert queue_events[-1]["completed_table_keys"] == ["s.opaque"]
+    assert queue_events[-1]["completed_table_keys"] == ['["s","opaque"]']
 
     second_connection = FakeConnection()
     second = DataProfiler().profile(
@@ -752,7 +752,7 @@ def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkey
 
     assert summary["budget_exhausted"] is True
     assert summary["pending_table_count"] == 1
-    assert summary["pending_table_keys"] == ["s.pending"]
+    assert summary["pending_table_keys"] == ['["s","pending"]']
     assert profile["truncated"] is True
     assert queue[-1]["pending_table_keys"] == ["s.pending"]
 
@@ -797,6 +797,6 @@ def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones()
     assert result["deep_profile"]["reused_table_count"] == 1
     assert result["deep_profile"]["attempted_table_count"] == 1
     assert result["deep_profile"]["pending_table_count"] == 0
-    assert set(events[-1]["candidate_table_keys"]) == {"s.existing", "s.new_table"}
+    assert set(events[-1]["candidate_table_keys"]) == {'["s","existing"]', '["s","new_table"]'}
     assert events[-1]["completed_table_count"] == 2
 
