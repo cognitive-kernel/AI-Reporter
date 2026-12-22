@@ -75,8 +75,12 @@ def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
                     )
                     queue_initialized = True
             persisted = dict(payload)
+            queue_status = (
+                "in_progress" if int(payload.get("pending_table_count") or 0) else "completed"
+            )
             store.save_analysis_checkpoint(
-                source, "deep_profile_queue", "queue", catalog_fingerprint, persisted
+                source, "deep_profile_queue", "queue", catalog_fingerprint, persisted,
+                status=queue_status,
             )
 
     return load, save, publish_queue if table_keys is None else None
