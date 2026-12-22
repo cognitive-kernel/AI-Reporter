@@ -601,3 +601,21 @@ def test_empty_hypothesis_array_is_distinguished_from_rejected_hypotheses():
     assert result["zero_hypothesis_batch_count"] == 1
     assert result["rejected_hypothesis_count"] == 0
     assert result["rejection_reasons"] == {}
+
+
+def test_valid_hypotheses_are_kept_when_other_column_references_are_rejected():
+    response = {"hypotheses": [{
+        "concept": "ledger amount",
+        "table_id": "T00001",
+        "column_ids": ["T00001:C0001", "T00001:C9999"],
+        "reason": "one valid and one unknown column reference",
+    }]}
+    client = CaptureOllama(json.dumps(response))
+    result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
+
+    assert result["status"] == "completed"
+    assert result["hypothesis_count"] == 1
+    assert result["hypotheses"][0]["column_ids"] == ["T00001:C0001"]
+    assert result["rejected_hypothesis_count"] == 1
+    assert result["rejection_reasons"]["unknown_column_id"] == 1
+    assert len(client.messages) == 1
