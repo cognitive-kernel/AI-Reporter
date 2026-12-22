@@ -579,6 +579,17 @@ def test_limited_concept_inference_reuses_persisted_profile_without_full_scan(
     assert observed["max_batches"] == 1
     assert response.json()["inference"]["processed_batch_count"] == 1
     assert response.json()["inference"]["available_batch_count"] == 1847
+    cached_semantic_map = main.store.get_cached_analysis(
+        snapshot_id, "semantic_map",
+        f"{main.semantic_map.VERSION}:{profile['method']}"
+        if hasattr(main, "semantic_map") else
+        f"semantic_map_v9:{profile['method']}",
+    )
+    assert cached_semantic_map is not None
+    assert cached_semantic_map["business_concept_evidence"]["status"] == "partial"
+    saved_index = main.store.get_database_index(source)
+    assert saved_index is not None
+    assert saved_index["snapshot_id"] == snapshot_id
     assert connection.closed is True
 
 
