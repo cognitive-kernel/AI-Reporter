@@ -10,7 +10,7 @@ import json
 def quote_identifier(value):
     """Quote one SQL Server identifier; never accept an arbitrary SQL fragment."""
     value = str(value or "")
-    if not value or any(char in value for char in "\\x00\\r\\n"):
+    if not value or any(char in value for char in "\x00\r\n"):
         raise ValueError("Invalid SQL Server identifier")
     return "[" + value.replace("]", "]]") + "]"
 
