@@ -266,6 +266,15 @@ def test_data_report_requires_manual_scan_when_local_profile_is_missing():
     assert len(ollama.messages) == 1
 
 
+def test_question_planner_accepts_default_model_action():
+    assistant = DatabaseAssistant(FakeOllama([]), "local-model")
+    plan = assistant._plan_question(
+        "show orders", "{}", _snapshot(), None, [], OpaqueCatalog(_snapshot()),
+    )
+    assert plan["action"] == "data_report"
+    assert plan["confidence"] == 0.99
+
+
 def test_assistant_generates_executes_and_summarizes_select():
     ollama = FakeOllama(['{"sql":"SELECT id FROM dbo.Orders","explanation":""}', "تعداد یک رکورد"])
     connection = FakeConnection()
