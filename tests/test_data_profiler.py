@@ -657,6 +657,7 @@ def test_deep_profile_pass_has_no_fixed_24_table_ceiling_when_budget_allows():
     assert deep["truncated"] is False
     assert all(item["deep_profile_status"] == "sampled" for item in result["tables"])
 
+
 def test_deep_profile_checkpoint_reuses_unchanged_table_and_tracks_queue():
     connection = FakeConnection()
     snapshot = {"catalog": {
@@ -694,6 +695,7 @@ def test_deep_profile_checkpoint_reuses_unchanged_table_and_tracks_queue():
     assert len(second_connection.fake_cursor.sql) == 1
 
 
+
 def test_deep_profile_checkpoint_fingerprint_invalidates_changed_table():
     connection = FakeConnection()
     snapshot = {"catalog": {
@@ -726,6 +728,7 @@ def test_deep_profile_checkpoint_fingerprint_invalidates_changed_table():
     assert refreshed["deep_profile"]["attempted_table_count"] == 1
 
 
+
 def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkeypatch):
     from app.analysis.data_profiler import DataProfiler
 
@@ -752,6 +755,7 @@ def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkey
     assert summary["pending_table_keys"] == ["s.pending"]
     assert profile["truncated"] is True
     assert queue[-1]["pending_table_keys"] == ["s.pending"]
+
 
 def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones():
     base = {"catalog": {
