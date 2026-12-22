@@ -733,6 +733,7 @@ def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkey
     monkeypatch.setattr("app.analysis.data_profiler.time.monotonic", lambda: next(ticks))
     profile = {"tables": [{
         "schema": "s", "table": "pending", "table_id": "T00001",
+        "sampled_rows": 8,
         "columns": [{
             "column": "x", "data_type": "decimal",
             "sample_non_null_count": 8, "sample_distinct_count": 8,
