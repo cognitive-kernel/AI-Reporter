@@ -138,6 +138,69 @@ def test_live_ollama_and_sql_assistant_end_to_end(live_sql, record_property):
 
 
 
+
+def test_live_ollama_concept_inference_uses_real_profile_evidence(live_sql, record_property):
+    connection, snapshot = live_sql
+    _required_environment()
+    client = OllamaClient(
+        os.environ["AI_REPORTER_OLLAMA_URL"],
+        timeout=int(os.getenv("AI_REPORTER_OLLAMA_TIMEOUT", "120")),
+    )
+    model = os.environ["AI_REPORTER_OLLAMA_MODEL"]
+    health = client.health()
+    assert health["available"] is True
+    installed = {
+        item.get("name") for item in health.get("models", [])
+        if isinstance(item, dict)
+    }
+    assert model in installed
+
+    profile = DataProfiler(sample_rows=8, max_tables=12).profile(connection, snapshot)
+    if not profile["tables"]:
+        pytest.skip("The target database has no visible user tables")
+
+    inference = discover_business_concepts(
+        profile, snapshot, ollama=client, model=model, max_batches=2,
+    )
+    assert inference["raw_values_disclosed"] is False
+    assert inference["processed_batch_count"] <= 2
+    assert inference["successful_batch_count"] == inference["processed_batch_count"], (
+        inference.get("errors")
+    )
+    assert inference["status"] in {"completed", "partial"}
+
+    valid_tables = {
+        str(table["table_id"]): {
+            f"{table['table_id']}:C{index:04d}"
+            for index, column in enumerate(table.get("columns", []), start=1)
+            if isinstance(column, dict)
+        }
+        for table in profile["tables"]
+        if isinstance(table, dict) and table.get("table_id")
+    }
+    for hypothesis in inference.get("hypotheses", []):
+        table_id = str(hypothesis.get("table_id") or "")
+        assert table_id in valid_tables
+        assert set(hypothesis.get("column_ids") or []).issubset(valid_tables[table_id])
+        assert hypothesis.get("validated_business_meaning") is False
+
+    validation = {"results": [], "raw_values_disclosed": False}
+    if inference.get("hypothesis_count"):
+        validation = validate_business_concept_candidates(
+            connection, inference, profile, snapshot,
+            timeout=20, max_candidates=10,
+        )
+        assert validation["raw_values_disclosed"] is False
+        for item in validation["results"]:
+            assert item.get("validated_business_meaning") is False
+
+    record_property("model", model)
+    record_property("inference_status", inference["status"])
+    record_property("processed_batches", inference["processed_batch_count"])
+    record_property("hypothesis_count", inference["hypothesis_count"])
+    record_property("validation_result_count", len(validation.get("results", [])))
+
+
 def test_live_header_detail_hypotheses_are_backed_by_foreign_keys(live_sql):
     connection, snapshot = live_sql
     profile = DataProfiler(sample_rows=8, max_tables=100).profile(connection, snapshot)
