@@ -6,6 +6,24 @@ from app.analysis.opaque_catalog import OpaqueCatalog
 from app.services.assistant import AssistantError, DatabaseAssistant
 
 
+def _question_plan(
+    action="data_report", semantic_operation="unknown", required_aggregates=None,
+    catalog_request=None, search_stored_values=False,
+    include_document_lifecycle=False, clarifying_question="",
+):
+    return json.dumps({
+        "action": action,
+        "confidence": 0.99,
+        "semantic_operation": semantic_operation,
+        "required_aggregates": required_aggregates or [],
+        "catalog_request": catalog_request,
+        "search_stored_values": search_stored_values,
+        "include_document_lifecycle": include_document_lifecycle,
+        "clarifying_question": clarifying_question,
+        "rationale": "Selected from supplied database evidence.",
+    }, ensure_ascii=False)
+
+
 class FakeOllama:
     def __init__(self, replies):
         self.replies = list(replies)
@@ -14,7 +32,23 @@ class FakeOllama:
 
     def chat(self, model, messages, response_format=None, **kwargs):
         self.messages.append(messages)
-        reply = self.replies.pop(0)
+        is_question_planner = any(
+            message.get("role") == "system"
+            and "You are the question planner" in message.get("content", "")
+            for message in messages
+        )
+        if is_question_planner:
+            candidate = self.replies[0] if self.replies else None
+            try:
+                candidate_payload = json.loads(candidate) if isinstance(candidate, str) else {}
+            except json.JSONDecodeError:
+                candidate_payload = {}
+            if isinstance(candidate_payload, dict) and "action" in candidate_payload:
+                reply = self.replies.pop(0)
+            else:
+                reply = _question_plan()
+        else:
+            reply = self.replies.pop(0)
         if self.opaque_catalog is not None and isinstance(reply, str):
             try:
                 payload = json.loads(reply)
@@ -135,6 +169,11 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
             return None
 
     ollama = FakeOllama([
+        _question_plan(
+            action="document_lifecycle",
+            semantic_operation="list",
+            include_document_lifecycle=True,
+        ),
         json.dumps({"sql": "SELECT A1 AS id FROM dbo.Orders", "explanation": ""}),
         "one row",
     ])
@@ -142,7 +181,6 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
 
     from app.analysis import document_lifecycle
 
-    assert DatabaseAssistant._asks_document_lifecycle("چرخه وضعیت اسناد")
     assert DatabaseAssistant._ollama_endpoint_is_loopback(ollama)
     live_status_calls = []
 
@@ -197,7 +235,7 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
         ollama, "local-model", knowledge_store=FakeStore(), snapshot_id=1
     ).answer(FakeConnection(), "چرخه وضعیت اسناد", snapshot)
 
-    prompt = json.dumps(ollama.messages[0], ensure_ascii=False)
+    prompt = json.dumps(ollama.messages[-2], ensure_ascii=False)
     assert result["answer"] == "one row"
     assert len(live_status_calls) == 1
     assert live_status_calls[0]["lifecycle"]["candidate_count"] == 1
@@ -209,6 +247,34 @@ def test_ordinary_planner_receives_name_independent_document_lifecycle_candidate
     assert "live_grouped_document_status_scan_v1" in prompt
     assert "persisted" in prompt
     assert "raw_values_disclosed" in prompt
+
+
+def test_data_report_requires_manual_scan_when_local_profile_is_missing():
+    class EmptyKnowledgeStore:
+        def get_cached_analysis(self, snapshot_id, category, version):
+            return None
+
+    ollama = FakeOllama([_question_plan(
+        action="data_report", semantic_operation="sum", required_aggregates=["SUM"],
+    )])
+    connection = FakeConnection()
+    result = DatabaseAssistant(
+        ollama, "local-model", knowledge_store=EmptyKnowledgeStore(), snapshot_id=9,
+    ).answer(connection, "مجموع مبلغ سفارش‌ها", _snapshot())
+
+    assert result["data"]["validation"] == "profile_missing"
+    assert result["data"]["scan_required"] is True
+    assert connection.cursor_called is False
+    assert len(ollama.messages) == 1
+
+
+def test_question_planner_accepts_default_model_action():
+    assistant = DatabaseAssistant(FakeOllama([]), "local-model")
+    plan = assistant._plan_question(
+        "show orders", "{}", _snapshot(), None, [], OpaqueCatalog(_snapshot()),
+    )
+    assert plan["action"] == "data_report"
+    assert plan["confidence"] == 0.99
 
 
 def test_assistant_generates_executes_and_summarizes_select():
@@ -306,7 +372,7 @@ def test_assistant_generates_schema_independent_scalar_select():
     assert result["sql"] == "SELECT 1 AS health_check"
     assert result["data"]["rows"] == [{"health_check": 1}]
     assert connection.cursor_called is True
-    assert "Database-independent scalar requests" in ollama.messages[0][0]["content"]
+    assert "Database-independent scalar requests" in ollama.messages[1][0]["content"]
 
 
 def test_assistant_refusal_runs_discovery_but_does_not_execute_without_evidence(monkeypatch):
@@ -314,7 +380,7 @@ def test_assistant_refusal_runs_discovery_but_does_not_execute_without_evidence(
     connection = FakeConnection()
     monkeypatch.setattr(
         DatabaseAssistant, "_discover_table_role",
-        lambda self, conn, question, snapshot: {
+        lambda self, conn, question, snapshot, question_plan=None: {
             "answer": "No validated candidates",
             "data": {"query_evidence": {"tables": []}},
         },
@@ -341,7 +407,7 @@ def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(
         DatabaseAssistant, "_discover_table_role",
-        lambda self, conn, question, snapshot: {
+        lambda self, conn, question, snapshot, question_plan=None: {
             "answer": "A candidate table was validated",
             "data": {"query_evidence": {
                 "tables": [{
@@ -361,8 +427,8 @@ def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
 
     assert result["sql"] == "SELECT id FROM dbo.Orders"
     assert result["data"]["rows"] == [{"id": 7}]
-    assert len(ollama.messages) == 3
-    assert "Read-only semantic discovery evidence" in ollama.messages[1][1]["content"]
+    assert len(ollama.messages) == 4
+    assert "Read-only semantic discovery evidence" in ollama.messages[2][1]["content"]
 
 
 def test_assistant_rejects_model_generated_mutation():
@@ -376,16 +442,14 @@ def test_assistant_rejects_model_generated_mutation():
 
 
 
-def test_table_discovery_intent_does_not_depend_on_business_vocabulary():
-    assert DatabaseAssistant._asks_table_discovery("اسم جدول فروش چیه؟") is True
-    assert DatabaseAssistant._asks_table_discovery("which table stores transactions?") is True
-    assert DatabaseAssistant._asks_table_discovery(
-        "identify tables related to an unfamiliar operational concept"
-    ) is True
-    assert DatabaseAssistant._asks_table_discovery(
-        "شناسایی جدول‌های مرتبط با یک مفهوم ناشناخته"
-    ) is True
-    assert DatabaseAssistant._asks_table_discovery("show me sales totals") is False
+def test_question_plan_can_select_semantic_discovery_without_phrase_matching():
+    from app.services.question_planner import parse_question_plan
+
+    plan = parse_question_plan(json.loads(_question_plan(
+        action="semantic_discovery", semantic_operation="lookup",
+    )))
+    assert plan["action"] == "semantic_discovery"
+    assert plan["semantic_operation"] == "lookup"
 
 
 def test_discovery_resolves_anonymous_model_table_id_after_analysis():
@@ -432,7 +496,7 @@ def test_assistant_runs_semantic_investigation_after_unknown_catalog_reference(
     connection = FakeConnection()
     investigation_calls = []
 
-    def investigate(connection_arg, question, snapshot):
+    def investigate(connection_arg, question, snapshot, question_plan=None):
         investigation_calls.append(question)
         return {
             "data": {"query_evidence": {"tables": []}},
@@ -469,7 +533,7 @@ def test_assistant_replans_with_live_discovery_evidence_after_catalog_rejection(
     ])
     investigation_calls = []
 
-    def investigate(connection_arg, question, snapshot):
+    def investigate(connection_arg, question, snapshot, question_plan=None):
         investigation_calls.append(question)
         return {
             "data": {
@@ -493,7 +557,7 @@ def test_assistant_replans_with_live_discovery_evidence_after_catalog_rejection(
 
     assert result["sql"] == "SELECT id FROM dbo.Orders"
     assert investigation_calls == ["show me order data"]
-    assert len(ollama.messages) == 3
+    assert len(ollama.messages) == 4
 
 
 def test_discovery_answer_exposes_bilingual_evidence_linked_glossary():
@@ -606,79 +670,82 @@ def test_discovery_runs_read_only_business_concept_validation():
 
 
 
-def test_explicit_first_twenty_table_names_uses_catalog_without_semantic_discovery():
+def test_model_selected_catalog_listing_uses_saved_snapshot():
+    from app.services.catalog_query import execute_catalog_query
+
     snapshot = {"catalog": {"table_details": [
         {"schema_name": "z_schema", "table_name": "ZTable"},
         {"schema_name": "dbo", "table_name": "TableB"},
         {"schema_name": "dbo", "table_name": "TableA"},
     ]}}
-
-    result = DatabaseAssistant._answer_table_list("20 جدول اول دیتابیس رو اسمشون رو بده", snapshot)
-
+    result = execute_catalog_query(
+        {"collection": "tables", "operation": "list", "filters": {}, "limit": 20},
+        snapshot,
+    )
     assert result["data"]["returned_count"] == 3
-    assert [item["qualified_name"] for item in result["data"]["tables"]] == [
-        "[dbo].[TableA]", "[dbo].[TableB]", "[z_schema].[ZTable]",
+    assert [item["table_name"] for item in result["data"]["rows"]] == [
+        "ZTable", "TableB", "TableA",
     ]
-    assert result["sql"] is None
-    assert "semantic" not in result["data"]["source"]
+    assert result["data"]["source"] == "saved_database_catalog"
 
 
-def test_explicit_table_list_parses_persian_digit_and_caps_requested_limit():
+def test_model_selected_catalog_listing_caps_requested_limit():
+    from app.services.catalog_query import execute_catalog_query
+
     snapshot = {"catalog": {"table_details": [
         {"schema_name": "dbo", "table_name": f"T{i:03d}"} for i in range(1, 31)
     ]}}
+    result = execute_catalog_query(
+        {"collection": "tables", "operation": "list", "filters": {}, "limit": 500},
+        snapshot,
+    )
+    assert result["data"]["returned_count"] == 30
+    assert result["data"]["rows"][0]["table_name"] == "T001"
+    assert result["data"]["rows"][-1]["table_name"] == "T030"
 
-    result = DatabaseAssistant._answer_table_list("۲۰ جدول اول", snapshot)
 
-    assert result["data"]["returned_count"] == 20
-    assert result["data"]["tables"][0]["table"] == "T001"
-    assert result["data"]["tables"][-1]["table"] == "T020"
-
-
-def test_aggregate_intent_requires_sql_aggregate_and_grouping():
+def test_model_selected_aggregate_requires_sql_aggregate_and_grouping():
+    plan = {"semantic_operation": "sum", "required_aggregates": ["SUM"]}
     with pytest.raises(AssistantError, match="SUM"):
-        DatabaseAssistant._validate_report_intent(
-            "مجموع مبلغ فروش", "SELECT TOP 500 Amount FROM dbo.T1"
+        DatabaseAssistant._validate_report_semantics(
+            plan, {"operation": "sum"}, "SELECT TOP 500 Amount FROM dbo.T1"
         )
+
+    grouped_plan = {
+        "semantic_operation": "grouped_sum", "required_aggregates": ["SUM"],
+    }
     with pytest.raises(AssistantError, match="GROUP BY"):
-        DatabaseAssistant._validate_report_intent(
-            "مجموع فروش به تفکیک ماه",
+        DatabaseAssistant._validate_report_semantics(
+            grouped_plan, {"operation": "grouped_sum"},
             "SELECT SUM(Amount) AS Total FROM dbo.T1",
         )
-    DatabaseAssistant._validate_report_intent(
-        "مجموع فروش به تفکیک ماه",
+    DatabaseAssistant._validate_report_semantics(
+        grouped_plan, {"operation": "grouped_sum"},
         "SELECT MONTH(DocumentDate) AS Month, SUM(Amount) AS Total "
         "FROM dbo.T1 GROUP BY MONTH(DocumentDate)",
     )
 
 
-
-
-def test_aggregate_validator_requires_the_requested_aggregate_function():
+def test_model_selected_aggregate_requires_all_requested_functions():
+    plan = {
+        "semantic_operation": "comparison",
+        "required_aggregates": ["COUNT", "SUM"],
+    }
     with pytest.raises(AssistantError, match="COUNT"):
-        DatabaseAssistant._validate_report_intent(
-            "تعداد سفارش‌ها", "SELECT SUM(Amount) AS Total FROM dbo.T1"
+        DatabaseAssistant._validate_report_semantics(
+            plan, {"operation": "comparison"},
+            "SELECT SUM(Amount) AS Total FROM dbo.T1",
         )
-    with pytest.raises(AssistantError, match="AVG"):
-        DatabaseAssistant._validate_report_intent(
-            "میانگین مبلغ سفارش‌ها", "SELECT SUM(Amount) AS Total FROM dbo.T1"
-        )
-    DatabaseAssistant._validate_report_intent(
-        "تعداد سفارش‌ها", "SELECT COUNT(*) AS Total FROM dbo.T1"
-    )
-    DatabaseAssistant._validate_report_intent(
-        "میانگین تعداد سفارش‌ها",
-        "SELECT AVG(Quantity) AS AverageQuantity FROM dbo.T1",
-    )
-    DatabaseAssistant._validate_report_intent(
-        "تعداد و مجموع مبلغ سفارش‌ها",
+    DatabaseAssistant._validate_report_semantics(
+        plan, {"operation": "comparison"},
         "SELECT COUNT(*) AS Orders, SUM(Amount) AS Total FROM dbo.T1",
     )
 
 
-def test_detail_report_is_not_forced_to_use_aggregate_sql():
-    DatabaseAssistant._validate_report_intent(
-        "فهرست فاکتورهای امروز",
+def test_model_selected_detail_report_is_not_forced_to_use_aggregate_sql():
+    DatabaseAssistant._validate_report_semantics(
+        {"semantic_operation": "list", "required_aggregates": []},
+        {"operation": "list"},
         "SELECT InvoiceNo, DocumentDate FROM dbo.T1",
     )
 
@@ -860,25 +927,21 @@ def test_profile_table_ranking_includes_connected_tables_for_semantic_join_reaso
                for item in ranked)
 
 
-def test_metadata_question_is_also_recorded_in_snapshot_dictionary(tmp_path):
-    from app.knowledge.store import KnowledgeStore
-
-    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
-    snapshot_id = store.save_snapshot(_snapshot())
-    assistant = DatabaseAssistant(
-        FakeOllama([]), "local-model",
-        knowledge_store=store, snapshot_id=snapshot_id,
-    )
-
-    result = assistant.answer(
+def test_metadata_question_uses_model_selected_catalog_query():
+    ollama = FakeOllama([_question_plan(
+        action="catalog_query",
+        semantic_operation="count",
+        catalog_request={
+            "collection": "tables", "operation": "count",
+            "filters": {}, "limit": 20,
+        },
+    )])
+    result = DatabaseAssistant(ollama, "local-model").answer(
         FakeConnection(), "تعداد جدول‌های دیتابیس چندتاست؟", _snapshot()
     )
-
-    entries = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")
-    assert result["semantic_dictionary"] == entries[0]
-    assert entries[0]["operation"] == "metadata_count"
-    assert entries[0]["evidence_status"] == "insufficient_evidence"
-    assert entries[0]["tables"] == []
+    assert result["data"]["catalog_query"]["count"] == 1
+    assert result["data"]["status"] == "completed"
+    assert result["sql"] is None
 
 
 def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monkeypatch):
@@ -886,6 +949,22 @@ def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monk
 
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     snapshot_id = store.save_snapshot(_snapshot())
+    from app.analysis.data_profiler import DataProfiler
+    store.save_cached_analysis(snapshot_id, "table_profile", DataProfiler.VERSION, {
+        "profile_scope": "full_catalog",
+        "truncated": False,
+        "table_truncated": False,
+        "budget_exhausted": False,
+        "failed_table_count": 0,
+        "profiled_table_count": 1,
+        "indexed_table_count": 1,
+        "total_table_count": 1,
+        "tables": [{
+            "table_id": "T00001", "schema": "dbo", "table": "Report",
+            "columns": [],
+        }],
+        "data_relationships": {"relationships": []},
+    })
     assistant = DatabaseAssistant(
         FakeOllama([json.dumps({
             "sql": "SELECT secret FROM dbo.Missing",
@@ -900,7 +979,7 @@ def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monk
     )
     monkeypatch.setattr(
         DatabaseAssistant, "_discover_table_role",
-        staticmethod(lambda *args: {
+        staticmethod(lambda *args, **kwargs: {
             "data": {"query_evidence": {"tables": []}},
             "answer": "No validated candidate.",
         }),
@@ -932,11 +1011,14 @@ def test_failed_ollama_intent_analysis_still_creates_unresolved_dictionary(tmp_p
         knowledge_store=store, snapshot_id=snapshot_id,
     )
 
-    with pytest.raises(AssistantError):
-        assistant.answer(FakeConnection(), "Explain an unknown metric", _snapshot())
+    result = assistant.answer(
+        FakeConnection(), "Explain an unknown metric", _snapshot()
+    )
 
     entry = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")[0]
-    assert entry["operation"] == "semantic_analysis"
+    assert result["data"]["validation"] == "question_planning_failed"
+    assert result["sql"] is None
+    assert entry["operation"] == "question_planning"
     assert entry["evidence_status"] == "insufficient_evidence"
     assert entry["tables"] == []
 
@@ -1476,7 +1558,14 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
                 return semantic_map
             return None
 
-    ollama = FakeOllama([json.dumps({"terms": ["لوله", "pipe"]})])
+    ollama = FakeOllama([
+        _question_plan(
+            action="stored_value_search",
+            semantic_operation="existence",
+            search_stored_values=True,
+        ),
+        json.dumps({"terms": ["لوله", "pipe"]}),
+    ])
     monkeypatch.setattr(assistant_module, "OllamaClient", FakeOllama)
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
@@ -1515,16 +1604,16 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
     assert result["data"]["live_data_search"]["matches"][0]["table"] == "OpaqueData"
     assert "تطبیق واقعی" in result["answer"]
     assert "OpaqueData" in result["answer"]
-    assert len(ollama.messages) == 1
+    assert len(ollama.messages) == 2
 
 
-def test_value_location_intent_does_not_treat_object_names_as_data_matches():
-    assert DatabaseAssistant._asks_data_value_location(
-        "لوله در کدام تیبل ها ثبت شده است؟"
-    ) is True
-    assert DatabaseAssistant._asks_data_value_location(
-        "کدام جدول‌ها به هم مرتبط هستند؟"
-    ) is False
+def test_question_plan_explicitly_selects_stored_value_search():
+    from app.services.question_planner import parse_question_plan
+
+    plan = parse_question_plan(json.loads(_question_plan(
+        action="stored_value_search", search_stored_values=True,
+    )))
+    assert plan["search_stored_values"] is True
 
 
 def test_live_data_search_result_never_claims_no_match_when_scan_is_partial():
@@ -1542,19 +1631,13 @@ def test_live_data_search_result_never_claims_no_match_when_scan_is_partial():
 
 
 
-@pytest.mark.parametrize("question", [
-    "چرخه وضعیت اسناد",
-    "تاریخچه وضعیت سندها",
-    "گردش وضعیت در فرایند",
-    "Show document lifecycle and state transitions",
-])
-def test_document_lifecycle_intent_is_language_aware(question):
-    assert DatabaseAssistant._asks_document_lifecycle(question) is True
+def test_document_lifecycle_action_is_model_selected():
+    from app.services.question_planner import parse_question_plan
 
-
-def test_ordinary_status_question_is_not_assumed_to_be_a_transition_history():
-    assert DatabaseAssistant._asks_document_lifecycle("تعداد اسناد بر اساس وضعیت") is False
-
+    plan = parse_question_plan(json.loads(_question_plan(
+        action="document_lifecycle", include_document_lifecycle=True,
+    )))
+    assert plan["include_document_lifecycle"] is True
 
 
 @pytest.mark.parametrize("base_url", [
@@ -1771,11 +1854,11 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     assert executed[0] == (sql, ["Approved"])
     assert result["data"]["business_rule_validation"][0]["id"] == rule_id
     assert result["data"]["business_rule_validation"][0]["conformance"]["valid"] is True
-    assert "Current-schema owner-approved rules" in ollama.messages[0][1]["content"]
+    assert "Current-schema owner-approved rules" in ollama.messages[1][1]["content"]
     assert any("Approved business-rule definitions" in message["content"]
-               for message in ollama.messages[1] if message["role"] == "user")
+               for message in ollama.messages[2] if message["role"] == "user")
     assert any("pre-SQL semantic intent extraction" in message["content"]
-               for message in ollama.messages[1] if message["role"] == "user")
+               for message in ollama.messages[2] if message["role"] == "user")
 
 
 

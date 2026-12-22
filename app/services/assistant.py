@@ -480,35 +480,116 @@ class DatabaseAssistant:
                 )
         return payload
 
+
+    def _plan_question(self, question, schema_context, snapshot, profile,
+                       profile_candidates, opaque_catalog):
+        from app.services.question_planner import (
+            CATALOG_COLLECTIONS, build_question_plan_messages, parse_question_plan,
+        )
+
+        catalog = (snapshot or {}).get("catalog") or {}
+        semantic_map_context = {}
+        if profile and self.knowledge_store and self.snapshot_id is not None:
+            try:
+                from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+                semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+                semantic_map = self.knowledge_store.get_cached_analysis(
+                    self.snapshot_id, "semantic_map", semantic_map_version
+                )
+                if isinstance(semantic_map, dict):
+                    candidate_ids = {
+                        str(item.get("table_id")) for item in profile_candidates
+                        if item.get("table_id")
+                    }
+                    evidence_items = []
+                    for area in (
+                        "business_concept_evidence",
+                        "structural_role_evidence",
+                        "data_shape_evidence",
+                        "document_lifecycle_evidence",
+                    ):
+                        evidence = semantic_map.get(area) or {}
+                        hypotheses = (
+                            evidence.get("hypotheses")
+                            or evidence.get("candidates")
+                            or []
+                        )
+                        for item in hypotheses:
+                            if not isinstance(item, dict):
+                                continue
+                            if str(item.get("table_id") or "") not in candidate_ids:
+                                continue
+                            evidence_items.append({
+                                key: item.get(key) for key in (
+                                    "table_id", "role", "concept", "candidate_role",
+                                    "confidence", "confidence_score",
+                                    "status_columns", "categorical_state_candidate_columns",
+                                ) if item.get(key) is not None
+                            })
+                    semantic_map_context = {
+                        "summary": {
+                            "table_count": semantic_map.get("table_count", 0),
+                            "relationship_count": semantic_map.get("data_relationship_count", 0),
+                            "business_hypothesis_count": (
+                                semantic_map.get("business_concept_evidence") or {}
+                            ).get("hypothesis_count", 0),
+                            "structural_hypothesis_count": (
+                                semantic_map.get("structural_role_evidence") or {}
+                            ).get("hypothesis_count", 0),
+                            "data_shape_hypothesis_count": (
+                                semantic_map.get("data_shape_evidence") or {}
+                            ).get("hypothesis_count", 0),
+                        },
+                        "candidate_hypotheses": evidence_items[:40],
+                    }
+            except Exception:
+                semantic_map_context = {}
+
+        context = {
+            "semantic_map_evidence": semantic_map_context,
+            "catalog_summary": (snapshot or {}).get("catalog_summary") or {},
+            "catalog_area_counts": {
+                key: len(value) for key, value in catalog.items()
+                if isinstance(value, list)
+            },
+            "unavailable_catalog_areas": [
+                str(item.get("area")) for item in (snapshot or {}).get("unavailable", [])
+                if isinstance(item, dict) and item.get("area")
+            ],
+            "available_catalog_collections": sorted(CATALOG_COLLECTIONS),
+            "schema_context": schema_context,
+            "profile_summary": {
+                "profile_scope": (profile or {}).get("profile_scope"),
+                "profiled_table_count": (profile or {}).get("profiled_table_count", 0),
+                "total_table_count": (profile or {}).get("total_table_count", 0),
+                "failed_table_count": (profile or {}).get("failed_table_count", 0),
+                "truncated": bool((profile or {}).get("truncated")),
+                "relationship_coverage": (
+                    ((profile or {}).get("data_relationships") or {}).get(
+                        "relationship_coverage"
+                    ) or {"complete": True, "status": "not_reported"}
+                ),
+            },
+            "profile_candidates": self._model_safe_profile_candidates(
+                profile_candidates,
+                allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
+            ),
+        }
+        messages = build_question_plan_messages(question, context)
+        raw = self._chat_name_blind(
+            opaque_catalog,
+            question,
+            self.model,
+            messages,
+            response_format="json",
+            max_output_tokens=512,
+        )
+        return parse_question_plan(self._parse_json_object(raw))
+
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
             raise ValueError("Question must contain 1 to 4000 characters")
         opaque_catalog = OpaqueCatalog(schema_snapshot)
-        metadata_answer = self._answer_metadata_count(question, schema_snapshot)
-        if metadata_answer is not None:
-            metadata_answer["semantic_dictionary"] = self._save_unresolved_dictionary(
-                question, {"intent": "count database tables", "operation": "metadata_count"}
-            )
-            return metadata_answer
-        table_list_answer = self._answer_table_list(question, schema_snapshot)
-        if table_list_answer is not None:
-            table_list_answer["semantic_dictionary"] = self._save_unresolved_dictionary(
-                question, {"intent": "list database tables", "operation": "catalog_listing"}
-            )
-            return table_list_answer
-        if self._asks_table_discovery(question):
-            try:
-                return self._discover_table_role(connection, question, schema_snapshot)
-            except Exception:
-                self._save_unresolved_dictionary(
-                    question,
-                    {
-                        "intent": "discover database entities and relationships",
-                        "operation": "semantic_discovery",
-                        "ambiguities": ["The discovery pipeline did not complete."],
-                    },
-                )
-                raise
         resolved_date_context = {
             "explicit_dates": resolve_persian_dates(question),
             "named_month_ranges": resolve_persian_month_ranges(question),
@@ -528,6 +609,118 @@ class DatabaseAssistant:
         profile_candidates = []
         lifecycle_hypotheses_context = []
         live_status_context = None
+        if profile:
+            try:
+                profile_candidates = self._rank_profile_tables(profile, question, limit=12)
+                profile_candidates = self._augment_profile_candidates_with_embeddings(
+                    profile, question, profile_candidates, limit=30
+                )
+            except (TypeError, ValueError):
+                profile_candidates = []
+
+        try:
+            question_plan = self._plan_question(
+                question, schema_context, schema_snapshot, profile,
+                profile_candidates, opaque_catalog,
+            )
+        except Exception as exc:
+            dictionary_entry = self._save_unresolved_dictionary(
+                question,
+                {
+                    "intent": "unresolved database question",
+                    "operation": "question_planning",
+                    "ambiguities": ["The model could not produce a valid database action plan."],
+                },
+            )
+            return {
+                "answer": (
+                    "تحلیل معنایی سؤال برای انتخاب مسیر امن پاسخ‌گویی کامل نشد. "
+                    "لطفاً سؤال را دقیق‌تر بیان کنید یا اسکن دیتابیس را بررسی کنید."
+                ),
+                "sql": None,
+                "data": {
+                    "validation": "question_planning_failed",
+                    "error_type": type(exc).__name__,
+                    "execution_blocked": True,
+                },
+                "semantic_dictionary": dictionary_entry,
+                "chart": None,
+            }
+
+        if question_plan["action"] == "clarify" or question_plan["confidence"] < 0.4:
+            clarifying_question = (
+                question_plan.get("clarifying_question")
+                or "لطفاً مشخص کنید دقیقاً کدام اطلاعات یا محاسبه را از دیتابیس می‌خواهید."
+            )
+            dictionary_entry = self._save_unresolved_dictionary(
+                question,
+                {
+                    "intent": "ambiguous database question",
+                    "operation": question_plan.get("semantic_operation", "unknown"),
+                    "ambiguities": [clarifying_question],
+                },
+            )
+            return {
+                "answer": clarifying_question,
+                "sql": None,
+                "data": {"question_plan": question_plan, "execution_blocked": True},
+                "semantic_dictionary": dictionary_entry,
+                "chart": None,
+            }
+
+        if question_plan["action"] == "catalog_query":
+            from app.services.catalog_query import execute_catalog_query
+            catalog_result = execute_catalog_query(
+                question_plan["catalog_request"],
+                schema_snapshot,
+                profile=profile,
+                opaque_catalog=opaque_catalog,
+            )
+            return {
+                "answer": catalog_result["answer"],
+                "sql": None,
+                "data": {
+                    "catalog_query": catalog_result["data"],
+                    "status": catalog_result["status"],
+                    "question_plan": question_plan,
+                },
+                "semantic_dictionary": None,
+                "chart": None,
+            }
+
+        if question_plan["action"] in {"semantic_discovery", "stored_value_search"}:
+            discovery_result = self._discover_table_role(
+                connection, question, schema_snapshot, question_plan=question_plan,
+            )
+            discovery_result.setdefault("data", {})["question_plan"] = question_plan
+            return discovery_result
+
+        if question_plan["action"] not in {"data_report", "document_lifecycle"}:
+            raise AssistantError("Model selected an unsupported database action")
+        if (
+            profile is None
+            and self.knowledge_store
+            and self.snapshot_id is not None
+            and question_plan["semantic_operation"] != "scalar"
+        ):
+            return {
+                "answer": (
+                    "برای تهیه گزارش از داده‌های واقعی، ابتدا اسکن دستی دیتابیس را اجرا کنید "
+                    "تا ساختار و پروفایل داده‌ها در ایندکس محلی ثبت شود."
+                ),
+                "sql": None,
+                "semantic_dictionary": self._save_unresolved_dictionary(
+                    question,
+                    {
+                        "intent": "database profile required",
+                        "operation": question_plan["semantic_operation"],
+                        "ambiguities": ["The local table profile is missing; a manual scan is required."],
+                    },
+                ),
+                "data": {"validation": "profile_missing", "scan_required": True},
+                "chart": None,
+            }
+
         approved_business_rules_context = (
             self._compiled_approved_business_rule_context(
                 schema_snapshot, effective_date_range=effective_date_range
@@ -541,11 +734,6 @@ class DatabaseAssistant:
                 )
                 context_payload["user_approved_business_rules"] = (
                     approved_business_rules_context
-                )
-                profile_candidates = self._rank_profile_tables(profile, question, limit=12)
-                # Dense retrieval complements structural and lexical evidence.
-                profile_candidates = self._augment_profile_candidates_with_embeddings(
-                    profile, question, profile_candidates, limit=30
                 )
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
                 semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
@@ -566,7 +754,7 @@ class DatabaseAssistant:
                     + (semantic_map.get("structural_role_evidence") or {}).get("hypotheses", [])
                     + (semantic_map.get("data_shape_evidence") or {}).get("hypotheses", [])
                 )
-                if self._asks_document_lifecycle(question):
+                if question_plan["include_document_lifecycle"]:
                     semantic_sources += (
                         semantic_map.get("document_lifecycle_evidence") or {}
                     ).get("candidates", [])
@@ -659,6 +847,10 @@ class DatabaseAssistant:
                         allow_value_terms=self._ollama_endpoint_is_loopback(self.ollama),
                     )
                 )
+                context_payload["relationship_coverage"] = (
+                    (profile.get("data_relationships") or {}).get("relationship_coverage")
+                    or {"complete": True, "status": "not_reported"}
+                )
                 context_payload["static_sql_module_evidence"] = self._relevant_static_module_evidence(
                     profile_candidates, schema_snapshot
                 )
@@ -685,7 +877,7 @@ class DatabaseAssistant:
                 context_payload["document_lifecycle_hypotheses"] = (
                     lifecycle_hypotheses_context
                 )
-                if self._asks_document_lifecycle(question):
+                if question_plan["include_document_lifecycle"]:
                     if not self._ollama_endpoint_is_loopback(self.ollama):
                         live_status_context = {
                             "method": "live_grouped_document_status_scan_v1",
@@ -834,7 +1026,7 @@ class DatabaseAssistant:
                 "You are an expert SQL Server database analyst and reporting assistant. "
                 "Return ONLY JSON with keys sql, explanation, chart, parameters, semantic_dictionary, and business_rule_ids. "
                 "semantic_dictionary must contain intent, concepts, operation, measures, dimensions, "
-                "formula_components, evidence_requirements, ambiguities, and descriptor objects named unit, currency, scale, time_grain, and measure_grain. Each descriptor must be an object with a concise value; never set validated=true because only independent database evidence or explicit business-owner confirmation can validate it. Use open-vocabulary natural "
+                "formula_components, evidence_requirements, ambiguities, and descriptor objects named unit, currency, scale, time_grain, and measure_grain. The operation must use one of: unknown, lookup, list, count, sum, average, minimum, maximum, grouped_count, grouped_sum, grouped_average, distribution, trend, comparison, existence, scalar. It must agree with the model-selected question plan; never replace a requested aggregate with a different operation. Each descriptor must be an object with a concise value; never set validated=true because only independent database evidence or explicit business-owner confirmation can validate it. Use open-vocabulary natural "
                 "concept descriptions; do not restrict concepts to a predefined business taxonomy or require "
                 "question words to match schema words. Formula components are hypotheses, not confirmed rules. "
                 "Do not include literal filter values, personal identifiers, credentials or raw sampled values "
@@ -857,6 +1049,8 @@ class DatabaseAssistant:
                 "Do not assign business meaning from a numeric/date shape alone; if independent evidence is insufficient, "
                 "return an explicit uncertainty instead of inventing a mapping. "
                 "The semantic-map role hypotheses are candidate evidence only, not verified business facts. "
+                "If relationship_coverage.complete is false, the relationship inventory is partial; "
+                "never infer that an absent cross-scope relationship does not exist. "
                 "Document lifecycle hypotheses may be derived from explicit role labels or name-independent date/number/relationship and low-cardinality shapes. "
                 "A low-cardinality field is only a possible state field; it may instead be a type, category or flag. "
                 "Never infer a state label or transition order from its column name, sample role or category count alone. "
@@ -918,6 +1112,14 @@ class DatabaseAssistant:
                 f"{json.dumps((json.loads(schema_context).get('prior_semantic_question_dictionary', [])), ensure_ascii=False)}"
             )}
         ]
+        messages.append({
+            "role": "user",
+            "content": (
+                "Model-selected semantic question plan (this is the routing decision; "
+                "do not change the requested operation):\n"
+                + json.dumps(question_plan, ensure_ascii=False, default=str)
+            ),
+        })
         if business_rule_intent["rules"]:
             messages.append({
                 "role": "user",
@@ -986,7 +1188,7 @@ class DatabaseAssistant:
                 # the end of a business question. Discover and live-check
                 # catalog-backed candidates, then ask the model to plan again.
                 discovery_result = self._discover_table_role(
-                    connection, question, schema_snapshot
+                    connection, question, schema_snapshot, question_plan=question_plan
                 )
                 discovery_data = discovery_result.get("data") or {}
                 query_evidence = discovery_data.get("query_evidence") or {}
@@ -1101,7 +1303,7 @@ class DatabaseAssistant:
                 discovery_data = {}
                 try:
                     discovery_result = self._discover_table_role(
-                        connection, question, schema_snapshot
+                        connection, question, schema_snapshot, question_plan=question_plan
                     )
                     discovery_data = discovery_result.get("data") or {}
                     query_evidence = discovery_data.get("query_evidence") or {}
@@ -1276,7 +1478,9 @@ class DatabaseAssistant:
                         "candidate_name": rule["candidate_name"],
                         "conformance": conformance,
                     })
-                self._validate_report_intent(question, sql)
+                self._validate_report_semantics(
+                    question_plan, payload.get("semantic_dictionary"), sql
+                )
                 from app.analysis.aggregation_safety import (
                     UnsafeAggregateJoin, validate_aggregate_join_safety,
                 )
@@ -1374,6 +1578,7 @@ class DatabaseAssistant:
             )
             report_data = {k: v for k, v in result.items() if k != "sql"}
             report_data["business_rule_validation"] = business_rule_validation
+            report_data["question_plan"] = question_plan
             return {"answer": summary, "sql": result["sql"],
                     "data": report_data,
                     "provenance": provenance, "claim_validation": claim_validation,
@@ -1505,23 +1710,6 @@ class DatabaseAssistant:
         return results
 
     @staticmethod
-    def _asks_table_discovery(question):
-        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        asks_table = any(term in normalized for term in (
-            "جدول", "تیبل", "table", "مخزن", "محل نگهداری", "آبجکت", "object"
-        ))
-        discovery_intent = any(term in normalized for term in (
-            "اسم", "نام", "کدام", "کدوم", "چیست", "چیه", "پیدا", "تشخیص",
-            "شناسایی", "معرفی", "مشخص", "تعیین", "مرتبط", "وابسته",
-            "رابطه", "روابط", "ارتباط", "ساختار", "کجاست", "which",
-            "identify", "find", "related", "relationship", "structure",
-            "describe", "explain"
-        ))
-        # Discovery routing is based on the user's requested operation,
-        # never on a predefined business-domain vocabulary.
-        return asks_table and discovery_intent
-
-    @staticmethod
     def _name_blind_discovery_question(question, profile):
         """Remove catalog identifiers from discovery text before any model call.
 
@@ -1628,32 +1816,6 @@ class DatabaseAssistant:
             copied["columns"] = columns
             result.append(copied)
         return result
-
-    @staticmethod
-    def _asks_document_lifecycle(question):
-        """Detect document/process state and history questions without object-name assumptions."""
-        normalized = (
-            str(question or "").replace("ي", "ی").replace("ك", "ک")
-            .replace("\u200c", " ").casefold()
-        )
-        return any(term in normalized for term in (
-            "چرخه وضعیت", "چرخه عمر", "چرخه اسناد", "وضعیت سند",
-            "وضعیت اسناد", "تاریخچه وضعیت", "تاریخچه سند",
-            "گردش وضعیت", "گردش سند", "مراحل سند", "مراحل اسناد",
-            "تغییر وضعیت", "انتقال وضعیت",
-            "document lifecycle", "status history", "state transition",
-            "workflow state", "document status",
-        ))
-
-    @staticmethod
-    def _asks_data_value_location(question):
-        """Detect requests to locate a concept in stored values, not object names."""
-        normalized = str(question or "").replace("ي", "ی").replace("ك", "ک").casefold()
-        return any(term in normalized for term in (
-            "ثبت", "ذخیره", "داده", "محتوا", "مقدار", "داخل", "وجود دارد",
-            "recorded", "stored", "contained", "contains", "data value",
-            "in the data", "inside",
-        ))
 
     @staticmethod
     def _format_live_data_search_result(search_result):
@@ -1811,7 +1973,7 @@ class DatabaseAssistant:
             },
         }
 
-    def _discover_table_role(self, connection, question, snapshot):
+    def _discover_table_role(self, connection, question, snapshot, question_plan=None):
         opaque_catalog = OpaqueCatalog(snapshot)
         corrections = (
             self._semantic_memory_context(snapshot.get("source"))
@@ -1829,9 +1991,24 @@ class DatabaseAssistant:
         profile = (self.knowledge_store.get_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION)
                    if self.knowledge_store and self.snapshot_id is not None else None)
         if profile is None:
-            profile = DataProfiler().profile(connection, snapshot)
-            if self.knowledge_store and self.snapshot_id is not None:
-                self.knowledge_store.save_cached_analysis(self.snapshot_id, "table_profile", DataProfiler.VERSION, profile)
+            return {
+                "answer": (
+                    "برای تحلیل معنایی و کشف جدول‌های مرتبط، ابتدا اسکن دستی دیتابیس "
+                    "و ایجاد پروفایل محلی را اجرا کنید. در پاسخ به سؤال، اسکن کامل "
+                    "خودکار انجام نمی‌شود."
+                ),
+                "sql": None,
+                "semantic_dictionary": self._save_unresolved_dictionary(
+                    question,
+                    {
+                        "intent": "database profile required",
+                        "operation": "semantic_discovery",
+                        "ambiguities": ["The local table profile is missing; a manual scan is required."],
+                    },
+                ),
+                "data": {"validation": "profile_missing", "scan_required": True},
+                "chart": None,
+            }
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
         semantic_map = (
@@ -1960,7 +2137,7 @@ class DatabaseAssistant:
 
         # Value-location questions require live inspection of stored values.
         # Catalog names and structural hypotheses are never accepted as matches.
-        if self._asks_data_value_location(question):
+        if (question_plan or {}).get("search_stored_values", False):
             from app.analysis.live_data_search import search_profiled_data_for_terms
             if not expanded_terms:
                 search_result = {
@@ -2100,6 +2277,10 @@ class DatabaseAssistant:
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
             },
+            "relationship_coverage": (
+                (profile.get("data_relationships") or {}).get("relationship_coverage")
+                or {"complete": True, "status": "not_reported"}
+            ),
             "instructions": (
                 "Identify the requested business-data table(s) from database contents and "
                 "name-independent evidence. Schema, table and column names are opaque identifiers "
@@ -2124,7 +2305,9 @@ class DatabaseAssistant:
                 "Confidence low/medium/high must describe support from supplied database evidence, not model "
                 "intuition. If evidence is insufficient return role unknown and empty tables. "
                 "Non-FK value overlaps are only probabilistic hints, never proven joins; "
-                "do not present them as verified relationships. Structural-role hypotheses "
+                "do not present them as verified relationships. If relationship_coverage.complete "
+                "is false, missing cross-scope links are unknown, not evidence of absence. "
+                "Structural-role hypotheses "
                 "are unvalidated and must not be presented as confirmed business meaning. "
                 "Never infer meaning from object identifiers; return column references only as opaque column_id values."
             ),
@@ -2675,85 +2858,6 @@ class DatabaseAssistant:
         return format_discovery_answer(analysis, profile)
 
     @staticmethod
-    def _answer_table_list(question, snapshot):
-        """Answer explicit table-list requests directly from the scanned catalog."""
-        import re
-
-        normalized = question.replace("ي", "ی").replace("ك", "ک")
-        digit_map = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
-        normalized = normalized.translate(digit_map).casefold()
-        asks_tables = any(term in normalized for term in ("جدول", "تیبل", "table"))
-        asks_list = any(term in normalized for term in (
-            "اسم", "نام", "لیست", "فهرست", "اول", "list", "names", "name",
-        ))
-        if not (asks_tables and asks_list):
-            return None
-
-        match = re.search(r"\b(\d{1,3})\b", normalized)
-        limit = min(max(int(match.group(1)), 1), 100) if match else 20
-        catalog = snapshot.get("catalog", {})
-        tables = catalog.get("table_details") or []
-        if not tables:
-            tables = [
-                {"schema_name": item.get("schema_name"), "table_name": item.get("name")}
-                for item in catalog.get("objects", [])
-                if str(item.get("type") or "").strip() == "U"
-                or str(item.get("type_desc") or "").strip().upper() == "USER_TABLE"
-            ]
-
-        identities = sorted(
-            (
-                (str(item.get("schema_name") or ""), str(item.get("table_name") or ""))
-                for item in tables
-                if item.get("schema_name") and item.get("table_name")
-            ),
-            key=lambda item: (item[0].casefold(), item[1].casefold()),
-        )
-        selected = identities[:limit]
-        rows = [
-            {"schema": schema, "table": table, "qualified_name": f"[{schema}].[{table}]"}
-            for schema, table in selected
-        ]
-        lines = [f"{index}. [{item['schema']}].[{item['table']}]"
-                 for index, item in enumerate(rows, start=1)]
-        answer = (
-            f"{len(rows)} جدول اول دیتابیس بر اساس مرتب‌سازی نام schema و جدول:"
-            if rows else
-            "در کاتالوگ اسکن‌شده جدولی ثبت نشده است."
-        )
-        if lines:
-            answer += chr(10) + chr(10).join(lines)
-        return {
-            "answer": answer,
-            "sql": None,
-            "data": {
-                "tables": rows,
-                "returned_count": len(rows),
-                "available_table_count": len(identities),
-                "source": "saved_database_catalog",
-                "ordering": ["schema_name", "table_name"],
-            },
-            "chart": None,
-        }
-
-    @staticmethod
-    def _answer_metadata_count(question, snapshot):
-        normalized = question.replace("ي", "ی").replace("ك", "ک").casefold()
-        asks_count = any(term in normalized for term in ("تعداد", "چند", "count", "how many"))
-        asks_tables = any(term in normalized for term in ("جدول", "تیبل", "table"))
-        if not (asks_count and asks_tables):
-            return None
-
-        catalog = snapshot.get("catalog", {})
-        table_count = len(catalog.get("table_details", []))
-        return {
-            "answer": f"تعداد جدول‌های کاربری دیتابیس برابر با {table_count:,} عدد است.",
-            "sql": None,
-            "data": {"table_count": table_count, "source": "saved_database_catalog"},
-            "chart": None,
-        }
-
-    @staticmethod
     def _validate_query_parameters(sql, parameters):
         if not isinstance(parameters, list) or len(parameters) > 100:
             raise AssistantError("فهرست پارامترهای SQL نامعتبر یا بیش از حد مجاز است.")
@@ -2777,27 +2881,49 @@ class DatabaseAssistant:
         return parameters
 
     @staticmethod
-    def _validate_report_intent(question, sql):
-        normalized = str(question).casefold().replace("ي", "ی").replace("ك", "ک")
-        count_mentioned = any(term in normalized for term in (
-            "تعداد", "چند", "count", "how many",
-        ))
-        sum_requested = any(term in normalized for term in (
-            "جمع", "مجموع", "کل مبلغ", "sum", "total",
-        ))
-        average_requested = any(term in normalized for term in (
-            "میانگین", "متوسط", "average", "avg", "mean",
-        ))
-        count_requested = count_mentioned and not (sum_requested or average_requested)
-        if count_mentioned and (sum_requested or average_requested):
-            count_requested = bool(re.search(r"\sو\s|\band\b", normalized))
-        aggregate_requested = count_requested or sum_requested or average_requested
-        grouping_requested = any(term in normalized for term in (
-            "به تفکیک", "بر اساس", "گروه بندی", "گروه‌بندی",
-            "ماهانه", "روزانه", "هفتگی", "سالانه", "روند",
-            "group by", "breakdown", "per month", "per day", "by month", "by day",
-        ))
-        if not aggregate_requested:
+    def _validate_report_semantics(question_plan, semantic_dictionary, sql):
+        """Validate aggregate SQL against the model's structured operation, not question words."""
+        planned_operation = str(
+            (question_plan or {}).get("semantic_operation") or "unknown"
+        ).casefold()
+        dictionary_operation = str(
+            (semantic_dictionary or {}).get("operation") or "unknown"
+        ).casefold()
+        known_operations = {
+            "unknown", "lookup", "list", "count", "sum", "average", "minimum",
+            "maximum", "grouped_count", "grouped_sum", "grouped_average",
+            "distribution", "trend", "comparison", "existence", "scalar",
+        }
+        if (
+            planned_operation in known_operations - {"unknown"}
+            and dictionary_operation in known_operations - {"unknown"}
+            and planned_operation != dictionary_operation
+        ):
+            raise AssistantError(
+                "عملیات معنایی SQL با برنامه تحلیل سؤال مطابقت ندارد؛ اجرا متوقف شد."
+            )
+        operation = (
+            planned_operation if planned_operation in known_operations - {"unknown"}
+            else dictionary_operation
+        )
+        required_aggregates = {
+            "count": "COUNT",
+            "grouped_count": "COUNT",
+            "sum": "SUM",
+            "grouped_sum": "SUM",
+            "average": "AVG",
+            "grouped_average": "AVG",
+            "minimum": "MIN",
+            "maximum": "MAX",
+        }
+        required = set((question_plan or {}).get("required_aggregates") or [])
+        if not required and operation in required_aggregates:
+            required.add(required_aggregates[operation])
+        grouping_required = operation in {
+            "grouped_count", "grouped_sum", "grouped_average",
+            "distribution", "trend",
+        }
+        if not required and not grouping_required:
             return
         try:
             tree = sqlglot.parse_one(sql, read="tsql")
@@ -2807,22 +2933,17 @@ class DatabaseAssistant:
             str(node.sql_name()).upper()
             for node in tree.walk() if isinstance(node, exp.AggFunc)
         }
-        required = []
-        if count_requested:
-            required.append("COUNT")
-        if sum_requested:
-            required.append("SUM")
-        if average_requested:
-            required.append("AVG")
-        missing = [name for name in required if name not in aggregate_functions]
+        if "COUNT_BIG" in aggregate_functions:
+            aggregate_functions.add("COUNT")
+        missing = sorted(required - aggregate_functions)
         if missing:
             raise AssistantError(
-                "این سؤال به تابع تجمیعی " + " و ".join(missing)
-                + " نیاز دارد؛ SQL باید همان محاسبه را در دیتابیس انجام دهد."
+                "بر اساس برنامه معنایی، SQL باید توابع "
+                + "، ".join(missing) + " را اجرا کند."
             )
-        if grouping_requested and tree.args.get("group") is None:
+        if grouping_required and tree.args.get("group") is None:
             raise AssistantError(
-                "این گزارش به تفکیک گروهی درخواست شده است؛ SQL باید GROUP BY داشته باشد."
+                "برنامه معنایی گزارش گروه‌بندی‌شده است؛ SQL باید GROUP BY داشته باشد."
             )
 
     @staticmethod
@@ -2887,7 +3008,7 @@ class DatabaseAssistant:
                 return False
 
     @staticmethod
-    def _parse(raw):
+    def _parse_json_object(raw):
         text = raw.strip()
         import re
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
@@ -2902,9 +3023,13 @@ class DatabaseAssistant:
             raise AssistantError("Model did not return valid JSON") from exc
         if not isinstance(value, dict):
             raise AssistantError("Model response has an invalid structure")
-        # Models may append auxiliary keys (for example reasoning or metadata)
-        # even when JSON mode is requested. Keep only the planner contract so
-        # harmless extras do not invalidate an otherwise usable SQL plan.
+        return value
+
+    @staticmethod
+    def _parse(raw):
+        value = DatabaseAssistant._parse_json_object(raw)
+        # Keep only the SQL planner contract; question-planner output uses the
+        # generic JSON parser so its action fields are not discarded.
         allowed_keys = {
             "sql", "explanation", "chart", "parameters", "semantic_dictionary",
             "business_rule_ids",
