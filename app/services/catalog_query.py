@@ -126,15 +126,16 @@ def _restore_filter(value, opaque_catalog):
     return opaque_catalog.restore_text(value)
 
 
-def _matches(row, filters, opaque_catalog):
+def _matches(row, filters, opaque_catalog, searchable_fields=None):
     for key, raw_value in filters.items():
         value = _restore_filter(raw_value, opaque_catalog).casefold()
         if not value:
             continue
         if key == "contains":
             candidates = [
-                str(item).casefold() for item in row.values()
-                if isinstance(item, str)
+                str(row.get(field)).casefold()
+                for field in (searchable_fields or tuple(row))
+                if isinstance(row.get(field), str)
             ]
             if not any(value in candidate for candidate in candidates):
                 return False
@@ -199,7 +200,7 @@ def execute_catalog_query(request, snapshot, profile=None, opaque_catalog=None):
         raise CatalogQueryError("catalog_filters_invalid")
     matched = [
         row for row in source_rows
-        if isinstance(row, dict) and _matches(row, filters, opaque_catalog)
+        if isinstance(row, dict) and _matches(row, filters, opaque_catalog, fields)
     ]
     total_count = len(matched)
     try:
