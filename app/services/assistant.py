@@ -584,7 +584,7 @@ class DatabaseAssistant:
             response_format="json",
             max_output_tokens=512,
         )
-        return parse_question_plan(self._parse(raw))
+        return parse_question_plan(self._parse_json_object(raw))
 
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
@@ -3008,7 +3008,7 @@ class DatabaseAssistant:
                 return False
 
     @staticmethod
-    def _parse(raw):
+    def _parse_json_object(raw):
         text = raw.strip()
         import re
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
@@ -3023,9 +3023,13 @@ class DatabaseAssistant:
             raise AssistantError("Model did not return valid JSON") from exc
         if not isinstance(value, dict):
             raise AssistantError("Model response has an invalid structure")
-        # Models may append auxiliary keys (for example reasoning or metadata)
-        # even when JSON mode is requested. Keep only the planner contract so
-        # harmless extras do not invalidate an otherwise usable SQL plan.
+        return value
+
+    @staticmethod
+    def _parse(raw):
+        value = DatabaseAssistant._parse_json_object(raw)
+        # Keep only the SQL planner contract; question-planner output uses the
+        # generic JSON parser so its action fields are not discarded.
         allowed_keys = {
             "sql", "explanation", "chart", "parameters", "semantic_dictionary",
             "business_rule_ids",
