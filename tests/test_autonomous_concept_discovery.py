@@ -551,8 +551,18 @@ def test_inference_retries_hypotheses_with_invalid_references_and_reports_diagno
 
     client = RepairingReferencesOllama("")
     events = []
+    saved = {}
+
+    def load(unit_key, fingerprint):
+        entry = saved.get(unit_key)
+        return entry[1] if entry and entry[0] == fingerprint else None
+
+    def save(unit_key, fingerprint, payload):
+        saved[unit_key] = (fingerprint, payload)
+
     result = discover_open_vocabulary_concepts(
-        _profile(), client, "test-model", progress_callback=events.append
+        _profile(), client, "test-model", progress_callback=events.append,
+        checkpoint_load=load, checkpoint_save=save,
     )
 
     assert result["status"] == "completed"
@@ -568,6 +578,17 @@ def test_inference_retries_hypotheses_with_invalid_references_and_reports_diagno
     )
     assert completed["accepted_hypothesis_count"] == 1
     assert completed["rejected_hypothesis_count"] == 1
+
+    cached_client = CaptureOllama("")
+    cached = discover_open_vocabulary_concepts(
+        _profile(), cached_client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert cached_client.messages == []
+    assert cached["hypothesis_count"] == 1
+    assert cached["raw_hypothesis_count"] == 2
+    assert cached["rejected_hypothesis_count"] == 1
+    assert cached["rejection_reasons"]["unknown_table_id"] == 1
 
 
 def test_empty_hypothesis_array_is_distinguished_from_rejected_hypotheses():
