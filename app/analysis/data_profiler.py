@@ -279,6 +279,7 @@ def _deep_profile_candidate_tables(
     candidate_fingerprints = {}
     completed_keys = []
     pending = []
+    restored_truncated = False
     for table in candidates:
         key = _deep_profile_table_key(table)
         fingerprint = _deep_profile_fingerprint(
@@ -288,6 +289,9 @@ def _deep_profile_candidate_tables(
         cached = checkpoint_load(key, fingerprint) if checkpoint_load else None
         if cached and _restore_deep_profile_checkpoint(table, cached):
             completed_keys.append(key)
+            restored_truncated = (
+                restored_truncated or bool(table.get("deep_profile_columns_truncated"))
+            )
         else:
             _clear_deep_profile_result(table)
             pending.append(table)
@@ -306,7 +310,7 @@ def _deep_profile_candidate_tables(
         "completed_table_keys": list(completed_keys),
         "pending_table_keys": [_deep_profile_table_key(item) for item in pending],
         "budget_exhausted": False,
-        "truncated": len(pending) > len(selected),
+        "truncated": len(pending) > len(selected) or restored_truncated,
         "raw_values_disclosed": False,
     }
 
