@@ -44,6 +44,9 @@ def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
         def get_incremental_sync_state(self, _source):
             return None
 
+        def clear_analysis_checkpoints(self, *_args, **_kwargs):
+            pass
+
     full = {"tables": [{"schema": "dbo", "table": "A"}]}
     monkeypatch.setattr(main, "store", FakeStore())
     monkeypatch.setattr(main, "_profile_database", lambda *_args, **_kwargs: full)
@@ -81,6 +84,18 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
 
         def get_snapshot_record(self, _snapshot_id):
             return {"snapshot": previous_snapshot}
+
+        def clear_analysis_checkpoint_units(self, *_args, **_kwargs):
+            pass
+
+        def get_analysis_checkpoint(self, *_args, **_kwargs):
+            return None
+
+        def save_analysis_checkpoint(self, *_args, **_kwargs):
+            pass
+
+        def prune_analysis_checkpoints(self, *_args, **_kwargs):
+            return 0
 
     monkeypatch.setattr(main, "store", FakeStore())
     monkeypatch.setattr(incremental_sync, "_tracking_state", lambda _snapshot: {
