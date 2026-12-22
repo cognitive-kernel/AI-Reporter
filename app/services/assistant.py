@@ -484,7 +484,8 @@ class DatabaseAssistant:
     def _plan_question(self, question, schema_context, snapshot, profile,
                        profile_candidates, opaque_catalog):
         from app.services.question_planner import (
-            CATALOG_COLLECTIONS, build_question_plan_messages, parse_question_plan,
+            CATALOG_COLLECTIONS, QuestionPlanError,
+            build_question_plan_messages, parse_question_plan,
         )
 
         catalog = (snapshot or {}).get("catalog") or {}
@@ -584,7 +585,32 @@ class DatabaseAssistant:
             response_format="json",
             max_output_tokens=512,
         )
-        return parse_question_plan(self._parse_json_object(raw))
+        try:
+            return parse_question_plan(self._parse_json_object(raw))
+        except (AssistantError, QuestionPlanError) as exc:
+            repair_messages = messages + [
+                {"role": "assistant", "content": str(raw)[:4000]},
+                {
+                    "role": "user",
+                    "content": (
+                        "The previous response did not satisfy the required JSON contract. "
+                        f"Validation feedback: {type(exc).__name__}: {str(exc)[:240]}. "
+                        "Repair it and return exactly one valid JSON object with every required "
+                        "key and allowed value. Do not add markdown, explanation, SQL, or "
+                        "unrequested fields. Re-evaluate the same question using only the "
+                        "supplied database evidence."
+                    ),
+                },
+            ]
+            repaired = self._chat_name_blind(
+                opaque_catalog,
+                question,
+                self.model,
+                repair_messages,
+                response_format="json",
+                max_output_tokens=512,
+            )
+            return parse_question_plan(self._parse_json_object(repaired))
 
     def answer(self, connection, question, schema_snapshot):
         if not question.strip() or len(question) > 4000:
