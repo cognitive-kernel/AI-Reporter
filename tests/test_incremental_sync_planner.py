@@ -222,3 +222,14 @@ def test_metadata_only_change_marks_table_for_reprofiling():
     )
     assert plan["mode"] == "incremental"
     assert plan["profile_table_keys"] == [("dbo", "Orders")]
+
+
+def test_module_or_trigger_changes_force_full_refresh():
+    previous = _snapshot()
+    current = _snapshot()
+    previous["module_analysis"] = {"modules": [{"name": "vOrders", "parse_status": "parsed"}]}
+    current["module_analysis"] = {"modules": [{"name": "vOrders", "parse_status": "failed"}]}
+    plan = build_incremental_plan(
+        current, previous, _state(), _profile(), set(),
+    )
+    assert plan == {"mode": "full", "reason": "database_module_metadata_changed"}
