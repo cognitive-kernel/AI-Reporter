@@ -128,7 +128,7 @@ def test_index_cache_requires_current_semantic_map_version():
     }
     outdated = {
         "profile": {"method": profile_version},
-        "semantic_map_version": f"semantic_map_v9:{profile_version}",
+        "semantic_map_version": f"semantic_map_v10_stable_inference_batches:{profile_version}",
     }
 
     assert main._semantic_map_version_current(current) is True
