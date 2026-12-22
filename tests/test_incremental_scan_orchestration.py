@@ -37,6 +37,8 @@ def _snapshot():
 
 
 def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
+    cleared_stages = []
+
     class FakeStore:
         def get_database_index(self, _source):
             return None
@@ -44,8 +46,8 @@ def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
         def get_incremental_sync_state(self, _source):
             return None
 
-        def clear_analysis_checkpoints(self, *_args, **_kwargs):
-            pass
+        def clear_analysis_checkpoints(self, _source, stage):
+            cleared_stages.append(stage)
 
     full = {"tables": [{"schema": "dbo", "table": "A"}]}
     monkeypatch.setattr(main, "store", FakeStore())
@@ -60,6 +62,7 @@ def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
         "mode": "full",
         "reason": "incremental_checkpoint_or_index_missing",
     }
+    assert cleared_stages == ["deep_profile_table", "concept_inference_batch"]
 
 
 def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
@@ -75,7 +78,7 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
         "deleted_table_keys": [],
     }
 
-    invalidated = {}
+    invalidations = []
 
     class FakeStore:
         def get_database_index(self, _source):
@@ -88,7 +91,7 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
             return {"snapshot": previous_snapshot}
 
         def clear_analysis_checkpoint_units(self, source, stage, unit_keys):
-            invalidated.update({
+            invalidations.append({
                 "source": source, "stage": stage, "unit_keys": unit_keys,
             })
 
@@ -141,11 +144,18 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
     )
 
     assert calls == [[("dbo", "B")]]
-    assert invalidated == {
-        "source": source,
-        "stage": "deep_profile_table",
-        "unit_keys": ['["dbo","b"]'],
-    }
+    assert invalidations == [
+        {
+            "source": source,
+            "stage": "deep_profile_table",
+            "unit_keys": ['["dbo","b"]'],
+        },
+        {
+            "source": source,
+            "stage": "concept_inference_batch",
+            "unit_keys": ["batch-000000"],
+        },
+    ]
     assert returned_plan is plan
     assert [item["table"] for item in result["tables"]] == ["A", "B"]
     assert result["incremental_sync"]["changed_table_count"] == 1

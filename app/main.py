@@ -113,6 +113,47 @@ def _profile_database(connection, snapshot, table_keys=None):
     return method(connection, snapshot, **kwargs)
 
 
+def _invalidate_concept_inference_batches(source, previous_profile, merged_profile, plan):
+    """Invalidate only stable inference batches touched by changed/new/deleted tables."""
+    from app.analysis.autonomous_concept_discovery import concept_inference_batch_key
+
+    def identity(schema, table):
+        return str(schema or "").casefold(), str(table or "").casefold()
+
+    previous_ids = {
+        identity(item.get("schema"), item.get("table")): str(item.get("table_id") or "")
+        for item in (previous_profile or {}).get("tables", [])
+        if isinstance(item, dict)
+    }
+    current_ids = {
+        identity(item.get("schema"), item.get("table")): str(item.get("table_id") or "")
+        for item in (merged_profile or {}).get("tables", [])
+        if isinstance(item, dict)
+    }
+    changed_keys = {
+        identity(schema, table)
+        for schema, table in (
+            (plan.get("new_table_keys") or []) + (plan.get("changed_table_keys") or [])
+        )
+    }
+    deleted_keys = {
+        identity(schema, table) for schema, table in (plan.get("deleted_table_keys") or [])
+    }
+    affected = set()
+    for key in changed_keys:
+        table_id = current_ids.get(key)
+        if table_id:
+            affected.add(concept_inference_batch_key(table_id))
+    for key in deleted_keys:
+        table_id = previous_ids.get(key)
+        if table_id:
+            affected.add(concept_inference_batch_key(table_id))
+    if affected:
+        store.clear_analysis_checkpoint_units(
+            source, "concept_inference_batch", sorted(affected)
+        )
+
+
 def _profile_database_incrementally(connection, snapshot, source, force_rebuild=False):
     """Reuse unchanged table profiles only when SQL Server Change Tracking proves safety."""
     from app.analysis.incremental_profile import (
@@ -124,9 +165,10 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
     )
 
     def full_profile(reason):
-        # Without a safe incremental Change Tracking plan, prior deep samples
-        # cannot be trusted for rows that may have changed outside the shallow sample.
+        # Without a safe incremental Change Tracking plan, prior table samples
+        # and semantic inference batches cannot be trusted.
         store.clear_analysis_checkpoints(source, "deep_profile_table")
+        store.clear_analysis_checkpoints(source, "concept_inference_batch")
         _scan_progress({
             "stage": "incremental_sync",
             "status": "running",
@@ -211,6 +253,10 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
         logger.warning("Incremental profile merge rejected; falling back to full profile: %s",
                        str(exc))
         return full_profile("incremental_profile_merge_rejected")
+
+    _invalidate_concept_inference_batches(
+        source, active_index.get("profile") or {}, merged, plan
+    )
 
     if hasattr(DataProfiler, "resume_deep_profiles"):
         profiler = DataProfiler()
@@ -686,6 +732,19 @@ def _catalog_fingerprint(snapshot):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _semantic_map_version_current(index):
+    """Avoid reusing semantic evidence produced by an older inference pipeline."""
+    if not isinstance(index, dict):
+        return False
+    profile = index.get("profile") or {}
+    profile_version = profile.get("method")
+    if not isinstance(profile_version, str) or not profile_version:
+        return False
+    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+    expected = f"{SEMANTIC_MAP_VERSION}:{profile_version}"
+    return index.get("semantic_map_version") == expected
+
+
 def _deep_profile_queue_complete(profile):
     """A local index is reusable only when every eligible deep-profile unit is complete."""
     deep_profile = profile.get("deep_profile") if isinstance(profile, dict) else None
@@ -965,7 +1024,8 @@ def scan_database(request: ConnectionRequest):
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
                     and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
-                    and _deep_profile_queue_complete(active_index.get("profile") or {})):
+                    and _deep_profile_queue_complete(active_index.get("profile") or {})
+                    and _semantic_map_version_current(active_index)):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
@@ -1133,7 +1193,8 @@ def scan_registered_source(
             active_index = store.get_database_index(source_identity)
             if (_has_complete_change_tracking(snapshot) and active_index
                     and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)
-                    and _deep_profile_queue_complete(active_index.get("profile") or {})):
+                    and _deep_profile_queue_complete(active_index.get("profile") or {})
+                    and _semantic_map_version_current(active_index)):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({

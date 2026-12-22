@@ -116,3 +116,21 @@ def test_deep_profile_queue_must_be_complete_before_index_reuse():
     assert main._deep_profile_queue_complete({
         "deep_profile": {"pending_table_count": "unknown"}
     }) is False
+
+
+def test_index_cache_requires_current_semantic_map_version():
+    from app.analysis.semantic_map import VERSION
+
+    profile_version = "database_wide_profile_v17_resumable_deep_queue"
+    current = {
+        "profile": {"method": profile_version},
+        "semantic_map_version": f"{VERSION}:{profile_version}",
+    }
+    outdated = {
+        "profile": {"method": profile_version},
+        "semantic_map_version": f"semantic_map_v9:{profile_version}",
+    }
+
+    assert main._semantic_map_version_current(current) is True
+    assert main._semantic_map_version_current(outdated) is False
+    assert main._semantic_map_version_current({}) is False

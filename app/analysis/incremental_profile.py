@@ -1,5 +1,6 @@
 """Deterministic merge of selected-table profiles into a full local index."""
 
+import re
 from copy import deepcopy
 
 
@@ -72,26 +73,39 @@ def merge_incremental_profiles(previous_profile, partial_profile, plan, current_
     previous_tables = previous_profile.get("tables") or []
     previous_by_key = {}
     previous_id_to_identity = {}
+    previous_id_numbers = set()
     for item in previous_tables:
         if not isinstance(item, dict):
             raise IncrementalProfileMergeError("previous_profile_table_invalid")
         key = _table_identity(item)
         if not all(key) or key in previous_by_key:
             raise IncrementalProfileMergeError("previous_profile_table_identity_invalid")
+        table_id = str(item.get("table_id") or "")
+        match = re.fullmatch(r"T(\d+)", table_id, flags=re.IGNORECASE)
+        if not match or table_id in previous_id_to_identity:
+            raise IncrementalProfileMergeError("previous_profile_table_ids_invalid")
+        numeric_id = int(match.group(1))
+        if numeric_id in previous_id_numbers:
+            raise IncrementalProfileMergeError("previous_profile_table_ids_invalid")
+        previous_id_numbers.add(numeric_id)
         previous_by_key[key] = deepcopy(item)
-        if item.get("table_id"):
-            previous_id_to_identity[str(item["table_id"])] = key
+        previous_id_to_identity[table_id] = key
 
     current_keys = []
     current_id_by_key = {}
-    for index, item in enumerate(catalog_tables, start=1):
+    next_table_number = max(previous_id_numbers, default=0) + 1
+    for item in catalog_tables:
         if not isinstance(item, dict):
             raise IncrementalProfileMergeError("current_catalog_table_invalid")
         key = _identity(item.get("schema_name"), item.get("table_name"))
         if not all(key) or key in current_id_by_key:
             raise IncrementalProfileMergeError("current_catalog_table_identity_invalid")
         current_keys.append(key)
-        current_id_by_key[key] = f"T{index:05d}"
+        if key in previous_by_key:
+            current_id_by_key[key] = str(previous_by_key[key]["table_id"])
+        else:
+            current_id_by_key[key] = f"T{next_table_number:05d}"
+            next_table_number += 1
 
     if len(previous_by_key) != len(previous_tables):
         raise IncrementalProfileMergeError("previous_profile_duplicate_tables")

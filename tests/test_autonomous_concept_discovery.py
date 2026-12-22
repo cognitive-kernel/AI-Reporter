@@ -1,6 +1,10 @@
 import json
 
-from app.analysis.autonomous_concept_discovery import discover_open_vocabulary_concepts
+from app.analysis.autonomous_concept_discovery import (
+    _stable_inference_batches,
+    concept_inference_batch_key,
+    discover_open_vocabulary_concepts,
+)
 
 
 class CaptureOllama:
@@ -394,3 +398,116 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
     retry = next(event for event in events if event.get("event_type") == "batch_retry")
     assert "ollama_concept_response_truncated_at_token_limit" in retry["message"]
 
+
+def test_semantic_inference_batches_are_stable_when_tables_are_added_or_deleted():
+    original = [{"table_id": f"T{index:05d}"} for index in range(1, 14)]
+    original_batches = _stable_inference_batches(original)
+
+    assert [key for key, _ in original_batches] == [
+        "batch-000000", "batch-000001", "batch-000002"
+    ]
+    assert [[item["table_id"] for item in batch] for _, batch in original_batches] == [
+        [f"T{index:05d}" for index in range(1, 7)],
+        [f"T{index:05d}" for index in range(7, 13)],
+        ["T00013"],
+    ]
+
+    with_new_table = [*original, {"table_id": "T00014"}]
+    new_batches = _stable_inference_batches(with_new_table)
+    assert [key for key, _ in new_batches[:2]] == [
+        "batch-000000", "batch-000001"
+    ]
+    assert [[item["table_id"] for item in batch] for _, batch in new_batches] == [
+        [f"T{index:05d}" for index in range(1, 7)],
+        [f"T{index:05d}" for index in range(7, 13)],
+        ["T00013", "T00014"],
+    ]
+
+    after_deletion = [item for item in original if item["table_id"] != "T00003"]
+    deleted_batches = _stable_inference_batches(after_deletion)
+    assert [key for key, _ in deleted_batches] == [
+        "batch-000000", "batch-000001", "batch-000002"
+    ]
+    assert [[item["table_id"] for item in batch] for _, batch in deleted_batches] == [
+        ["T00001", "T00002", "T00004", "T00005", "T00006"],
+        [f"T{index:05d}" for index in range(7, 13)],
+        ["T00013"],
+    ]
+
+
+def test_semantic_inference_batch_keys_use_fixed_table_id_ranges():
+    assert concept_inference_batch_key("T00001") == "batch-000000"
+    assert concept_inference_batch_key("T00006") == "batch-000000"
+    assert concept_inference_batch_key("T00007") == "batch-000001"
+    assert concept_inference_batch_key("T00013") == "batch-000002"
+    assert concept_inference_batch_key("nonstandard-id").startswith("table-")
+
+
+def test_semantic_inference_reuses_unchanged_batches_after_table_changes():
+    def make_profile(count):
+        return {
+            "tables": [{
+                "table_id": f"T{index:05d}",
+                "sampled_rows": 10,
+                "approximate_row_count": 10,
+                "columns": [{
+                    "column": f"column_{index}",
+                    "data_type": "int",
+                    "sample_non_null_count": 10,
+                    "sample_distinct_count": 5,
+                    "sample_distinct_ratio": 0.5,
+                }],
+            } for index in range(1, count + 1)],
+            "data_relationships": {"relationships": []},
+        }
+
+    saved = {}
+
+    def load(unit_key, fingerprint):
+        entry = saved.get(unit_key)
+        return entry[1] if entry and entry[0] == fingerprint else None
+
+    def save(unit_key, fingerprint, payload):
+        saved[unit_key] = (fingerprint, payload)
+
+    first = discover_open_vocabulary_concepts(
+        make_profile(12), CaptureOllama(json.dumps({"hypotheses": []})),
+        "test-model", checkpoint_load=load, checkpoint_save=save,
+    )
+    assert first["attempted_batch_count"] == 2
+    assert set(saved) == {"batch-000000", "batch-000001"}
+
+    expanded = make_profile(13)
+    expanded_client = CaptureOllama(json.dumps({"hypotheses": []}))
+    expanded_result = discover_open_vocabulary_concepts(
+        expanded, expanded_client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert expanded_result["attempted_batch_count"] == 1
+    assert expanded_result["successful_batch_count"] == 3
+    assert len(expanded_client.messages) == 1
+    assert set(saved) == {"batch-000000", "batch-000001", "batch-000002"}
+
+    changed = make_profile(13)
+    changed["tables"][0]["columns"][0]["sample_non_null_count"] = 9
+    changed_client = CaptureOllama(json.dumps({"hypotheses": []}))
+    changed_result = discover_open_vocabulary_concepts(
+        changed, changed_client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert changed_result["attempted_batch_count"] == 1
+    assert changed_result["successful_batch_count"] == 3
+    assert len(changed_client.messages) == 1
+
+    deleted = make_profile(13)
+    deleted["tables"] = [
+        item for item in deleted["tables"] if item["table_id"] != "T00003"
+    ]
+    deleted_client = CaptureOllama(json.dumps({"hypotheses": []}))
+    deleted_result = discover_open_vocabulary_concepts(
+        deleted, deleted_client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert deleted_result["attempted_batch_count"] == 1
+    assert deleted_result["successful_batch_count"] == 3
+    assert len(deleted_client.messages) == 1
