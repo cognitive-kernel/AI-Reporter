@@ -210,6 +210,39 @@ def _select_tables(profile):
             seen.add(table_id)
     return selected
 
+def concept_inference_batch_key(table_id):
+    """Stable checkpoint key for a table's fixed ID-range inference batch."""
+    value = str(table_id or "")
+    match = re.fullmatch(r"T(\\d+)", value, flags=re.IGNORECASE)
+    if match and int(match.group(1)) > 0:
+        bucket = (int(match.group(1)) - 1) // _BATCH_SIZE
+        return f"batch-{bucket:06d}"
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    return f"table-{digest}"
+
+
+def _stable_inference_batches(tables):
+    """Group stable table IDs into fixed ranges so inserts/deletes do not shift later batches."""
+    numeric_groups = defaultdict(list)
+    fallback = []
+    for table in tables:
+        table_id = str(table.get("table_id") or "")
+        match = re.fullmatch(r"T(\\d+)", table_id, flags=re.IGNORECASE)
+        if match and int(match.group(1)) > 0:
+            number = int(match.group(1))
+            numeric_groups[(number - 1) // _BATCH_SIZE].append((number, table_id, table))
+        else:
+            fallback.append((table_id, table))
+
+    batches = []
+    for bucket, entries in sorted(numeric_groups.items()):
+        entries.sort(key=lambda item: (item[0], item[1]))
+        batches.append((f"batch-{bucket:06d}", [item[2] for item in entries]))
+    for table_id, table in sorted(fallback, key=lambda item: item[0]):
+        batches.append((concept_inference_batch_key(table_id), [table]))
+    return sorted(batches, key=lambda item: item[0])
+
+
 def _project_batch(tables, relationships, allow_value_terms):
     projected = []
     column_lookup = {}
@@ -411,10 +444,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         (profile.get("data_relationships") or {}).get("relationships", [])
         if isinstance(profile, dict) else []
     )
-    batches = [
-        selected[index:index + _BATCH_SIZE]
-        for index in range(0, len(selected), _BATCH_SIZE)
-    ]
+    batches = _stable_inference_batches(selected)
     empty["available_batch_count"] = len(batches)
     if max_batches is not None:
         batches = batches[:max(1, int(max_batches))]
@@ -425,10 +455,9 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     completed_batch_durations = []
     if progress_callback:
         progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": 0, "completed_batches": 0, "status": "running"})
-    for batch_index, batch in enumerate(batches, start=1):
+    for batch_index, (batch_key, batch) in enumerate(batches, start=1):
         batch_started_at = time.monotonic()
         projected = _project_batch(batch, relationships, allow_value_terms)
-        batch_key = f"batch-{batch_index:06d}"
         batch_table_ids = {str(item.get("table_id") or "") for item in batch}
         related_edges = [
             edge for edge in relationships if isinstance(edge, dict)
@@ -438,7 +467,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v2", "model": model,
+            {"version": "concept-inference-checkpoint-v3_stable_table_id_batches", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -609,17 +638,19 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         "status": (
             "completed" if (
                 empty["successful_batch_count"] == len(batches)
-                and len(batches) * _BATCH_SIZE >= len(selected)
+                and sum(len(batch) for _, batch in batches) == len(selected)
             ) else "partial" if empty["successful_batch_count"] else "failed"
         ),
         "errors": errors[:8],
         "raw_values_disclosed": False,
         "selection": {
-            "strategy": "data_evidence_ranked_plus_profile_wide_stratified_coverage",
+            "strategy": "stable_table_id_ranges_with_profile_wide_coverage",
             "profiled_tables": len(selected),
-            "analyzed_tables": min(len(selected), len(batches) * _BATCH_SIZE),
-            "omitted_profiled_tables": max(0, len(selected) - len(batches) * _BATCH_SIZE),
-            "full_profile_coverage": len(batches) * _BATCH_SIZE >= len(selected),
+            "analyzed_tables": sum(len(batch) for _, batch in batches),
+            "omitted_profiled_tables": max(
+                0, len(selected) - sum(len(batch) for _, batch in batches)
+            ),
+            "full_profile_coverage": sum(len(batch) for _, batch in batches) == len(selected),
             "batch_size": _BATCH_SIZE,
             "maximum_columns_per_table": _MAX_COLUMNS_PER_TABLE,
             "value_terms_sent": allow_value_terms,
