@@ -1,6 +1,7 @@
 import pytest
 
 from app.sqlserver.incremental_sync import (
+    _catalog_fingerprint,
     build_incremental_plan,
     detect_changed_table_ids,
     quote_identifier,
@@ -63,7 +64,13 @@ def _state(tables=None, version=20):
         {"schema_name": "dbo", "table_name": "Customers", "object_id": 20,
          "min_valid_version": 1},
     ]
-    return {"current_version": version, "tables": tables}
+    return {
+        "current_version": version,
+        "catalog_fingerprint": _catalog_fingerprint(
+            _snapshot(version=version, tables=tables)
+        ),
+        "tables": tables,
+    }
 
 
 def test_quote_identifier_escapes_closing_bracket_and_rejects_control_chars():
@@ -205,8 +212,10 @@ def test_approximate_row_count_does_not_invalidate_table_metadata_fingerprint():
 
 def test_planner_rejects_checkpoint_not_matching_previous_snapshot_version():
     previous = _snapshot(version=9)
+    state = _state(version=10)
+    state["catalog_fingerprint"] = _catalog_fingerprint(previous)
     plan = build_incremental_plan(
-        _snapshot(version=20), previous, _state(version=10), _profile(), set(),
+        _snapshot(version=20), previous, state, _profile(), set(),
     )
     assert plan == {"mode": "full", "reason": "checkpoint_snapshot_version_mismatch"}
 
@@ -217,6 +226,7 @@ def test_planner_rejects_checkpoint_table_identity_mismatch():
         {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
          "min_valid_version": 1},
     ])
+    state["catalog_fingerprint"] = _catalog_fingerprint(previous)
     plan = build_incremental_plan(
         _snapshot(), previous, state, _profile(), set(),
     )
@@ -243,3 +253,28 @@ def test_module_or_trigger_changes_force_full_refresh():
         current, previous, _state(), _profile(), set(),
     )
     assert plan == {"mode": "full", "reason": "database_module_metadata_changed"}
+
+
+def test_planner_rejects_checkpoint_catalog_fingerprint_mismatch():
+    previous = _snapshot()
+    state = _state()
+    state["catalog_fingerprint"] = "0" * 64
+    plan = build_incremental_plan(
+        _snapshot(version=20), previous, state, _profile(), set(),
+    )
+    assert plan == {
+        "mode": "full",
+        "reason": "checkpoint_catalog_fingerprint_mismatch",
+    }
+
+
+def test_planner_fails_closed_when_change_tracking_metadata_is_unavailable():
+    current = _snapshot(version=20)
+    current["unavailable"] = ["change_tracking_tables"]
+    plan = build_incremental_plan(
+        current, _snapshot(), _state(), _profile(), set(),
+    )
+    assert plan == {
+        "mode": "full",
+        "reason": "change_tracking_unavailable_or_incomplete",
+    }
