@@ -705,6 +705,7 @@ def test_deep_profile_checkpoint_fingerprint_invalidates_changed_table():
         "foreign_keys": [],
     }}
     checkpoints = {}
+
     def load(key, fingerprint):
         return checkpoints.get((key, fingerprint))
 
@@ -754,7 +755,7 @@ def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkey
     assert summary["pending_table_count"] == 1
     assert summary["pending_table_keys"] == ['["s","pending"]']
     assert profile["truncated"] is True
-    assert queue[-1]["pending_table_keys"] == ["s.pending"]
+    assert queue[-1]["pending_table_keys"] == ['["s","pending"]']
 
 
 def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones():
