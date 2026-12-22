@@ -439,6 +439,14 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         "candidate_table_count": 0,
         "available_batch_count": 0,
         "processed_batch_count": 0,
+        "raw_hypothesis_count": 0,
+        "rejected_hypothesis_count": 0,
+        "rejection_reasons": {},
+        "zero_hypothesis_batch_count": 0,
+        "rejected_only_batch_count": 0,
+        "truncated_response_count": 0,
+        "prompt_eval_token_count": 0,
+        "response_eval_token_count": 0,
     }
     if ollama is None or not isinstance(model, str) or not model.strip():
         empty["reason"] = "ollama_model_unavailable"
@@ -534,6 +542,9 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 })
         else:
             empty["attempted_batch_count"] += 1
+            batch_diagnostics = _new_inference_diagnostics()
+            response_metrics = {}
+            parsed = []
             try:
                 allowed_columns_by_table = {
                     item["table_id"]: [
@@ -545,17 +556,30 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 for attempt in range(_MAX_INVALID_RESPONSE_RETRIES + 1):
                     attempt_messages = messages
                     if attempt:
+                        rejection_feedback = ""
+                        if batch_diagnostics["rejection_reasons"]:
+                            rejection_feedback = (
+                                " Rejection codes from the previous response: "
+                                + json.dumps(
+                                    batch_diagnostics["rejection_reasons"],
+                                    ensure_ascii=False, sort_keys=True,
+                                )
+                                + "."
+                            )
                         attempt_messages = [*messages, {
                             "role": "user",
                             "content": (
-                                "The previous response was invalid or reached its output-token limit. "
-                                "Return compact JSON only, with a top-level hypotheses array. "
+                                "The previous response was invalid, used unknown references, "
+                                "or reached its output-token limit. Return compact JSON only, "
+                                "with a top-level hypotheses array. Use exact table_id and "
+                                "column_ids from this batch; do not invent or rename IDs. "
                                 "Omit optional evidence_requirements, alternative_interpretations, "
-                                "and validation_plan fields when they add no useful evidence. "
-                                "Use only the opaque table and column IDs in the supplied evidence."
+                                "and validation_plan fields when they add no useful evidence."
+                                + rejection_feedback
                             ),
                         }]
                     output_budget = 1024 if attempt == 0 else 2048
+                    attempt_diagnostics = _new_inference_diagnostics()
                     try:
                         if callable(chat_with_metadata):
                             response_data = chat_with_metadata(
@@ -564,7 +588,17 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 max_output_tokens=output_budget,
                             )
                             raw = response_data["content"]
-                            if response_data.get("done_reason") == "length":
+                            response_metrics = {
+                                "done_reason": str(response_data.get("done_reason") or ""),
+                                "prompt_eval_count": int(
+                                    response_data.get("prompt_eval_count") or 0
+                                ),
+                                "eval_count": int(response_data.get("eval_count") or 0),
+                            }
+                            if response_metrics["done_reason"] == "length":
+                                batch_diagnostics["truncated_response_count"] = (
+                                    int(batch_diagnostics.get("truncated_response_count") or 0) + 1
+                                )
                                 raise ValueError(
                                     "ollama_concept_response_truncated_at_token_limit"
                                 )
@@ -574,7 +608,18 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 response_format=_CONCEPT_RESPONSE_SCHEMA,
                                 max_output_tokens=output_budget,
                             )
-                        parsed = _parse_response(raw, profile, allowed_columns_by_table)
+                            response_metrics = {}
+                        parsed = _parse_response(
+                            raw, profile, allowed_columns_by_table, attempt_diagnostics
+                        )
+                        _merge_inference_diagnostics(batch_diagnostics, attempt_diagnostics)
+                        if (
+                            attempt_diagnostics["rejected_hypothesis_count"]
+                            and not parsed
+                        ):
+                            raise ValueError(
+                                "ollama_concept_response_hypotheses_rejected"
+                            )
                         break
                     except ValueError as exc:
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
@@ -586,12 +631,30 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 "event_type": "batch_retry",
                                 "message": (
                                     f"بسته {batch_index}: پاسخ مدل معتبر نبود "
-                                    f"({retry_reason})؛ تلاش مجدد با سقف خروجی بیشتر"
+                                    f"({retry_reason})؛ تلاش مجدد"
                                 ),
                                 "batch_index": batch_index,
                                 "attempt": attempt + 2,
+                                "rejection_reasons": dict(
+                                    batch_diagnostics["rejection_reasons"]
+                                ),
                                 "status": "running",
                             })
+                _merge_inference_diagnostics(empty, batch_diagnostics)
+                empty["truncated_response_count"] += int(
+                    batch_diagnostics.get("truncated_response_count") or 0
+                )
+                empty["prompt_eval_token_count"] += int(
+                    response_metrics.get("prompt_eval_count") or 0
+                )
+                empty["response_eval_token_count"] += int(
+                    response_metrics.get("eval_count") or 0
+                )
+                if not parsed:
+                    if batch_diagnostics["rejected_hypothesis_count"]:
+                        empty["rejected_only_batch_count"] += 1
+                    else:
+                        empty["zero_hypothesis_batch_count"] += 1
                 hypotheses.extend(parsed)
                 empty["successful_batch_count"] += 1
                 if checkpoint_save:
@@ -599,10 +662,26 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 if progress_callback:
                     progress_callback({
                         "stage": "concept_inference", "event_type": "batch_completed",
-                        "message": f"بسته {batch_index}: استنتاج مدل تکمیل شد؛ {len(parsed)} فرضیه استخراج شد",
-                        "batch_index": batch_index, "status": "running",
+                        "message": (
+                            f"بسته {batch_index}: {len(parsed)} فرضیه پذیرفته شد؛ "
+                            f"{batch_diagnostics['rejected_hypothesis_count']} مورد رد شد"
+                        ),
+                        "batch_index": batch_index,
+                        "accepted_hypothesis_count": len(parsed),
+                        "rejected_hypothesis_count": batch_diagnostics[
+                            "rejected_hypothesis_count"
+                        ],
+                        "rejection_reasons": dict(batch_diagnostics["rejection_reasons"]),
+                        **response_metrics,
+                        "status": "running",
                     })
             except Exception as exc:
+                _merge_inference_diagnostics(empty, batch_diagnostics)
+                empty["truncated_response_count"] += int(
+                    batch_diagnostics.get("truncated_response_count") or 0
+                )
+                if not parsed and batch_diagnostics["rejected_hypothesis_count"]:
+                    empty["rejected_only_batch_count"] += 1
                 error_detail = _safe_inference_error(exc)
                 errors.append(error_detail)
                 if progress_callback:
