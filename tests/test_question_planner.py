@@ -84,14 +84,14 @@ def test_document_lifecycle_action_enables_lifecycle_evidence():
     assert parsed["include_document_lifecycle"] is True
 
 
-@pytest.mark.parametrize("request", [
+@pytest.mark.parametrize("catalog_request", [
     {"collection": "arbitrary_sql", "operation": "list", "filters": {}, "limit": 20},
     {"collection": "tables", "operation": "execute", "filters": {}, "limit": 20},
     {"collection": "tables", "operation": "list", "filters": {"sql": "DROP"}, "limit": 20},
 ])
-def test_catalog_plan_rejects_untrusted_actions_and_filters(request):
+def test_catalog_plan_rejects_untrusted_actions_and_filters(catalog_request):
     with pytest.raises(QuestionPlanError):
-        parse_question_plan(_plan(catalog_request=request))
+        parse_question_plan(_plan(catalog_request=catalog_request))
 
 
 def test_clarify_requires_a_user_facing_question():
