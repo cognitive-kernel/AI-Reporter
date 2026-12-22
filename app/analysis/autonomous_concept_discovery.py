@@ -367,9 +367,17 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     for batch_index, batch in enumerate(batches, start=1):
         projected = _project_batch(batch, relationships, allow_value_terms)
         batch_key = f"batch-{batch_index:06d}"
+        batch_table_ids = {str(item.get("table_id") or "") for item in batch}
+        related_edges = [
+            edge for edge in relationships if isinstance(edge, dict)
+            and (
+                str(edge.get("from_table_id") or "") in batch_table_ids
+                or str(edge.get("to_table_id") or "") in batch_table_ids
+            )
+        ]
         input_fingerprint = hashlib.sha256(json.dumps(
             {"version": "concept-inference-checkpoint-v2", "model": model,
-             "evidence": projected},
+             "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
         cached_batch = checkpoint_load(batch_key, input_fingerprint) if checkpoint_load else None
