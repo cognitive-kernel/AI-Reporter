@@ -123,6 +123,14 @@ def test_scan_time_inference_rejects_unknown_table_and_column_references():
     )
     assert result["hypotheses"] == []
     assert result["concepts"] == {}
+    assert result["status"] == "failed"
+    assert result["raw_hypothesis_count"] == 2
+    assert result["rejected_hypothesis_count"] == 2
+    assert result["rejection_reasons"]["unknown_table_id"] == 2
+    assert result["rejected_only_batch_count"] == 1
+    assert result["errors"] == [
+        "ValueError: ollama_concept_response_hypotheses_rejected"
+    ]
 
 
 def test_scan_time_inference_reports_unavailable_without_model():
@@ -511,3 +519,103 @@ def test_semantic_inference_reuses_unchanged_batches_after_table_changes():
     assert deleted_result["attempted_batch_count"] == 1
     assert deleted_result["successful_batch_count"] == 3
     assert len(deleted_client.messages) == 1
+
+
+def test_inference_retries_hypotheses_with_invalid_references_and_reports_diagnostics():
+    class RepairingReferencesOllama(CaptureOllama):
+        def chat_with_metadata(self, model, messages, **kwargs):
+            self.messages.append(messages)
+            self.options.append(kwargs)
+            content = (
+                json.dumps({"hypotheses": [{
+                    "concept": "ledger amount",
+                    "table_id": "T404",
+                    "column_ids": ["T404:C0001"],
+                    "reason": "invalid table reference",
+                }]})
+                if len(self.messages) == 1 else
+                json.dumps({"hypotheses": [{
+                    "concept": "ledger amount",
+                    "table_id": "T00001",
+                    "column_ids": ["T00001:C0001"],
+                    "reason": "observed numeric distribution",
+                    "confidence": "medium",
+                }]})
+            )
+            return {
+                "content": content,
+                "done_reason": "stop",
+                "prompt_eval_count": 100 if len(self.messages) == 1 else 120,
+                "eval_count": 50 if len(self.messages) == 1 else 60,
+            }
+
+    client = RepairingReferencesOllama("")
+    events = []
+    saved = {}
+
+    def load(unit_key, fingerprint):
+        entry = saved.get(unit_key)
+        return entry[1] if entry and entry[0] == fingerprint else None
+
+    def save(unit_key, fingerprint, payload):
+        saved[unit_key] = (fingerprint, payload)
+
+    result = discover_open_vocabulary_concepts(
+        _profile(), client, "test-model", progress_callback=events.append,
+        checkpoint_load=load, checkpoint_save=save,
+    )
+
+    assert result["status"] == "completed"
+    assert result["hypothesis_count"] == 1
+    assert result["rejected_hypothesis_count"] == 1
+    assert result["rejection_reasons"]["unknown_table_id"] == 1
+    assert result["prompt_eval_token_count"] == 220
+    assert result["response_eval_token_count"] == 110
+    assert len(client.messages) == 2
+    assert "unknown_table_id" in client.messages[1][-1]["content"]
+    completed = next(
+        event for event in events if event.get("event_type") == "batch_completed"
+    )
+    assert completed["accepted_hypothesis_count"] == 1
+    assert completed["rejected_hypothesis_count"] == 1
+
+    cached_client = CaptureOllama("")
+    cached = discover_open_vocabulary_concepts(
+        _profile(), cached_client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+    assert cached_client.messages == []
+    assert cached["hypothesis_count"] == 1
+    assert cached["raw_hypothesis_count"] == 2
+    assert cached["rejected_hypothesis_count"] == 1
+    assert cached["rejection_reasons"]["unknown_table_id"] == 1
+
+
+def test_empty_hypothesis_array_is_distinguished_from_rejected_hypotheses():
+    result = discover_open_vocabulary_concepts(
+        _profile(), CaptureOllama(json.dumps({"hypotheses": []})), "test-model"
+    )
+
+    assert result["status"] == "completed"
+    assert result["hypothesis_count"] == 0
+    assert result["zero_hypothesis_batch_count"] == 1
+    assert result["rejected_hypothesis_count"] == 0
+    assert result["rejection_reasons"] == {}
+
+
+def test_valid_hypotheses_are_kept_when_other_column_references_are_rejected():
+    response = {"hypotheses": [{
+        "concept": "ledger amount",
+        "table_id": "T00001",
+        "column_ids": ["T00001:C0001", "T00001:C9999"],
+        "reason": "one valid and one unknown column reference",
+    }]}
+    client = CaptureOllama(json.dumps(response))
+    result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
+
+    assert result["status"] == "completed"
+    assert result["hypothesis_count"] == 1
+    assert result["hypotheses"][0]["column_ids"] == ["T00001:C0001"]
+    assert result["rejected_hypothesis_count"] == 1
+    assert result["rejection_reasons"]["unknown_column_id"] == 1
+    assert len(client.messages) == 1
