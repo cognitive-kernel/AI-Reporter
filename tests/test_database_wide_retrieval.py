@@ -59,18 +59,29 @@ def test_schema_retriever_keeps_full_index_without_keyword_dependent_selection()
 
 
 
-def test_table_discovery_recognizes_persian_imperative_sales_request():
+def test_question_planner_receives_persian_semantic_discovery_request():
+    from app.services.question_planner import build_question_plan_messages
+
     question = (
         "جدول‌ها و ستون‌های مرتبط با فروش را در دیتابیس "
         "شناسایی کن و روابط مستقیم و غیرمستقیم آن‌ها را توضیح بده."
     )
-    assert DatabaseAssistant._asks_table_discovery(question) is True
+    messages = build_question_plan_messages(question, {
+        "available_catalog_collections": ["tables", "columns", "relationships"],
+    })
+    assert question in messages[1]["content"]
+    assert "Do not classify by fixed keywords" in messages[0]["content"]
 
 
-def test_table_discovery_recognizes_english_domain_requests():
-    assert DatabaseAssistant._asks_table_discovery(
-        "Find the tables related to sales and explain their relationships"
-    ) is True
+def test_question_planner_receives_english_semantic_discovery_request():
+    from app.services.question_planner import build_question_plan_messages
+
+    question = "Find the tables related to sales and explain their relationships"
+    messages = build_question_plan_messages(question, {
+        "available_catalog_collections": ["tables", "columns", "relationships"],
+    })
+    assert question in messages[1]["content"]
+    assert "Do not classify by fixed keywords" in messages[0]["content"]
 
 
 def test_discovery_prompt_budget_keeps_valid_json_and_table_identity():
