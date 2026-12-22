@@ -180,7 +180,9 @@ def test_incremental_plan_separates_changed_new_deleted_and_unchanged_tables():
      ]), _state(version=10), _profile()),
 ])
 def test_incremental_planner_fails_closed_to_full_scan(reason, current, state, profile):
-    plan = build_incremental_plan(current, _snapshot(), state, profile, set())
+    previous_version = state["current_version"] if state else 20
+    previous = _snapshot(version=previous_version)
+    plan = build_incremental_plan(current, previous, state, profile, set())
     assert plan == {"mode": "full", "reason": reason}
 
 
