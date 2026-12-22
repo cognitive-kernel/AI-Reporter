@@ -2651,7 +2651,9 @@ class DatabaseAssistant:
             "minimum": "MIN",
             "maximum": "MAX",
         }
-        required = required_aggregates.get(operation)
+        required = set((question_plan or {}).get("required_aggregates") or [])
+        if not required and operation in required_aggregates:
+            required.add(required_aggregates[operation])
         grouping_required = operation in {
             "grouped_count", "grouped_sum", "grouped_average",
             "distribution", "trend",
@@ -2666,9 +2668,11 @@ class DatabaseAssistant:
             str(node.sql_name()).upper()
             for node in tree.walk() if isinstance(node, exp.AggFunc)
         }
-        if required and required not in aggregate_functions:
+        missing = sorted(required - aggregate_functions)
+        if missing:
             raise AssistantError(
-                f"بر اساس برنامه معنایی، این گزارش به تابع {required} نیاز دارد."
+                "بر اساس برنامه معنایی، SQL باید توابع "
+                + "، ".join(missing) + " را اجرا کند."
             )
         if grouping_required and tree.args.get("group") is None:
             raise AssistantError(
