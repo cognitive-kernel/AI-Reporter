@@ -1497,6 +1497,7 @@ def run_limited_concept_inference(request: ConceptInferenceRequest):
         connection = connect(_credentials(request))
         semantic_map, validation = _build_semantic_map_with_inference(
             connection, profile, snapshot_record["snapshot"],
+            progress_callback=_scan_progress,
             max_batches=request.max_inference_batches,
         )
         evidence = semantic_map.get("business_concept_evidence") or {}
