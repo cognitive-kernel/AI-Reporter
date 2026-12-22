@@ -6,6 +6,24 @@ from app.analysis.opaque_catalog import OpaqueCatalog
 from app.services.assistant import AssistantError, DatabaseAssistant
 
 
+def _question_plan(
+    action="data_report", semantic_operation="unknown", required_aggregates=None,
+    catalog_request=None, search_stored_values=False,
+    include_document_lifecycle=False, clarifying_question="",
+):
+    return json.dumps({
+        "action": action,
+        "confidence": 0.99,
+        "semantic_operation": semantic_operation,
+        "required_aggregates": required_aggregates or [],
+        "catalog_request": catalog_request,
+        "search_stored_values": search_stored_values,
+        "include_document_lifecycle": include_document_lifecycle,
+        "clarifying_question": clarifying_question,
+        "rationale": "Selected from supplied database evidence.",
+    }, ensure_ascii=False)
+
+
 class FakeOllama:
     def __init__(self, replies):
         self.replies = list(replies)
@@ -14,7 +32,21 @@ class FakeOllama:
 
     def chat(self, model, messages, response_format=None, **kwargs):
         self.messages.append(messages)
-        reply = self.replies.pop(0)
+        is_question_planner = bool(
+            messages and "You are the question planner" in messages[0].get("content", "")
+        )
+        if is_question_planner:
+            candidate = self.replies[0] if self.replies else None
+            try:
+                candidate_payload = json.loads(candidate) if isinstance(candidate, str) else {}
+            except json.JSONDecodeError:
+                candidate_payload = {}
+            if isinstance(candidate_payload, dict) and "action" in candidate_payload:
+                reply = self.replies.pop(0)
+            else:
+                reply = _question_plan()
+        else:
+            reply = self.replies.pop(0)
         if self.opaque_catalog is not None and isinstance(reply, str):
             try:
                 payload = json.loads(reply)
