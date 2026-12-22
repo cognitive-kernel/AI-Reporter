@@ -688,3 +688,29 @@ class KnowledgeStore:
                 "updated_at=excluded.updated_at,table_states=excluded.table_states",
                 (database_key, version, catalog_fingerprint, now, serialized),
             )
+
+    def prune_analysis_checkpoints(self, source, stage, valid_unit_keys):
+        """Remove checkpoints whose source units no longer exist or qualify."""
+        database_key = self._database_key(source)
+        keys = sorted({str(key) for key in (valid_unit_keys or []) if str(key)})
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS analysis_checkpoints ("
+                "database_key TEXT NOT NULL, stage TEXT NOT NULL, unit_key TEXT NOT NULL, "
+                "fingerprint TEXT NOT NULL, payload TEXT NOT NULL, status TEXT NOT NULL, "
+                "updated_at TEXT NOT NULL, PRIMARY KEY(database_key,stage,unit_key))"
+            )
+            if not keys:
+                cursor = db.execute(
+                    "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=?",
+                    (database_key, str(stage)),
+                )
+            else:
+                placeholders = ",".join("?" for _ in keys)
+                cursor = db.execute(
+                    "DELETE FROM analysis_checkpoints WHERE database_key=? AND stage=? "
+                    f"AND unit_key NOT IN ({placeholders})",
+                    (database_key, str(stage), *keys),
+                )
+            return cursor.rowcount
+
