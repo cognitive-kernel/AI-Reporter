@@ -239,14 +239,19 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
 
     if not isinstance(previous_profile, dict) or previous_profile.get("profile_scope") != "full_catalog":
         return {"mode": "full", "reason": "previous_profile_not_complete"}
-    if previous_profile.get("truncated") or previous_profile.get("failed_table_count"):
+    if (
+        previous_profile.get("table_truncated")
+        or previous_profile.get("budget_exhausted")
+        or previous_profile.get("failed_table_count")
+    ):
         return {"mode": "full", "reason": "previous_profile_incomplete"}
     try:
         profiled_count = int(previous_profile.get("profiled_table_count") or 0)
+        indexed_count = int(previous_profile.get("indexed_table_count") or 0)
         total_count = int(previous_profile.get("total_table_count") or -1)
     except (TypeError, ValueError):
         return {"mode": "full", "reason": "previous_profile_table_coverage_invalid"}
-    if profiled_count != total_count:
+    if profiled_count != total_count or indexed_count != total_count:
         return {"mode": "full", "reason": "previous_profile_table_coverage_mismatch"}
     if total_count != len(_rows(previous_snapshot, "table_details")):
         return {"mode": "full", "reason": "previous_profile_catalog_count_mismatch"}
