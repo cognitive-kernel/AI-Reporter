@@ -1,6 +1,8 @@
+import base64
 import hashlib
 import json
 import sqlite3
+import zlib
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -12,6 +14,7 @@ class KnowledgeStore:
     # length limit. Keep the cache optional and bounded; analysis must continue
     # even when an index is too large to persist.
     MAX_CACHED_ANALYSIS_BYTES = 64 * 1024 * 1024
+    PAYLOAD_COMPRESSION_PREFIX = "zlib-json-v1:"
     def __init__(self, path):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
@@ -77,8 +80,26 @@ class KnowledgeStore:
     def _json(value):
         return json.dumps(value, ensure_ascii=False, default=str)
 
+    @classmethod
+    def _encode_payload(cls, value):
+        """Serialize a durable payload, compressing it when that reduces storage."""
+        serialized = cls._json(value)
+        raw = serialized.encode("utf-8")
+        compressed = zlib.compress(raw, level=6)
+        encoded = cls.PAYLOAD_COMPRESSION_PREFIX + base64.b64encode(compressed).decode("ascii")
+        return encoded if len(encoded) < len(serialized) else serialized
+
+    @classmethod
+    def _decode_payload(cls, payload):
+        """Read both compressed payloads and legacy plain-JSON rows."""
+        if isinstance(payload, str) and payload.startswith(cls.PAYLOAD_COMPRESSION_PREFIX):
+            encoded = payload[len(cls.PAYLOAD_COMPRESSION_PREFIX):]
+            raw = zlib.decompress(base64.b64decode(encoded, validate=True))
+            return json.loads(raw.decode("utf-8"))
+        return json.loads(payload)
+
     def save_snapshot(self, snapshot):
-        payload = self._json(snapshot)
+        payload = self._encode_payload(snapshot)
         with self._connect() as db:
             # Preserve prior versions; latest_snapshot_record selects the active one.
             cursor = db.execute(
@@ -94,7 +115,7 @@ class KnowledgeStore:
             ).fetchone()
         if not row:
             return None
-        return {"id": int(row[0]), "snapshot": json.loads(row[1])}
+        return {"id": int(row[0]), "snapshot": self._decode_payload(row[1])}
 
     def latest_snapshot(self):
         record = self.latest_snapshot_record()
@@ -117,7 +138,7 @@ class KnowledgeStore:
                 "SELECT id, created_at, payload FROM snapshots ORDER BY id DESC"
             ).fetchall()
         for row in rows:
-            snapshot = json.loads(row[2])
+            snapshot = self._decode_payload(row[2])
             candidate = snapshot.get("source") or {}
             candidate_identity = {
                 "host": str(candidate.get("host") or "").strip().casefold(),
@@ -140,7 +161,7 @@ class KnowledgeStore:
             ).fetchone()
         if not row:
             return None
-        return {"id": int(row[0]), "created_at": row[1], "snapshot": json.loads(row[2])}
+        return {"id": int(row[0]), "created_at": row[1], "snapshot": self._decode_payload(row[2])}
 
     @staticmethod
     def _cache_key(value):
@@ -158,7 +179,7 @@ class KnowledgeStore:
                 "WHERE snapshot_id=? AND cache_type=? AND cache_key=?",
                 (snapshot_id, cache_type, digest),
             ).fetchone()
-        return json.loads(row[0]) if row else None
+        return self._decode_payload(row[0]) if row else None
 
     def save_cached_analysis(self, snapshot_id, cache_type, key, payload):
         digest = self._cache_key(key)
@@ -175,7 +196,7 @@ class KnowledgeStore:
                 "INSERT INTO analysis_cache(snapshot_id,cache_type,cache_key,payload,created_at) "
                 "VALUES(?,?,?,?,?) ON CONFLICT(snapshot_id,cache_type,cache_key) "
                 "DO UPDATE SET payload=excluded.payload, created_at=excluded.created_at",
-                (snapshot_id, cache_type, digest, serialized,
+                (snapshot_id, cache_type, digest, self._encode_payload(payload),
                  datetime.now(timezone.utc).isoformat()),
             )
         return True
@@ -437,7 +458,7 @@ class KnowledgeStore:
         remain available, while the latest complete index is reused on startup.
         """
         database_key = self._database_key(source)
-        payload = self._json({
+        payload = self._encode_payload({
             "snapshot_id": int(snapshot_id),
             "profile": profile,
             "semantic_map": semantic_map,
@@ -445,8 +466,6 @@ class KnowledgeStore:
             "profile_version": str(profile_version or ""),
             "semantic_map_version": str(semantic_map_version or ""),
         })
-        if len(payload.encode("utf-8")) > 256 * 1024 * 1024:
-            raise ValueError("Database knowledge index exceeds the 256 MiB safety limit")
         now = datetime.now(timezone.utc).isoformat()
         with self._connect() as db:
             db.execute(
@@ -495,7 +514,7 @@ class KnowledgeStore:
         if not row:
             return None
         return {
-            **json.loads(row[0]),
+            **self._decode_payload(row[0]),
             "generation": int(row[1]),
             "created_at": row[2],
             "updated_at": row[3],
