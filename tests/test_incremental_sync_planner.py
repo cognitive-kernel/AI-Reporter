@@ -93,7 +93,7 @@ def test_detect_changed_table_ids_uses_bounded_union_and_bound_versions():
 
     connection = Connection()
     tracked = {
-        (f"dbo", f"T{i}"): {
+        ("dbo", f"T{i}"): {
             "schema_name": "dbo", "table_name": f"T{i}", "object_id": i,
         }
         for i in range(1, 6)
