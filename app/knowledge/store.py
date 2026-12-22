@@ -603,3 +603,88 @@ class KnowledgeStore:
                     (database_key, str(stage)),
                 )
             return cursor.rowcount
+
+
+    def get_incremental_sync_state(self, source):
+        """Return the last atomically published SQL Server Change Tracking checkpoint."""
+        database_key = self._database_key(source)
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS incremental_sync_states ("
+                "database_key TEXT PRIMARY KEY, current_version INTEGER NOT NULL, "
+                "catalog_fingerprint TEXT NOT NULL, updated_at TEXT NOT NULL, "
+                "table_states TEXT NOT NULL)"
+            )
+            row = db.execute(
+                "SELECT current_version,catalog_fingerprint,updated_at,table_states "
+                "FROM incremental_sync_states WHERE database_key=?",
+                (database_key,),
+            ).fetchone()
+        if not row:
+            return None
+        return {
+            "current_version": int(row[0]),
+            "catalog_fingerprint": row[1],
+            "updated_at": row[2],
+            "tables": json.loads(row[3]),
+        }
+
+    def save_incremental_sync_state(
+        self, source, current_version, catalog_fingerprint, table_states,
+    ):
+        """Atomically publish a complete database/table Change Tracking checkpoint."""
+        try:
+            version = int(current_version)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Invalid Change Tracking current version") from exc
+        if version < 0:
+            raise ValueError("Invalid Change Tracking current version")
+        if not isinstance(catalog_fingerprint, str) or not catalog_fingerprint:
+            raise ValueError("A catalog fingerprint is required")
+        if not isinstance(table_states, list):
+            raise ValueError("Table sync states must be a list")
+
+        normalized = []
+        seen = set()
+        for item in table_states:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid table sync state")
+            schema = str(item.get("schema_name") or "").strip()
+            table = str(item.get("table_name") or "").strip()
+            try:
+                object_id = int(item.get("object_id"))
+                minimum = int(item.get("min_valid_version"))
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Invalid table Change Tracking metadata") from exc
+            key = (schema.casefold(), table.casefold())
+            if not schema or not table or object_id <= 0 or minimum < 0 or key in seen:
+                raise ValueError("Invalid or duplicate table Change Tracking identity")
+            seen.add(key)
+            if minimum > version:
+                raise ValueError("Table minimum valid version exceeds database version")
+            normalized.append({
+                "schema_name": schema,
+                "table_name": table,
+                "object_id": object_id,
+                "min_valid_version": minimum,
+            })
+
+        database_key = self._database_key(source)
+        now = datetime.now(timezone.utc).isoformat()
+        serialized = self._json(normalized)
+        with self._connect() as db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS incremental_sync_states ("
+                "database_key TEXT PRIMARY KEY, current_version INTEGER NOT NULL, "
+                "catalog_fingerprint TEXT NOT NULL, updated_at TEXT NOT NULL, "
+                "table_states TEXT NOT NULL)"
+            )
+            db.execute(
+                "INSERT INTO incremental_sync_states(database_key,current_version,"
+                "catalog_fingerprint,updated_at,table_states) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(database_key) DO UPDATE SET "
+                "current_version=excluded.current_version,"
+                "catalog_fingerprint=excluded.catalog_fingerprint,"
+                "updated_at=excluded.updated_at,table_states=excluded.table_states",
+                (database_key, version, catalog_fingerprint, now, serialized),
+            )
