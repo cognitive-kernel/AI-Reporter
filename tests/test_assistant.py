@@ -350,7 +350,7 @@ def test_assistant_refusal_runs_discovery_but_does_not_execute_without_evidence(
     connection = FakeConnection()
     monkeypatch.setattr(
         DatabaseAssistant, "_discover_table_role",
-        lambda self, conn, question, snapshot: {
+        lambda self, conn, question, snapshot, question_plan=None: {
             "answer": "No validated candidates",
             "data": {"query_evidence": {"tables": []}},
         },
@@ -377,7 +377,7 @@ def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
     connection = FakeConnection()
     monkeypatch.setattr(
         DatabaseAssistant, "_discover_table_role",
-        lambda self, conn, question, snapshot: {
+        lambda self, conn, question, snapshot, question_plan=None: {
             "answer": "A candidate table was validated",
             "data": {"query_evidence": {
                 "tables": [{
@@ -397,7 +397,7 @@ def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
 
     assert result["sql"] == "SELECT id FROM dbo.Orders"
     assert result["data"]["rows"] == [{"id": 7}]
-    assert len(ollama.messages) == 3
+    assert len(ollama.messages) == 4
     assert "Read-only semantic discovery evidence" in ollama.messages[1][1]["content"]
 
 
@@ -466,7 +466,7 @@ def test_assistant_runs_semantic_investigation_after_unknown_catalog_reference(
     connection = FakeConnection()
     investigation_calls = []
 
-    def investigate(connection_arg, question, snapshot):
+    def investigate(connection_arg, question, snapshot, question_plan=None):
         investigation_calls.append(question)
         return {
             "data": {"query_evidence": {"tables": []}},
@@ -897,25 +897,21 @@ def test_profile_table_ranking_includes_connected_tables_for_semantic_join_reaso
                for item in ranked)
 
 
-def test_metadata_question_is_also_recorded_in_snapshot_dictionary(tmp_path):
-    from app.knowledge.store import KnowledgeStore
-
-    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
-    snapshot_id = store.save_snapshot(_snapshot())
-    assistant = DatabaseAssistant(
-        FakeOllama([]), "local-model",
-        knowledge_store=store, snapshot_id=snapshot_id,
-    )
-
-    result = assistant.answer(
+def test_metadata_question_uses_model_selected_catalog_query():
+    ollama = FakeOllama([_question_plan(
+        action="catalog_query",
+        semantic_operation="count",
+        catalog_request={
+            "collection": "tables", "operation": "count",
+            "filters": {}, "limit": 20,
+        },
+    )])
+    result = DatabaseAssistant(ollama, "local-model").answer(
         FakeConnection(), "تعداد جدول‌های دیتابیس چندتاست؟", _snapshot()
     )
-
-    entries = store.get_cached_analysis(snapshot_id, "question_dictionary", "recent")
-    assert result["semantic_dictionary"] == entries[0]
-    assert entries[0]["operation"] == "metadata_count"
-    assert entries[0]["evidence_status"] == "insufficient_evidence"
-    assert entries[0]["tables"] == []
+    assert result["data"]["catalog_query"]["count"] == 1
+    assert result["data"]["status"] == "completed"
+    assert result["sql"] is None
 
 
 def test_rejected_catalog_reference_is_saved_as_unresolved_intent(tmp_path, monkeypatch):
