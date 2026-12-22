@@ -75,7 +75,7 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
         "deleted_table_keys": [],
     }
 
-    invalidated = {}
+    invalidations = []
 
     class FakeStore:
         def get_database_index(self, _source):
@@ -88,7 +88,7 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
             return {"snapshot": previous_snapshot}
 
         def clear_analysis_checkpoint_units(self, source, stage, unit_keys):
-            invalidated.update({
+            invalidations.append({
                 "source": source, "stage": stage, "unit_keys": unit_keys,
             })
 
@@ -141,11 +141,18 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
     )
 
     assert calls == [[("dbo", "B")]]
-    assert invalidated == {
-        "source": source,
-        "stage": "deep_profile_table",
-        "unit_keys": ['["dbo","b"]'],
-    }
+    assert invalidations == [
+        {
+            "source": source,
+            "stage": "deep_profile_table",
+            "unit_keys": ['["dbo","b"]'],
+        },
+        {
+            "source": source,
+            "stage": "concept_inference_batch",
+            "unit_keys": ["batch-000000"],
+        },
+    ]
     assert returned_plan is plan
     assert [item["table"] for item in result["tables"]] == ["A", "B"]
     assert result["incremental_sync"]["changed_table_count"] == 1
