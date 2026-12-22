@@ -196,6 +196,29 @@ def merge_incremental_profiles(previous_profile, partial_profile, plan, current_
         + list(partial_profile.get("truncation_reasons") or [])
     ))
     failed_table_count = sum(bool(item.get("profiling_error")) for item in tables)
+    deep_profile = deepcopy(previous_profile.get("deep_profile") or {})
+    partial_deep = partial_profile.get("deep_profile") or {}
+    deep_profile.update({
+        "candidate_table_count": sum(
+            item.get("deep_profile_status") in {"sampled", "query_failed"}
+            for item in tables
+        ),
+        "selected_table_count": sum(
+            item.get("deep_profile_status") in {"sampled", "query_failed"}
+            for item in tables
+        ),
+        "attempted_table_count": sum(
+            item.get("deep_profile_status") == "sampled" for item in tables
+        ),
+        "failed_table_count": sum(
+            item.get("deep_profile_status") == "query_failed" for item in tables
+        ),
+        "truncated": bool(
+            deep_profile.get("truncated")
+            or partial_deep.get("truncated")
+            or any(item.get("deep_profile_columns_truncated") for item in tables)
+        ),
+    })
     return {
         **deepcopy(previous_profile),
         **deepcopy(partial_profile),
@@ -203,15 +226,25 @@ def merge_incremental_profiles(previous_profile, partial_profile, plan, current_
         "profile_scope": "full_catalog",
         "total_table_count": len(current_keys),
         "indexed_table_count": len(tables),
+        "selected_table_count": len(tables),
+        "processed_table_count": len(tables),
         "profiled_table_count": sum(not item.get("profiling_error") for item in tables),
         "failed_table_count": failed_table_count,
         "failures": failures[:200],
         "tables": tables,
         "table_identity_map": table_identity_map,
         "data_relationships": data_relationships,
+        "deep_profile": deep_profile,
+        "column_truncated_table_count": sum(
+            bool(item.get("column_profile_truncated")) for item in tables
+        ),
+        "relationship_sampling_truncated": bool(
+            (previous_profile.get("relationship_sampling_truncated"))
+            or (partial_profile.get("relationship_sampling_truncated"))
+        ),
         "truncated": bool(truncation_reasons) or failed_table_count > 0,
         "truncation_reasons": truncation_reasons,
-        "table_truncated": bool(partial_profile.get("table_truncated")),
+        "table_truncated": False,
         "raw_values_disclosed": False,
         "incremental_sync": {
             "mode": "incremental",
