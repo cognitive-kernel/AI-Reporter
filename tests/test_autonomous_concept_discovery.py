@@ -131,7 +131,9 @@ def test_scan_time_inference_marks_invalid_model_json_structure_as_failed():
     )
     assert result["status"] == "failed"
     assert result["hypotheses"] == []
-    assert result["errors"] == ["ValueError"]
+    assert result["errors"] == [
+        "ValueError: ollama_concept_response_has_invalid_structure"
+    ]
 
 
 
@@ -263,3 +265,32 @@ def test_inference_progress_contains_human_readable_batch_events():
     messages = [event.get("message", "") for event in events]
     assert any("آماده‌سازی شواهد" in message for message in messages)
     assert any("استنتاج مدل تکمیل شد" in message for message in messages)
+
+
+def test_scan_time_inference_exposes_safe_value_error_code_in_live_event():
+    events = []
+    result = discover_open_vocabulary_concepts(
+        _profile(), CaptureOllama(json.dumps({"items": []})), "test-model",
+        progress_callback=events.append,
+    )
+
+    failed = next(event for event in events if event.get("event_type") == "batch_failed")
+    assert "ValueError: ollama_concept_response_has_invalid_structure" in failed["message"]
+    assert result["errors"] == [
+        "ValueError: ollama_concept_response_has_invalid_structure"
+    ]
+
+
+def test_scan_time_inference_does_not_expose_unstructured_exception_text():
+    class FailingOllama(CaptureOllama):
+        def chat(self, model, messages, **kwargs):
+            raise RuntimeError("sensitive server response")
+
+    events = []
+    result = discover_open_vocabulary_concepts(
+        _profile(), FailingOllama(""), "test-model", progress_callback=events.append
+    )
+
+    failed = next(event for event in events if event.get("event_type") == "batch_failed")
+    assert "sensitive server response" not in failed["message"]
+    assert result["errors"] == ["RuntimeError"]
