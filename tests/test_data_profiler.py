@@ -753,3 +753,44 @@ def test_deep_profile_resume_reports_budget_exhaustion_and_pending_tables(monkey
     assert profile["truncated"] is True
     assert queue[-1]["pending_table_keys"] == ["s.pending"]
 
+def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones():
+    base = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "existing"}],
+        "columns": [{"schema_name": "s", "object_name": "existing",
+                     "column_name": "value", "data_type": "decimal"}],
+        "foreign_keys": [],
+    }}
+    checkpoints = {}
+    load = lambda key, fingerprint: checkpoints.get((key, fingerprint))
+    save = lambda key, fingerprint, payload: checkpoints.__setitem__(
+        (key, fingerprint), payload
+    )
+    DataProfiler().profile(
+        FakeConnection(), base, checkpoint_load=load, checkpoint_save=save
+    )
+
+    expanded = {"catalog": {
+        "table_details": [
+            {"schema_name": "s", "table_name": "existing"},
+            {"schema_name": "s", "table_name": "new_table"},
+        ],
+        "columns": [
+            {"schema_name": "s", "object_name": name,
+             "column_name": "value", "data_type": "decimal"}
+            for name in ("existing", "new_table")
+        ],
+        "foreign_keys": [],
+    }}
+    events = []
+    result = DataProfiler().profile(
+        FakeConnection(), expanded, checkpoint_load=load, checkpoint_save=save,
+        queue_callback=events.append,
+    )
+
+    assert result["deep_profile"]["candidate_table_count"] == 2
+    assert result["deep_profile"]["reused_table_count"] == 1
+    assert result["deep_profile"]["attempted_table_count"] == 1
+    assert result["deep_profile"]["pending_table_count"] == 0
+    assert events[-1]["candidate_table_keys"] == ["s.existing", "s.new_table"]
+    assert events[-1]["completed_table_count"] == 2
+
