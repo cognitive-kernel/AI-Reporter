@@ -428,7 +428,7 @@ def test_checkpoint_pruning_handles_catalogs_larger_than_sqlite_bind_limit(tmp_p
         )
 
     removed = store.prune_analysis_checkpoints(
-        source, "deep_profile_table", keys[:1100]
+        source, "deep_profile_table", ["seed", *keys[:1100]]
     )
 
     assert removed == 100
