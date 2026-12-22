@@ -2121,6 +2121,10 @@ class DatabaseAssistant:
                 "max_hops": relationship_evidence["max_hops"],
                 "truncated": relationship_evidence["truncated"],
             },
+            "relationship_coverage": (
+                (profile.get("data_relationships") or {}).get("relationship_coverage")
+                or {"complete": True, "status": "not_reported"}
+            ),
             "instructions": (
                 "Identify the requested business-data table(s) from database contents and "
                 "name-independent evidence. Schema, table and column names are opaque identifiers "
@@ -2145,7 +2149,9 @@ class DatabaseAssistant:
                 "Confidence low/medium/high must describe support from supplied database evidence, not model "
                 "intuition. If evidence is insufficient return role unknown and empty tables. "
                 "Non-FK value overlaps are only probabilistic hints, never proven joins; "
-                "do not present them as verified relationships. Structural-role hypotheses "
+                "do not present them as verified relationships. If relationship_coverage.complete "
+                "is false, missing cross-scope links are unknown, not evidence of absence. "
+                "Structural-role hypotheses "
                 "are unvalidated and must not be presented as confirmed business meaning. "
                 "Never infer meaning from object identifiers; return column references only as opaque column_id values."
             ),
