@@ -500,7 +500,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v3_stable_table_id_batches", "model": model,
+            {"version": "concept-inference-checkpoint-v4_rejection_diagnostics", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -542,7 +542,22 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))},
         ]
         if cached_batch is not None:
-            parsed = cached_batch if isinstance(cached_batch, list) else []
+            if isinstance(cached_batch, dict):
+                parsed = (
+                    cached_batch.get("hypotheses")
+                    if isinstance(cached_batch.get("hypotheses"), list) else []
+                )
+                cached_diagnostics = cached_batch.get("diagnostics")
+                if isinstance(cached_diagnostics, dict):
+                    _merge_inference_diagnostics(empty, cached_diagnostics)
+                    if not parsed and cached_diagnostics.get("rejected_hypothesis_count"):
+                        empty["rejected_only_batch_count"] += 1
+                    elif not parsed:
+                        empty["zero_hypothesis_batch_count"] += 1
+            else:
+                # Backward compatibility for list-only checkpoints; the v4
+                # fingerprint forces old entries to be recomputed once.
+                parsed = cached_batch if isinstance(cached_batch, list) else []
             hypotheses.extend(parsed)
             empty["successful_batch_count"] += 1
             if progress_callback:
@@ -664,7 +679,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                     else:
                         empty["zero_hypothesis_batch_count"] += 1
                 if checkpoint_save:
-                    checkpoint_save(batch_key, input_fingerprint, parsed)
+                    checkpoint_save(batch_key, input_fingerprint, {
+                        "hypotheses": parsed,
+                        "diagnostics": batch_diagnostics,
+                    })
                 hypotheses.extend(parsed)
                 empty["successful_batch_count"] += 1
                 if progress_callback:
