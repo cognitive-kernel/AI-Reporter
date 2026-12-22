@@ -1858,7 +1858,7 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
     assert any("Approved business-rule definitions" in message["content"]
                for message in ollama.messages[2] if message["role"] == "user")
     assert any("pre-SQL semantic intent extraction" in message["content"]
-               for message in ollama.messages[1] if message["role"] == "user")
+               for message in ollama.messages[2] if message["role"] == "user")
 
 
 
