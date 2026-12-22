@@ -545,6 +545,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             batch_diagnostics = _new_inference_diagnostics()
             response_metrics = {}
             parsed = []
+            diagnostics_merged = False
             try:
                 allowed_columns_by_table = {
                     item["table_id"]: [
@@ -641,6 +642,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 "status": "running",
                             })
                 _merge_inference_diagnostics(empty, batch_diagnostics)
+                diagnostics_merged = True
                 empty["truncated_response_count"] += int(
                     batch_diagnostics.get("truncated_response_count") or 0
                 )
@@ -676,10 +678,11 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         "status": "running",
                     })
             except Exception as exc:
-                _merge_inference_diagnostics(empty, batch_diagnostics)
-                empty["truncated_response_count"] += int(
-                    batch_diagnostics.get("truncated_response_count") or 0
-                )
+                if not diagnostics_merged:
+                    _merge_inference_diagnostics(empty, batch_diagnostics)
+                    empty["truncated_response_count"] += int(
+                        batch_diagnostics.get("truncated_response_count") or 0
+                    )
                 if not parsed and batch_diagnostics["rejected_hypothesis_count"]:
                     empty["rejected_only_batch_count"] += 1
                 error_detail = _safe_inference_error(exc)
