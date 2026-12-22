@@ -623,3 +623,37 @@ def test_profiler_emits_ephemeral_table_queue_and_per_table_progress():
     assert [item["current_table"] for item in events if "current_table" in item] == ["s.first", "s.second"]
     assert [item["processed_tables"] for item in events if "current_table" in item] == [1, 2]
     assert [item["completed_table"] for item in events if "completed_table" in item] == ["s.first", "s.second"]
+
+
+def test_deep_profile_pass_has_no_fixed_24_table_ceiling_when_budget_allows():
+    connection = FakeConnection()
+    table_details = [
+        {"schema_name": "s", "table_name": f"opaque_{index:02d}"}
+        for index in range(30)
+    ]
+    columns = [
+        {
+            "schema_name": "s",
+            "object_name": f"opaque_{index:02d}",
+            "column_name": "value",
+            "data_type": "decimal",
+        }
+        for index in range(30)
+    ]
+    snapshot = {
+        "catalog": {
+            "table_details": table_details,
+            "columns": columns,
+            "foreign_keys": [],
+        }
+    }
+
+    result = DataProfiler().profile(connection, snapshot)
+
+    deep = result["deep_profile"]
+    assert deep["candidate_table_count"] == 30
+    assert deep["selected_table_count"] == 30
+    assert deep["attempted_table_count"] == 30
+    assert deep["truncated"] is False
+    assert all(item["deep_profile_status"] == "sampled" for item in result["tables"])
+
