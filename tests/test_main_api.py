@@ -577,6 +577,7 @@ def test_limited_concept_inference_reuses_persisted_profile_without_full_scan(
     assert observed["profile"] == profile
     assert observed["snapshot"] == snapshot
     assert observed["max_batches"] == 1
+    assert callable(observed["progress_callback"])
     assert response.json()["inference"]["processed_batch_count"] == 1
     assert response.json()["inference"]["available_batch_count"] == 1847
     from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
