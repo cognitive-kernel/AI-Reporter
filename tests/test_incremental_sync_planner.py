@@ -153,7 +153,7 @@ def test_incremental_plan_separates_changed_new_deleted_and_unchanged_tables():
          "min_valid_version": 1},
     ])
     plan = build_incremental_plan(
-        current, previous, state, _profile(), changed_object_ids={10},
+        current, previous, state, _profile(count=3), changed_object_ids={10},
     )
 
     assert plan["mode"] == "incremental"
