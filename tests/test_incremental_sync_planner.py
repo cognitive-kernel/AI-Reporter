@@ -1,6 +1,7 @@
 import pytest
 
 from app.sqlserver.incremental_sync import (
+    _catalog_fingerprint,
     build_incremental_plan,
     detect_changed_table_ids,
     quote_identifier,
@@ -63,7 +64,7 @@ def _state(tables=None, version=20):
         {"schema_name": "dbo", "table_name": "Customers", "object_id": 20,
          "min_valid_version": 1},
     ]
-    return {"current_version": version, "tables": tables}
+    return {\n        "current_version": version,\n        "catalog_fingerprint": _catalog_fingerprint(\n            _snapshot(version=version, tables=tables)\n        ),\n        "tables": tables,\n    }
 
 
 def test_quote_identifier_escapes_closing_bracket_and_rejects_control_chars():
