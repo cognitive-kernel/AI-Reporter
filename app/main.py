@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 from app.config import get_settings
 from app.credentials import CredentialStore, CredentialStoreError
 from app.sources import SourceRegistry
-from app.analysis.data_profiler import DataProfiler
+from app.analysis.data_profiler import DataProfiler, deep_profile_table_key
 from app.analysis.multi_source_reconciliation import (
     aggregate_confirmed_source_results,
     describe_aggregate_output_candidates,
@@ -171,7 +171,7 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
 
     selected_keys = plan.get("profile_table_keys") or []
     if selected_keys:
-        changed_unit_keys = [f"{schema}.{table}" for schema, table in selected_keys]
+        changed_unit_keys = [deep_profile_table_key(schema, table) for schema, table in selected_keys]
         store.clear_analysis_checkpoint_units(
             source, "deep_profile_table", changed_unit_keys
         )
