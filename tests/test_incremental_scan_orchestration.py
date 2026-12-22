@@ -144,7 +144,7 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
     assert invalidated == {
         "source": source,
         "stage": "deep_profile_table",
-        "unit_keys": ['["dbo","B"]'],
+        "unit_keys": ['["dbo","b"]'],
     }
     assert returned_plan is plan
     assert [item["table"] for item in result["tables"]] == ["A", "B"]
