@@ -299,6 +299,9 @@ def _new_inference_diagnostics():
         "raw_hypothesis_count": 0,
         "rejected_hypothesis_count": 0,
         "rejection_reasons": {},
+        "truncated_response_count": 0,
+        "prompt_eval_token_count": 0,
+        "response_eval_token_count": 0,
     }
 
 
@@ -325,6 +328,10 @@ def _merge_inference_diagnostics(target, source):
     reasons = target.setdefault("rejection_reasons", {})
     for reason, count in (source.get("rejection_reasons") or {}).items():
         reasons[reason] = int(reasons.get(reason) or 0) + int(count or 0)
+    for field in (
+        "truncated_response_count", "prompt_eval_token_count", "response_eval_token_count"
+    ):
+        target[field] = int(target.get(field) or 0) + int(source.get(field) or 0)
 
 
 def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
@@ -600,10 +607,14 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 ),
                                 "eval_count": int(response_data.get("eval_count") or 0),
                             }
+                            batch_diagnostics["prompt_eval_token_count"] += (
+                                response_metrics["prompt_eval_count"]
+                            )
+                            batch_diagnostics["response_eval_token_count"] += (
+                                response_metrics["eval_count"]
+                            )
                             if response_metrics["done_reason"] == "length":
-                                batch_diagnostics["truncated_response_count"] = (
-                                    int(batch_diagnostics.get("truncated_response_count") or 0) + 1
-                                )
+                                batch_diagnostics["truncated_response_count"] += 1
                                 raise ValueError(
                                     "ollama_concept_response_truncated_at_token_limit"
                                 )
@@ -647,15 +658,6 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                             })
                 _merge_inference_diagnostics(empty, batch_diagnostics)
                 diagnostics_merged = True
-                empty["truncated_response_count"] += int(
-                    batch_diagnostics.get("truncated_response_count") or 0
-                )
-                empty["prompt_eval_token_count"] += int(
-                    response_metrics.get("prompt_eval_count") or 0
-                )
-                empty["response_eval_token_count"] += int(
-                    response_metrics.get("eval_count") or 0
-                )
                 if not parsed:
                     if batch_diagnostics["rejected_hypothesis_count"]:
                         empty["rejected_only_batch_count"] += 1
@@ -684,9 +686,6 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             except Exception as exc:
                 if not diagnostics_merged:
                     _merge_inference_diagnostics(empty, batch_diagnostics)
-                    empty["truncated_response_count"] += int(
-                        batch_diagnostics.get("truncated_response_count") or 0
-                    )
                 if not parsed and batch_diagnostics["rejected_hypothesis_count"]:
                     empty["rejected_only_batch_count"] += 1
                 error_detail = _safe_inference_error(exc)
