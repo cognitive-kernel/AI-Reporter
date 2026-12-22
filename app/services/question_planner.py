@@ -94,6 +94,8 @@ def parse_question_plan(value):
     action = str(value.get("action") or "").strip().casefold()
     if action not in QUESTION_ACTIONS:
         raise QuestionPlanError("question_plan_action_invalid")
+    if isinstance(value.get("confidence"), bool):
+        raise QuestionPlanError("question_plan_confidence_invalid")
     try:
         confidence = float(value.get("confidence"))
     except (TypeError, ValueError):
