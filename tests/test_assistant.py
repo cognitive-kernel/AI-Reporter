@@ -398,7 +398,7 @@ def test_assistant_replans_after_automatic_semantic_discovery(monkeypatch):
     assert result["sql"] == "SELECT id FROM dbo.Orders"
     assert result["data"]["rows"] == [{"id": 7}]
     assert len(ollama.messages) == 4
-    assert "Read-only semantic discovery evidence" in ollama.messages[1][1]["content"]
+    assert "Read-only semantic discovery evidence" in ollama.messages[2][1]["content"]
 
 
 def test_assistant_rejects_model_generated_mutation():
