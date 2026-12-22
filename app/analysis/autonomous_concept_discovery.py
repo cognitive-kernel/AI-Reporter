@@ -375,11 +375,15 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
         if not isinstance(raw_ids, list):
             _record_hypothesis_rejection(diagnostics, "column_ids_not_array")
             continue
-        column_ids = sorted({
+        valid_raw_ids = [
             value for value in raw_ids
             if isinstance(value, str) and value in allowed_ids
-        })
-        invalid_column_count = len(raw_ids) - len(column_ids)
+        ]
+        column_ids = sorted(set(valid_raw_ids))
+        invalid_column_count = sum(
+            1 for value in raw_ids
+            if not isinstance(value, str) or value not in allowed_ids
+        )
         if invalid_column_count:
             _record_hypothesis_rejection(
                 diagnostics, "unknown_column_id", invalid_column_count
