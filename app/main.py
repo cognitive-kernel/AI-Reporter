@@ -471,6 +471,20 @@ def _catalog_fingerprint(snapshot):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _has_complete_change_tracking(snapshot):
+    """Only trust a no-reprofile cache hit when SQL Server tracks every user table."""
+    rows = ((snapshot or {}).get("catalog") or {}).get("change_tracking") or []
+    if not rows or not isinstance(rows[0], dict):
+        return False
+    state = rows[0]
+    try:
+        tracked = int(state.get("tracked_table_count") or 0)
+        total = int(state.get("user_table_count") or 0)
+    except (TypeError, ValueError):
+        return False
+    return state.get("current_version") is not None and tracked == total
+
+
 def _persist_database_index(source, snapshot_id, profile, semantic_map):
     from app.analysis.data_profiler import DataProfiler
     from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
@@ -723,7 +737,8 @@ def scan_database(request: ConnectionRequest):
         snapshot["source"] = _database_identity(request)
         if not request.force_rebuild:
             active_index = store.get_database_index(source_identity)
-            if active_index and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot):
+            if (_has_complete_change_tracking(snapshot) and active_index
+                    and active_index.get("catalog_fingerprint") == _catalog_fingerprint(snapshot)):
                 cached = _cached_scan_response(source_identity)
                 if cached is not None:
                     _scan_progress({
