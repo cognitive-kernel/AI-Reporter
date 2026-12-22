@@ -344,6 +344,8 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         "attempted_batch_count": 0,
         "successful_batch_count": 0,
         "candidate_table_count": 0,
+        "available_batch_count": 0,
+        "processed_batch_count": 0,
     }
     if ollama is None or not isinstance(model, str) or not model.strip():
         empty["reason"] = "ollama_model_unavailable"
@@ -367,8 +369,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         selected[index:index + _BATCH_SIZE]
         for index in range(0, len(selected), _BATCH_SIZE)
     ]
+    empty["available_batch_count"] = len(batches)
     if max_batches is not None:
         batches = batches[:max(1, int(max_batches))]
+    empty["processed_batch_count"] = len(batches)
     hypotheses = []
     errors = []
     completed_tables = 0
@@ -497,6 +501,8 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         "hypotheses": hypotheses,
         "concepts": dict(grouped),
         "hypothesis_count": len(hypotheses),
+        "available_batch_count": empty["available_batch_count"],
+        "processed_batch_count": empty["processed_batch_count"],
         "status": (
             "completed" if (
                 empty["successful_batch_count"] == len(batches)

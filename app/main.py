@@ -166,11 +166,16 @@ class ConnectionRequest(BaseModel):
     password: str | None = Field(default=None, max_length=1024)
     driver: str = Field(default="ODBC Driver 18 for SQL Server", max_length=128)
     force_rebuild: bool = False
+    max_inference_batches: int | None = Field(default=None, ge=1, le=50)
 
 
 class AskRequest(ConnectionRequest):
     model: str = Field(min_length=1, max_length=200)
     question: str = Field(min_length=1, max_length=4000)
+
+
+class ConceptInferenceRequest(ConnectionRequest):
+    max_inference_batches: int = Field(default=1, ge=1, le=50)
 
 
 class SourceRequest(BaseModel):
@@ -342,7 +347,9 @@ def _validate_business_rule_definition(snapshot, definition):
     return validate_business_rule_dsl(definition, available_columns)
 
 
-def _build_semantic_map_with_inference(connection, profile, snapshot, progress_callback=None):
+def _build_semantic_map_with_inference(
+    connection, profile, snapshot, progress_callback=None, max_batches=None,
+):
     """Run bounded scan-time concept inference and independent SQL validation."""
     global ollama
     saved_settings = _saved()
@@ -384,6 +391,7 @@ def _build_semantic_map_with_inference(connection, profile, snapshot, progress_c
         progress_callback=progress_callback,
         checkpoint_load=load_checkpoint,
         checkpoint_save=save_checkpoint,
+        max_batches=max_batches,
     )
     concept_evidence = semantic_map.get("business_concept_evidence") or {}
     validation = {
@@ -457,6 +465,7 @@ def _public_business_concept_evidence(evidence):
         "method", "status", "model", "hypotheses", "concepts",
         "hypothesis_count", "validated_concept_count", "raw_values_disclosed",
         "attempted_batch_count", "successful_batch_count", "candidate_table_count",
+        "available_batch_count", "processed_batch_count",
         "selection", "limitations", "errors", "independent_validation",
         "inference_status", "validation_status",
     )
@@ -762,7 +771,8 @@ def scan_database(request: ConnectionRequest):
         scan_stage = "semantic_map_and_concept_inference"
         _scan_progress({"stage": scan_stage, "status": "running"})
         semantic_map, concept_validation = _build_semantic_map_with_inference(
-            connection, profile, snapshot, progress_callback=_scan_progress
+            connection, profile, snapshot, progress_callback=_scan_progress,
+            max_batches=request.max_inference_batches,
         )
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -846,8 +856,14 @@ def start_database_scan_job(request: ConnectionRequest):
 
 
 @app.post("/api/sources/{source_id}/scan-jobs")
-def start_registered_source_scan_job(source_id: str, force_rebuild: bool = False):
-    return _start_scan_job(lambda: scan_registered_source(source_id, force_rebuild=force_rebuild))
+def start_registered_source_scan_job(
+    source_id: str, force_rebuild: bool = False,
+    max_inference_batches: int | None = None,
+):
+    return _start_scan_job(lambda: scan_registered_source(
+        source_id, force_rebuild=force_rebuild,
+        max_inference_batches=max_inference_batches,
+    ))
 
 
 def _registered_source_credentials(source_id):
@@ -870,7 +886,10 @@ def _registered_source_credentials(source_id):
 
 
 @app.post("/api/sources/{source_id}/scan")
-def scan_registered_source(source_id: str, force_rebuild: bool = False):
+def scan_registered_source(
+    source_id: str, force_rebuild: bool = False,
+    max_inference_batches: int | None = None,
+):
     source_profile = sources.get(source_id)
     if source_profile is None:
         raise HTTPException(status_code=404, detail="منبع موردنظر پیدا نشد.")
@@ -906,7 +925,8 @@ def scan_registered_source(source_id: str, force_rebuild: bool = False):
             connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
         )
         semantic_map, concept_validation = _build_semantic_map_with_inference(
-            connection, profile_data, snapshot, progress_callback=_scan_progress
+            connection, profile_data, snapshot, progress_callback=_scan_progress,
+            max_batches=max_inference_batches,
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
@@ -1456,6 +1476,49 @@ def save_semantic_memory(request: SemanticCorrectionRequest):
         }
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/database/concept-inference")
+def run_limited_concept_inference(request: ConceptInferenceRequest):
+    """Run bounded inference against an already persisted profile, without rescanning SQL."""
+    snapshot_record = store.latest_snapshot_record_for_source(_database_identity(request))
+    if snapshot_record is None:
+        raise HTTPException(status_code=409, detail="ابتدا همین دیتابیس را اسکن کنید.")
+    profile = store.get_cached_analysis(
+        snapshot_record["id"], "table_profile", DataProfiler.VERSION
+    )
+    if not isinstance(profile, dict) or not profile.get("tables"):
+        raise HTTPException(
+            status_code=409,
+            detail="پروفایل ذخیره‌شده برای این دیتابیس موجود نیست؛ ابتدا اسکن کامل پروفایل را اجرا کنید.",
+        )
+    connection = None
+    try:
+        connection = connect(_credentials(request))
+        semantic_map, validation = _build_semantic_map_with_inference(
+            connection, profile, snapshot_record["snapshot"],
+            max_batches=request.max_inference_batches,
+        )
+        evidence = semantic_map.get("business_concept_evidence") or {}
+        return {
+            "snapshot_id": snapshot_record["id"],
+            "inference": _public_business_concept_evidence(evidence),
+            "independent_validation": validation,
+        }
+    except (SqlServerError, AssistantError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Bounded concept inference failed")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "concept_inference_failed",
+                "error_type": type(exc).__name__,
+            },
+        ) from exc
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 @app.post("/api/assistant/ask")
