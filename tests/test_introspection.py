@@ -12,7 +12,12 @@ class FakeCursor:
         assert query.lstrip().upper().startswith("SELECT")
         if "sys.sequences" in query:
             raise RuntimeError("catalog not available: unsupported catalog column")
-        if "FROM sys.sql_modules m" in query:
+        if "FROM sys.change_tracking_tables ct" in query:
+            self.description = [
+                ("schema_name",), ("table_name",), ("object_id",),
+                ("is_track_columns_updated_on",), ("min_valid_version",),
+            ]
+        elif "FROM sys.sql_modules m" in query:
             self.description = [
                 ("schema_name",), ("name",), ("type_desc",), ("definition",),
                 ("uses_ansi_nulls",), ("uses_quoted_identifier",), ("is_schema_bound",),
@@ -35,6 +40,8 @@ class FakeCursor:
             self.description = [("value",)]
 
     def fetchall(self):
+        if "FROM sys.change_tracking_tables ct" in self.current_query:
+            return [("dbo", "Orders", 42, False, 7)]
         if "FROM sys.sql_modules m" in self.current_query:
             return [(
                 "reporting", "vw_secret", "VIEW",
@@ -83,6 +90,14 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     assert "coverage" in result
     assert "server_info" in CATALOG_QUERIES
     assert "metadata_permissions" in CATALOG_QUERIES
+    assert result["catalog"]["change_tracking_tables"] == [{
+        "schema_name": "dbo",
+        "table_name": "Orders",
+        "object_id": 42,
+        "is_track_columns_updated_on": False,
+        "min_valid_version": 7,
+    }]
+    assert "CHANGE_TRACKING_MIN_VALID_VERSION" in CATALOG_QUERIES["change_tracking_tables"]
     assert "GROUP BY s.name,o.type" in CATALOG_QUERIES["catalog_object_counts"]
     assert result["catalog_reconciliation"]["status"] == "matched"
     assert result["coverage"]["counts"]["catalog_object_count"] == 1
