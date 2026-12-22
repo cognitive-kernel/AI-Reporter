@@ -75,7 +75,6 @@ def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
                     )
                     queue_initialized = True
             persisted = dict(payload)
-            persisted.setdefault("candidate_table_keys", candidate_table_keys)
             store.save_analysis_checkpoint(
                 source, "deep_profile_queue", "queue", catalog_fingerprint, persisted
             )
