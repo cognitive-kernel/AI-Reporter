@@ -47,6 +47,33 @@ _scan_jobs = {}
 _scan_jobs_lock = threading.Lock()
 
 
+def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
+    source = snapshot.get("source") or {}
+    catalog_fingerprint = _catalog_fingerprint(snapshot)
+
+    def load(unit_key, fingerprint):
+        return store.get_analysis_checkpoint(
+            source, "deep_profile_table", unit_key, fingerprint
+        )
+
+    def save(unit_key, fingerprint, payload):
+        store.save_analysis_checkpoint(
+            source, "deep_profile_table", unit_key, fingerprint, payload
+        )
+
+    def publish_queue(payload):
+        # A partial incremental pass must never prune checkpoints for untouched tables.
+        if table_keys is None:
+            store.prune_analysis_checkpoints(
+                source, "deep_profile_table", payload.get("candidate_table_keys", [])
+            )
+            store.save_analysis_checkpoint(
+                source, "deep_profile_queue", "queue", catalog_fingerprint, payload
+            )
+
+    return load, save, publish_queue if table_keys is None else None
+
+
 def _profile_database(connection, snapshot, table_keys=None):
     profiler = DataProfiler()
     method = profiler.profile
@@ -58,6 +85,14 @@ def _profile_database(connection, snapshot, table_keys=None):
         kwargs["table_keys"] = table_keys
     elif table_keys is not None:
         raise RuntimeError("The installed profiler does not support selected-table profiling")
+    if {"checkpoint_load", "checkpoint_save"} <= set(parameters):
+        load, save, queue = _deep_profile_checkpoint_handlers(snapshot, table_keys)
+        kwargs.update({
+            "checkpoint_load": load,
+            "checkpoint_save": save,
+            "queue_callback": queue,
+            "fingerprint_context": {"profiler_version": DataProfiler.VERSION},
+        })
     return method(connection, snapshot, **kwargs)
 
 
@@ -152,6 +187,18 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
         logger.warning("Incremental profile merge rejected; falling back to full profile: %s",
                        str(exc))
         return full_profile("incremental_profile_merge_rejected")
+
+    if hasattr(DataProfiler, "resume_deep_profiles"):
+        profiler = DataProfiler()
+        load, save, queue = _deep_profile_checkpoint_handlers(snapshot)
+        profiler.resume_deep_profiles(
+            connection, merged,
+            checkpoint_load=load,
+            checkpoint_save=save,
+            queue_callback=queue,
+            fingerprint_context={"profiler_version": DataProfiler.VERSION},
+            progress_callback=_scan_progress,
+        )
 
     _scan_progress({
         "stage": "incremental_sync",
