@@ -182,3 +182,12 @@ def test_incremental_plan_separates_changed_new_deleted_and_unchanged_tables():
 def test_incremental_planner_fails_closed_to_full_scan(reason, current, state, profile):
     plan = build_incremental_plan(current, _snapshot(), state, profile, set())
     assert plan == {"mode": "full", "reason": reason}
+
+
+
+def test_approximate_row_count_does_not_invalidate_table_metadata_fingerprint():
+    before = _snapshot()
+    after = _snapshot()
+    before["catalog"]["table_details"][0]["approximate_row_count"] = 100
+    after["catalog"]["table_details"][0]["approximate_row_count"] = 120
+    assert table_metadata_fingerprints(before) == table_metadata_fingerprints(after)
