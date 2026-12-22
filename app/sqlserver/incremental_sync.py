@@ -219,6 +219,10 @@ def build_incremental_plan(current_snapshot, previous_snapshot, previous_state,
         return {"mode": "full", "reason": "previous_profile_table_coverage_invalid"}
     if profiled_count != total_count:
         return {"mode": "full", "reason": "previous_profile_table_coverage_mismatch"}
+    if total_count != len(_rows(previous_snapshot, "table_details")):
+        return {"mode": "full", "reason": "previous_profile_catalog_count_mismatch"}
+    if len(_rows(current_snapshot, "table_details")) != len(current_tables):
+        return {"mode": "full", "reason": "current_catalog_table_coverage_mismatch"}
 
     old_fingerprints = table_metadata_fingerprints(previous_snapshot)
     new_fingerprints = table_metadata_fingerprints(current_snapshot)
