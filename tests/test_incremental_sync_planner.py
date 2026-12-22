@@ -122,7 +122,15 @@ def test_table_metadata_fingerprint_changes_when_column_definition_changes():
 
 
 def test_incremental_plan_separates_changed_new_deleted_and_unchanged_tables():
-    previous = _snapshot()
+    previous_tables = [
+        {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
+         "min_valid_version": 1},
+        {"schema_name": "dbo", "table_name": "Customers", "object_id": 20,
+         "min_valid_version": 1},
+        {"schema_name": "dbo", "table_name": "Obsolete", "object_id": 40,
+         "min_valid_version": 1},
+    ]
+    previous = _snapshot(tables=previous_tables)
     current_tables = [
         {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
          "min_valid_version": 1},
