@@ -10,7 +10,7 @@ SAMPLE_ROWS_PER_TABLE = 8
 MAX_TABLES_PER_ANALYSIS = 12000
 MAX_RELATIONSHIP_COLUMNS = 10000
 MAX_PROFILE_SECONDS = 180
-DEEP_PROFILE_MAX_TABLES = 24
+DEEP_PROFILE_MAX_TABLES = MAX_TABLES_PER_ANALYSIS
 DEEP_PROFILE_MAX_COLUMNS = 80
 DEEP_PROFILE_SAMPLE_ROWS = 128
 DEEP_PROFILE_MAX_SECONDS = 45
@@ -262,7 +262,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v15_data_derived_value_terms"
+    VERSION = "database_wide_profile_v16_full_candidate_deep_pass"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
