@@ -3,7 +3,7 @@ from decimal import Decimal
 
 import pytest
 
-from app.analysis.data_profiler import DataProfiler, _value_kind
+from app.analysis.data_profiler import DataProfiler, _value_kind, deep_profile_table_key
 
 
 class FakeCursor:
@@ -800,3 +800,6 @@ def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones()
     assert set(events[-1]["candidate_table_keys"]) == {'["s","existing"]', '["s","new_table"]'}
     assert events[-1]["completed_table_count"] == 2
 
+
+def test_deep_profile_table_checkpoint_keys_do_not_collide_on_dotted_identifiers():
+    assert deep_profile_table_key("a.b", "c") != deep_profile_table_key("a", "b.c")
