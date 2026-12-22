@@ -302,24 +302,35 @@ def _deep_profile_candidate_tables(
         "raw_values_disclosed": False,
     }
 
-    def publish_queue():
-        summary["completed_table_keys"] = sorted(set(completed_keys))
-        summary["pending_table_keys"] = [
-            _deep_profile_table_key(item) for item in candidates
-            if _deep_profile_table_key(item) not in set(completed_keys)
-        ]
-        summary["pending_table_count"] = len(summary["pending_table_keys"])
-        if queue_callback:
-            queue_callback({
-                "candidate_table_keys": [_deep_profile_table_key(item) for item in candidates],
-                "completed_table_keys": summary["completed_table_keys"],
-                "pending_table_keys": summary["pending_table_keys"],
-                "candidate_table_count": len(candidates),
-                "completed_table_count": len(completed_keys),
-                "pending_table_count": summary["pending_table_count"],
-            })
+    completed_key_set = set(completed_keys)
+    pending_key_set = {_deep_profile_table_key(item) for item in pending}
 
-    publish_queue()
+    def publish_queue(include_keys=False, last_completed=None):
+        summary["completed_table_count"] = len(completed_key_set)
+        summary["pending_table_count"] = len(pending_key_set)
+        if include_keys:
+            summary["completed_table_keys"] = sorted(completed_key_set)
+            summary["pending_table_keys"] = [
+                _deep_profile_table_key(item) for item in candidates
+                if _deep_profile_table_key(item) in pending_key_set
+            ]
+        if queue_callback:
+            payload = {
+                "candidate_table_count": len(candidates),
+                "completed_table_count": len(completed_key_set),
+                "pending_table_count": len(pending_key_set),
+            }
+            if include_keys:
+                payload.update({
+                    "candidate_table_keys": [_deep_profile_table_key(item) for item in candidates],
+                    "completed_table_keys": summary["completed_table_keys"],
+                    "pending_table_keys": summary["pending_table_keys"],
+                })
+            if last_completed:
+                payload["last_completed_table_key"] = last_completed
+            queue_callback(payload)
+
+    publish_queue(include_keys=True)
     if not selected:
         summary["truncated"] = bool(summary["pending_table_count"])
         summary["elapsed_seconds"] = 0.0
@@ -349,7 +360,9 @@ def _deep_profile_candidate_tables(
                         _deep_profile_checkpoint_payload(table),
                     )
                 completed_keys.append(key)
-                publish_queue()
+                completed_key_set.add(key)
+                pending_key_set.discard(key)
+                publish_queue(last_completed=key)
                 continue
             schema, name = str(table.get("schema") or ""), str(table.get("table") or "")
             if not schema or not name:
@@ -398,7 +411,9 @@ def _deep_profile_candidate_tables(
                         _deep_profile_checkpoint_payload(table),
                     )
                 completed_keys.append(key)
-                publish_queue()
+                completed_key_set.add(key)
+                pending_key_set.discard(key)
+                publish_queue(last_completed=key)
             except Exception as exc:
                 table["deep_profile_status"] = "query_failed"
                 table["deep_profile_error"] = type(exc).__name__
@@ -409,7 +424,7 @@ def _deep_profile_candidate_tables(
             cursor.close()
     if summary["attempted_table_count"] < len(selected):
         summary["truncated"] = True
-    publish_queue()
+    publish_queue(include_keys=True)
     if summary["pending_table_count"] or summary["failed_table_count"]:
         summary["truncated"] = True
     summary["elapsed_seconds"] = round(time.monotonic() - started, 3)
