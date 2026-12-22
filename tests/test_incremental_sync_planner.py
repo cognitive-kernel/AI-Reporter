@@ -212,8 +212,10 @@ def test_approximate_row_count_does_not_invalidate_table_metadata_fingerprint():
 
 def test_planner_rejects_checkpoint_not_matching_previous_snapshot_version():
     previous = _snapshot(version=9)
+    state = _state(version=10)
+    state["catalog_fingerprint"] = _catalog_fingerprint(previous)
     plan = build_incremental_plan(
-        _snapshot(version=20), previous, _state(version=10), _profile(), set(),
+        _snapshot(version=20), previous, state, _profile(), set(),
     )
     assert plan == {"mode": "full", "reason": "checkpoint_snapshot_version_mismatch"}
 
@@ -224,6 +226,7 @@ def test_planner_rejects_checkpoint_table_identity_mismatch():
         {"schema_name": "dbo", "table_name": "Orders", "object_id": 10,
          "min_valid_version": 1},
     ])
+    state["catalog_fingerprint"] = _catalog_fingerprint(previous)
     plan = build_incremental_plan(
         _snapshot(), previous, state, _profile(), set(),
     )
