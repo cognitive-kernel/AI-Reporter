@@ -93,3 +93,58 @@ def test_credential_store_fails_closed_without_os_vault(monkeypatch):
 
     with pytest.raises(CredentialStoreError, match="No secure"):
         CredentialStore().get("source-a")
+
+
+def test_credential_store_preserves_legacy_account_name(monkeypatch):
+    import app.credentials as module
+
+    fake = FakeKeyring()
+    monkeypatch.setattr(module, "keyring", fake)
+    store = CredentialStore(
+        service_prefix="AI-Reporter", account_name="sqlserver-password"
+    )
+    store.set("SQLServer", "legacy-secret")
+    assert store.get("SQLServer") == "legacy-secret"
+    assert ("AI-Reporter/SQLServer", "sqlserver-password") in fake.values
+
+
+def test_encrypted_credential_vault_round_trip_and_ciphertext_at_rest(tmp_path):
+    import base64
+    import os
+
+    from app.credentials import CredentialStore
+
+    key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    path = tmp_path / "credentials.vault"
+    store = CredentialStore(
+        master_key=key, vault_path=path,
+        service_prefix="AI-Reporter", account_name="sqlserver-password",
+    )
+    store.set("SQLServer", "sensitive-password-value")
+    assert store.get("SQLServer") == "sensitive-password-value"
+    raw = path.read_bytes()
+    assert b"sensitive-password-value" not in raw
+    assert raw.startswith(b"{")
+    assert not raw.startswith(b"SQLite format 3")
+    assert store.delete("SQLServer") is True
+    assert store.get("SQLServer") is None
+
+
+def test_encrypted_vault_rejects_wrong_master_key(tmp_path):
+    import base64
+    import os
+    import pytest
+
+    from app.credentials import CredentialStore, CredentialStoreError
+
+    first = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    second = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    path = tmp_path / "credentials.vault"
+    CredentialStore(master_key=first, vault_path=path).set("source-1", "secret")
+    wrong_key_store = CredentialStore(master_key=second, vault_path=path)
+    original_vault = path.read_bytes()
+    with pytest.raises(CredentialStoreError, match="master key"):
+        wrong_key_store.get("source-1")
+    with pytest.raises(CredentialStoreError, match="master key"):
+        wrong_key_store.set("source-2", "new-secret")
+    assert path.read_bytes() == original_vault

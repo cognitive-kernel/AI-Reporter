@@ -81,7 +81,7 @@ def test_chat_rejects_empty_response(monkeypatch):
         OllamaClient().chat("local-model", [{"role": "user", "content": "hello"}])
 
 
-def test_chat_includes_http_status_and_ollama_error_body(monkeypatch):
+def test_chat_redacts_provider_http_error_body(monkeypatch):
     request = httpx.Request("POST", "http://127.0.0.1:11434/api/chat")
     response = httpx.Response(400, request=request, text='{"error":"context length exceeded"}')
 
@@ -89,8 +89,9 @@ def test_chat_includes_http_status_and_ollama_error_body(monkeypatch):
         raise httpx.HTTPStatusError("Bad Request", request=request, response=response)
 
     monkeypatch.setattr(httpx, "post", fail)
-    with pytest.raises(OllamaError, match=r"HTTP 400.*context length exceeded"):
+    with pytest.raises(OllamaError, match=r"HTTP 400") as captured:
         OllamaClient().chat("local-model", [{"role": "user", "content": "hello"}])
+    assert "context length exceeded" not in str(captured.value)
 
 
 def test_rejects_url_with_embedded_credentials():
@@ -216,7 +217,7 @@ def test_embed_rejects_invalid_inputs(model, inputs):
         OllamaClient().embed(model, inputs)
 
 
-def test_embed_includes_http_error_details(monkeypatch):
+def test_embed_redacts_provider_http_error_body(monkeypatch):
     request = httpx.Request("POST", "http://127.0.0.1:11434/api/embed")
     response = httpx.Response(404, request=request, text='{"error":"model not found"}')
 
@@ -224,5 +225,27 @@ def test_embed_includes_http_error_details(monkeypatch):
         raise httpx.HTTPStatusError("Not Found", request=request, response=response)
 
     monkeypatch.setattr(httpx, "post", fail)
-    with pytest.raises(OllamaError, match=r"HTTP 404.*model not found"):
+    with pytest.raises(OllamaError, match=r"HTTP 404") as captured:
         OllamaClient().embed("missing-embedding-model", "text")
+    assert "model not found" not in str(captured.value)
+
+def test_generate_uses_bounded_ollama_generation_endpoint(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda url, **kwargs: (
+        captured.update({"url": url, **kwargs["json"]})
+        or FakeResponse({"response": "generated"})
+    ))
+    result = OllamaClient(context_size=4096).generate(
+        "local-model", "prompt", system="system", max_output_tokens=256
+    )
+    assert result == "generated"
+    assert captured["url"].endswith("/api/generate")
+    assert captured["options"]["num_ctx"] == 4096
+    assert captured["options"]["num_predict"] == 256
+    assert captured["system"] == "system"
+
+
+def test_generate_rejects_empty_response(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse({"response": ""}))
+    with pytest.raises(OllamaError, match="empty generation"):
+        OllamaClient().generate("local-model", "prompt")

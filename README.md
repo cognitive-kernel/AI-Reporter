@@ -87,6 +87,71 @@ uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 سپس رابط کاربری را در `http://127.0.0.1:8765` باز کنید. مستندات API در مسیر `/docs` در دسترس است.
 
+## استقرار سرویس
+
+برای اجرای کانتینری، Docker و Docker Compose را نصب و یک فایل محیطی محلی ایجاد کنید. مقدار تصادفی و محرمانه‌ای با حداقل ۳۲ نویسه برای `APP_API_TOKEN` تنظیم کنید؛ این متغیر در compose اجباری است. داده‌ها، ایندکس و مخزن رمزگذاری‌شده اعتبارنامه‌ها در volume با نام `ai_reporter_data` نگهداری می‌شوند؛ فایل اعتبارنامه‌ها از پایگاه SQLite دانش جداست. مقدار `APP_CREDENTIALS_MASTER_KEY` باید محرمانه و پایدار بماند؛ بدون آن رمزهای ذخیره‌شده قابل بازیابی نیستند. از این کلید همراه volume پشتیبان امن تهیه کنید. نشانی Ollama اصلی از طریق `OLLAMA_BASE_URL` و endpoint ثانویه اختیاری از طریق `OLLAMA_FALLBACK_BASE_URL` قابل تنظیم است؛ fallback فقط هنگام در دسترس نبودن endpoint اصلی یا خطای موقت فعال می‌شود؛ مدل انتخابی باید روی endpoint ثانویه نیز نصب باشد. نگاشت پورت در compose به‌صورت پیش‌فرض فقط روی loopback میزبان انجام می‌شود؛ برای دسترسی شبکه‌ای، پس از تنظیم توکن، binding را آگاهانه تغییر دهید.
+
+```powershell
+$env:APP_API_TOKEN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+$env:APP_CREDENTIALS_MASTER_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).Replace("+","-").Replace("/","_")
+docker compose up --build -d
+```
+
+برای پشتیبان‌گیری، volume داده را در زمان توقف سرویس backup کنید؛ حذف volume باعث حذف دانش و وضعیت jobهای ذخیره‌شده می‌شود.
+
+## معماری و مرز ماژول‌ها
+
+- `app/main.py` فقط برنامه FastAPI، middlewareهای امنیتی، lifespan و ثبت routerها را راه‌اندازی می‌کند.
+- `app/routes/` مرز HTTP را برای منابع، تنظیمات، اسکن، jobها، دستیار، سلامت سرویس و عملیات دیتابیس نگه می‌دارد.
+- `app/contracts/` مدل‌های ورودی API، پاسخ‌های عمومی و قراردادهای نسخه‌دار بین ماژول‌ها را نگه می‌دارد.
+- `app/services/database_runtime.py` عملیات دامنه و handlerهای مستقل از route را نگه می‌دارد؛ `scan_support.py` توابع مشترک و خالص اسکن و کاتالوگ را فراهم می‌کند.
+- `app/services/assistant.py` فقط composition root دستیار است؛ `QuestionPlanner`، `SqlPlanner`، discovery، evidence، حافظه معنایی، چت name-blind، `SqlGuard`، executor، claim validation و answer composition در اجزای مستقل قرار دارند.
+- `app/services/scan_jobs.py` چرخه عمر و اجرای jobهای اسکن را مدیریت می‌کند؛ `app/jobs/` وضعیت پایدار آن‌ها را در SQLite نگه می‌دارد.
+- `app/llm/` قرارداد provider، factory، registry، retry محدود، fallback محلی و انتخاب مدل مبتنی بر امتیاز ارزیابی‌شده را نگه می‌دارد.
+
+## آزمون و ارزیابی مدل
+
+نصب وابستگی‌های توسعه و اجرای آزمون‌های محلی:
+
+```powershell
+python -m pip install -e ".[dev]"
+ruff check .
+pytest --cov=app --cov-report=term-missing --cov-fail-under=75
+```
+
+ارزیابی planner با ۵۰ پرسش فارسی و انگلیسی روی کاتالوگ مصنوعی، بدون اتصال به دیتابیس مشتری:
+
+```powershell
+python scripts/evaluate_question_planner.py --model qwen3:4b --output evaluation.json
+```
+
+برای ارزیابی SQL تولیدشده و تطبیق ستون‌های نتیجه با shape مورد انتظار مجموعه طلایی:
+
+```powershell
+python scripts/evaluate_sql_outputs.py --predictions sql-output-predictions.json --output sql-evaluation.json
+python scripts/build_model_quality_profile.py --model qwen3:8b --planner-report planner-evaluation.json --sql-report sql-evaluation.json --retrieval-report retrieval-metrics.json --required-ram-gb 8 --required-vram-gb 6 --output model-quality.json
+```
+
+برای سنجش کیفیت بازیابی جدول‌ها، خروجی واقعی retrieval را با شناسه هر پرسش و فهرست نقش جدول‌های بازیابی‌شده در فایل JSON قرار دهید:
+
+```powershell
+python scripts/evaluate_retrieval.py --predictions retrieval-predictions.json --k 5 --output retrieval-metrics.json
+```
+
+برای مقایسه A/B دو راهبرد retrieval روی همان مجموعه طلایی، دو فایل خروجی هم‌ساختار baseline و candidate بدهید:
+
+```powershell
+python scripts/compare_retrieval.py --baseline retrieval-baseline.json --candidate retrieval-candidate.json --baseline-name descriptor --candidate-name opaque-id --k 5 --output retrieval-ab.json
+```
+
+برای ثبت امتیاز اندازه‌گیری‌شده جهت انتخاب کیفیت‌محور مدل، RAM موردنیاز را فقط بر اساس اندازه‌گیری واقعی همان محیط وارد کنید:
+
+```powershell
+python scripts/evaluate_question_planner.py --model qwen3:4b --quality-profile-output model-quality.json --required-ram-gb 4
+```
+
+محتوای فایل خروجی را در متغیر `LLM_MODEL_QUALITY_PROFILES_JSON` قرار دهید. انتخاب مدل فقط بین مدل‌های نصب‌شده و سازگار با RAM آزاد انجام می‌شود؛ در نبود پروفایل معتبر، انتخاب سخت‌افزاری فعلی fallback باقی می‌ماند.
+
 ## APIهای فعلی
 
 - `GET /api/health`: وضعیت Ollama، مدل‌ها، سخت‌افزار و درایورهای ODBC.
@@ -96,7 +161,7 @@ uvicorn app.main:app --host 127.0.0.1 --port 8765
 - `POST /api/sources/{source_id}/scan`, `GET /api/sources/{source_id}/knowledge`: اسکن و بازیابی snapshot همان منبع.
 - `POST /api/sources/{source_id}/ask`: پرسش از منبع ثبت‌شده.
 - `POST /api/reports/multi-source`: اجرای مستقل یک پرسش روی ۲ تا ۱۰ منبع ثبت‌شده. حالت پیش‌فرض نتایج را جداگانه ارائه می‌کند. API با تحلیل AST کوئری اجراشده، aliasهای مستقیم `SUM` و ابعاد گروه‌بندی‌شده را به‌عنوان گزینه‌های ساختاری پیشنهاد می‌دهد؛ این پیشنهادها معنای تجاری را تأیید نمی‌کنند. در صورت ارسال `aggregation_contract`، رابط/API برای هر منبع نگاشت معیار/ابعاد، واحد، ارز، مقیاس و دانه‌بندی را صریحاً دریافت می‌کند؛ موتور فقط خروجی‌های `SUM` کامل و دارای provenance منطبق را، پس از تأیید عدم هم‌پوشانی داده منابع، تجمیع می‌کند. هیچ تبدیل واحد/ارز یا تجمیع `AVG`/`COUNT` در این نسخه انجام نمی‌شود و قرارداد تأییدشده فقط برای همان اجرای گزارش معتبر است.
-- `POST /api/database/scan`, `GET /api/database/knowledge`, `GET /api/database/profile`: مسیر اتصال مستقیم و snapshot عمومی آن.
+- `POST /api/database/scan`, `POST /api/database/scan-jobs`, `GET /api/scan-jobs/{job_id}`, `POST /api/scan-jobs/{job_id}/cancel`: اجرای مستقیم یا پایدار اسکن و مشاهده/لغو وضعیت job. وضعیت job در SQLite نگهداری می‌شود و عملیات فعال تکراری برای هر منبع به همان job موجود متصل می‌شود.\n- `GET /api/database/knowledge`, `GET /api/database/profile`: بازیابی snapshot عمومی و پروفایل ذخیره‌شده.
 - `GET /api/database/semantic-memory`, `POST /api/database/semantic-memory`: مشاهده و ثبت اصلاح معنایی با محدوده دیتابیس.
 - `GET /api/database/business-formulas`, `POST /api/database/business-formulas`: مشاهده و ثبت فرمول حسابی ردیفی که کاربر صریحاً تأیید کرده است؛ اعتبار آن به fingerprint فعلی کاتالوگ محدود است.
 - `POST /api/database/business-rules/validate`: اعتبارسنجی DSL قواعد چندمعیاره در برابر جدول و ستون‌های snapshot فعلی؛ این مسیر فقط اعتبارسنجی می‌کند و قاعده را قابل‌اجرا اعلام نمی‌کند.
@@ -108,11 +173,11 @@ uvicorn app.main:app --host 127.0.0.1 --port 8765
 
 `ApplicationIntent=ReadOnly` به‌تنهایی مرز امنیتی نیست. حساب SQL Server باید در خود سرور فقط مجوزهای لازم برای مشاهده metadata و اجرای SELECT را داشته باشد؛ از حساب مدیر، `sysadmin` یا `db_owner` استفاده نکنید. کنترل AST در برنامه لایه دفاعی تکمیلی است و جایگزین مجوزهای دیتابیس نیست.
 
-رمزها فقط در مخزن امن سیستم‌عامل ذخیره می‌شوند؛ در صورت نبود backend امن، برنامه ذخیره‌سازی را رد می‌کند و به متن ساده fallback نمی‌کند. از API بدون احراز هویت در شبکه غیرقابل‌اعتماد استفاده نکنید. داده‌ای که برای خلاصه‌سازی به Ollama ارسال می‌شود باید با سیاست محرمانگی محیط سازگار باشد؛ برای داده حساس از Ollama محلی استفاده کنید.
+در اجرای دسکتاپ، رمزها فقط در OS keyring ذخیره می‌شوند؛ در استقرار headless کانتینری، فقط با تنظیم صریح `APP_CREDENTIALS_MASTER_KEY` از فایل مخزن رمزگذاری‌شده مستقل از SQLite با AES-256-GCM استفاده می‌شود. در هیچ حالتی fallback به متن ساده وجود ندارد. کلید اصلی و volume داده باید جداگانه و امن پشتیبان‌گیری شوند؛ گم‌شدن کلید به معنی غیرقابل‌بازیابی شدن رمزهای رمزگذاری‌شده است. برنامه به‌صورت پیش‌فرض فقط روی loopback اجرا می‌شود. برای bind شبکه‌ای، `APP_API_TOKEN` با حداقل ۳۲ نویسه اجباری است و تمام مسیرهای `/api/*` به Bearer token نیاز دارند. محدودسازی نرخ درخواست نیز فعال است. برای انتشار پشت reverse proxy، `APP_REQUIRE_HTTPS=true` و `APP_TRUSTED_PROXY_IPS` را با IP دقیق proxy تنظیم کنید؛ برنامه فقط metadata فورواردشده از proxyهای مورداعتماد را برای تشخیص HTTPS می‌پذیرد. توکن را در رابط کاربری فقط برای نشست جاری وارد کنید و در فایل‌ها یا مخزن کد قرار ندهید. داده‌ای که برای خلاصه‌سازی به Ollama ارسال می‌شود باید با سیاست محرمانگی محیط سازگار باشد؛ برای داده حساس از Ollama محلی استفاده کنید.
 
 ## پیگیری وضعیت و پذیرش
 
-وضعیت واقعی پیاده‌سازی، تست‌ها، محدودیت‌ها و کارهای باقی‌مانده در سند مرجع چک‌لیست بهبود پروژه ثبت می‌شود. اجرای موفق تست‌های خودکار به معنی پذیرش زنده روی SQL Server و Ollama مقصد نیست؛ راهنمای آزمون پذیرش زنده (پس از تکمیل پیاده‌سازی در CI و محیط مقصد اجرا خواهد شد) را اجرا کنید.
+وضعیت واقعی پیاده‌سازی، تست‌ها، محدودیت‌ها و کارهای باقی‌مانده در سند مرجع چک‌لیست بهبود پروژه ثبت می‌شود. اجرای موفق تست‌های خودکار به معنی پذیرش زنده روی SQL Server و Ollama مقصد نیست؛ workflow دستی `Live Acceptance` را از GitHub Actions اجرا کنید و ورودی `run_live_acceptance` را فقط پس از تنظیم secrets مربوط به SQL Server فقط‌خواندنی و Ollama فعال کنید. تست‌های زنده بدون تنظیم secrets در وضعیت skipped می‌مانند.
 
 ### پیش‌بررسی معنایی قواعد تجاری تأییدشده
 

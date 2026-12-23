@@ -4,29 +4,38 @@ import re
 
 import httpx
 
+from app.llm import LLMProviderError
 
-class OllamaError(RuntimeError):
-    pass
+
+class OllamaError(LLMProviderError):
+    def __init__(self, message, retryable=False):
+        super().__init__(message)
+        self.retryable = bool(retryable)
 
 
 class OllamaClient:
     """Standalone Ollama HTTP client; independent from other repositories."""
-    def __init__(self, base_url="http://127.0.0.1:11434", timeout=120):
+    def __init__(self, base_url="http://127.0.0.1:11434", timeout=120, context_size=8192):
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username:
             raise ValueError("OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials")
+        if isinstance(context_size, bool) or not isinstance(context_size, int) or not 2048 <= context_size <= 131072:
+            raise ValueError("context_size must be between 2048 and 131072")
         self.base_url, self.timeout = base_url.rstrip("/"), timeout
+        self.context_size = context_size
+
+    @staticmethod
+    def _is_retryable_http_error(exc):
+        if isinstance(exc, httpx.HTTPStatusError):
+            return exc.response.status_code in {408, 425, 429} or exc.response.status_code >= 500
+        return isinstance(
+            exc, (httpx.ConnectError, httpx.TimeoutException, httpx.RemoteProtocolError)
+        )
 
     @staticmethod
     def _http_error_message(operation, exc):
         if isinstance(exc, httpx.HTTPStatusError):
-            response = exc.response
-            try:
-                detail = response.text.strip()
-            except Exception:
-                detail = ""
-            detail = detail[:1200] if detail else "No response body"
-            return f"{operation} failed: HTTP {response.status_code}: {detail}"
+            return f"{operation} failed: HTTP {exc.response.status_code}"
         if isinstance(exc, httpx.ReadTimeout):
             return f"{operation} failed: model response exceeded the configured read timeout"
         return f"{operation} failed: {type(exc).__name__}"
@@ -49,10 +58,57 @@ class OllamaClient:
             response.raise_for_status()
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise OllamaError(self._http_error_message("Model inspection", exc)) from exc
+            raise OllamaError(
+                self._http_error_message("Model inspection", exc),
+                retryable=self._is_retryable_http_error(exc),
+            ) from exc
         if not isinstance(result, dict):
             raise OllamaError("Invalid Ollama model metadata")
         return result
+
+    def generate(self, model, prompt, system=None, max_output_tokens=1024):
+        """Generate text through Ollama's provider-neutral completion endpoint."""
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError("A generation model is required")
+        if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 200000:
+            raise ValueError("Generation prompt must contain 1 to 200000 characters")
+        if system is not None and (not isinstance(system, str) or len(system) > 20000):
+            raise ValueError("Generation system prompt is invalid")
+        if (
+            isinstance(max_output_tokens, bool)
+            or not isinstance(max_output_tokens, int)
+            or max_output_tokens < 1
+        ):
+            raise ValueError("max_output_tokens must be a positive integer")
+        payload = {
+            "model": model.strip(),
+            "prompt": prompt,
+            "stream": False,
+            "options": {
+                "temperature": 0,
+                "num_ctx": self.context_size,
+                "num_predict": max(64, min(max_output_tokens, 2048)),
+            },
+        }
+        if system:
+            payload["system"] = system
+        try:
+            response = httpx.post(
+                self.base_url + "/api/generate",
+                json=payload,
+                timeout=httpx.Timeout(connect=10.0, read=self.timeout, write=30.0, pool=10.0),
+            )
+            response.raise_for_status()
+            result = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise OllamaError(
+                self._http_error_message("Ollama generation", exc),
+                retryable=self._is_retryable_http_error(exc),
+            ) from exc
+        text = result.get("response") if isinstance(result, dict) else None
+        if not isinstance(text, str) or not text.strip():
+            raise OllamaError("Ollama returned an empty generation")
+        return text.strip()
 
     def embed(self, model, inputs):
         """Return validated Ollama embeddings; callers decide persistence and cache scope."""
@@ -75,7 +131,10 @@ class OllamaClient:
             response.raise_for_status()
             payload = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise OllamaError(self._http_error_message("Ollama embedding", exc)) from exc
+            raise OllamaError(
+                self._http_error_message("Ollama embedding", exc),
+                retryable=self._is_retryable_http_error(exc),
+            ) from exc
 
         vectors = payload.get("embeddings") if isinstance(payload, dict) else None
         if not isinstance(vectors, list) or len(vectors) != len(texts):
@@ -126,7 +185,7 @@ class OllamaClient:
                 "stream": False,
                 "options": {
                     "temperature": 0,
-                    "num_ctx": 8192,
+                    "num_ctx": self.context_size,
                     "num_predict": max_output_tokens,
                 },
             }
@@ -144,7 +203,10 @@ class OllamaClient:
             response.raise_for_status()
             result = response.json()
         except (httpx.HTTPError, ValueError) as exc:
-            raise OllamaError(self._http_error_message("Ollama inference", exc)) from exc
+            raise OllamaError(
+                self._http_error_message("Ollama inference", exc),
+                retryable=self._is_retryable_http_error(exc),
+            ) from exc
         message = result.get("message") if isinstance(result, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
         if not isinstance(content, str) or not content.strip():

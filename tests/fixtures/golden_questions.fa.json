@@ -1,0 +1,802 @@
+{
+  "version": "1.0",
+  "description": "Offline golden set for bilingual question-planning evaluation against a synthetic retail ERP catalog.",
+  "cases": [
+    {
+      "id": "fa-01",
+      "language": "fa",
+      "question": "مجموع فروش ثبت‌شده چقدر است؟",
+      "expected_action": "data_report",
+      "expected_operation": "sum",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "SUM"
+      ],
+      "expected_table_roles": [
+        "invoice",
+        "order"
+      ]
+    },
+    {
+      "id": "en-01",
+      "language": "en",
+      "question": "What is the total recorded sales amount?",
+      "expected_action": "data_report",
+      "expected_operation": "sum",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "SUM"
+      ],
+      "expected_table_roles": [
+        "invoice",
+        "order"
+      ]
+    },
+    {
+      "id": "fa-02",
+      "language": "fa",
+      "question": "تعداد سفارش‌های ثبت‌شده را محاسبه کن.",
+      "expected_action": "data_report",
+      "expected_operation": "count",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "COUNT"
+      ],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "en-02",
+      "language": "en",
+      "question": "Count all recorded orders.",
+      "expected_action": "data_report",
+      "expected_operation": "count",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "COUNT"
+      ],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "fa-03",
+      "language": "fa",
+      "question": "میانگین مبلغ فاکتورها چقدر است؟",
+      "expected_action": "data_report",
+      "expected_operation": "average",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "AVG"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "en-03",
+      "language": "en",
+      "question": "What is the average invoice amount?",
+      "expected_action": "data_report",
+      "expected_operation": "average",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "AVG"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "fa-04",
+      "language": "fa",
+      "question": "کمترین مبلغ پرداخت‌شده چقدر بوده؟",
+      "expected_action": "data_report",
+      "expected_operation": "minimum",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "MIN"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "en-04",
+      "language": "en",
+      "question": "Find the minimum paid amount.",
+      "expected_action": "data_report",
+      "expected_operation": "minimum",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "MIN"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "fa-05",
+      "language": "fa",
+      "question": "بیشترین مبلغ سفارش چقدر بوده؟",
+      "expected_action": "data_report",
+      "expected_operation": "maximum",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "MAX"
+      ],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "en-05",
+      "language": "en",
+      "question": "Find the largest order amount.",
+      "expected_action": "data_report",
+      "expected_operation": "maximum",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "MAX"
+      ],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "fa-06",
+      "language": "fa",
+      "question": "فروش را به تفکیک ماه جمع بزن.",
+      "expected_action": "data_report",
+      "expected_operation": "grouped_sum",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "SUM",
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "invoice",
+        "order"
+      ]
+    },
+    {
+      "id": "en-06",
+      "language": "en",
+      "question": "Sum sales grouped by month.",
+      "expected_action": "data_report",
+      "expected_operation": "grouped_sum",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "SUM",
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "invoice",
+        "order"
+      ]
+    },
+    {
+      "id": "fa-07",
+      "language": "fa",
+      "question": "تعداد سفارش‌ها را برای هر مشتری بشمار.",
+      "expected_action": "data_report",
+      "expected_operation": "grouped_count",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "COUNT",
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "order",
+        "customer"
+      ]
+    },
+    {
+      "id": "en-07",
+      "language": "en",
+      "question": "Count orders for each customer.",
+      "expected_action": "data_report",
+      "expected_operation": "grouped_count",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "COUNT",
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "order",
+        "customer"
+      ]
+    },
+    {
+      "id": "fa-08",
+      "language": "fa",
+      "question": "میانگین مبلغ خرید را برای هر مشتری نشان بده.",
+      "expected_action": "data_report",
+      "expected_operation": "grouped_average",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "AVG",
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "invoice",
+        "customer"
+      ]
+    },
+    {
+      "id": "en-08",
+      "language": "en",
+      "question": "Show average purchase amount per customer.",
+      "expected_action": "data_report",
+      "expected_operation": "grouped_average",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "AVG",
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "invoice",
+        "customer"
+      ]
+    },
+    {
+      "id": "fa-09",
+      "language": "fa",
+      "question": "روند فروش در طول زمان چگونه بوده؟",
+      "expected_action": "data_report",
+      "expected_operation": "trend",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "GROUP BY",
+        "ORDER BY"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "en-09",
+      "language": "en",
+      "question": "Show the sales trend over time.",
+      "expected_action": "data_report",
+      "expected_operation": "trend",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "GROUP BY",
+        "ORDER BY"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "fa-10",
+      "language": "fa",
+      "question": "فروش امسال را با سال قبل مقایسه کن.",
+      "expected_action": "data_report",
+      "expected_operation": "comparison",
+      "expected_result_columns": [
+        "period",
+        "value"
+      ],
+      "expected_sql_features": [
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "en-10",
+      "language": "en",
+      "question": "Compare this year's sales with last year.",
+      "expected_action": "data_report",
+      "expected_operation": "comparison",
+      "expected_result_columns": [
+        "period",
+        "value"
+      ],
+      "expected_sql_features": [
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "fa-11",
+      "language": "fa",
+      "question": "توزیع وضعیت سفارش‌ها را نمایش بده.",
+      "expected_action": "data_report",
+      "expected_operation": "distribution",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "en-11",
+      "language": "en",
+      "question": "Show the distribution of order statuses.",
+      "expected_action": "data_report",
+      "expected_operation": "distribution",
+      "expected_result_columns": [
+        "group_key",
+        "value"
+      ],
+      "expected_sql_features": [
+        "GROUP BY"
+      ],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "fa-12",
+      "language": "fa",
+      "question": "آیا سفارش بدون مشتری معتبر وجود دارد؟",
+      "expected_action": "data_report",
+      "expected_operation": "existence",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "EXISTS"
+      ],
+      "expected_table_roles": [
+        "order",
+        "customer"
+      ]
+    },
+    {
+      "id": "en-12",
+      "language": "en",
+      "question": "Are there orders without a valid customer?",
+      "expected_action": "data_report",
+      "expected_operation": "existence",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "EXISTS"
+      ],
+      "expected_table_roles": [
+        "order",
+        "customer"
+      ]
+    },
+    {
+      "id": "fa-13",
+      "language": "fa",
+      "question": "مبلغ کل بدهی باز چقدر است؟",
+      "expected_action": "data_report",
+      "expected_operation": "scalar",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "SELECT"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "en-13",
+      "language": "en",
+      "question": "What is the total outstanding balance?",
+      "expected_action": "data_report",
+      "expected_operation": "scalar",
+      "expected_result_columns": [
+        "value"
+      ],
+      "expected_sql_features": [
+        "SELECT"
+      ],
+      "expected_table_roles": [
+        "invoice"
+      ]
+    },
+    {
+      "id": "fa-14",
+      "language": "fa",
+      "question": "چند جدول در دیتابیس وجود دارد؟",
+      "expected_action": "catalog_query",
+      "expected_operation": "count",
+      "expected_result_columns": [
+        "count"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "en-14",
+      "language": "en",
+      "question": "How many tables are in the database?",
+      "expected_action": "catalog_query",
+      "expected_operation": "count",
+      "expected_result_columns": [
+        "count"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "fa-15",
+      "language": "fa",
+      "question": "فهرست جدول‌های دیتابیس را بده.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_result_columns": [
+        "object_id",
+        "object_type"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "en-15",
+      "language": "en",
+      "question": "List the database tables.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_result_columns": [
+        "object_id",
+        "object_type"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "fa-16",
+      "language": "fa",
+      "question": "ستون‌های جدول فاکتورها چیست؟",
+      "expected_action": "catalog_query",
+      "expected_operation": "describe",
+      "expected_result_columns": [
+        "column_name",
+        "data_type"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "en-16",
+      "language": "en",
+      "question": "Describe the columns of the invoice table.",
+      "expected_action": "catalog_query",
+      "expected_operation": "describe",
+      "expected_result_columns": [
+        "column_name",
+        "data_type"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "fa-17",
+      "language": "fa",
+      "question": "ارتباط بین سفارش و مشتری چیست؟",
+      "expected_action": "catalog_query",
+      "expected_operation": "relationships",
+      "expected_result_columns": [
+        "source",
+        "target",
+        "relationship_type"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "en-17",
+      "language": "en",
+      "question": "What is the relationship between orders and customers?",
+      "expected_action": "catalog_query",
+      "expected_operation": "relationships",
+      "expected_result_columns": [
+        "source",
+        "target",
+        "relationship_type"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "fa-18",
+      "language": "fa",
+      "question": "کدام جدول نقش اصلی ثبت گردش کالا را دارد؟",
+      "expected_action": "semantic_discovery",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "candidate_id",
+        "inferred_role",
+        "evidence_status",
+        "confidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "inventory_movement",
+        "product"
+      ]
+    },
+    {
+      "id": "en-18",
+      "language": "en",
+      "question": "Which table stores the main inventory movements?",
+      "expected_action": "semantic_discovery",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "candidate_id",
+        "inferred_role",
+        "evidence_status",
+        "confidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "inventory_movement",
+        "product"
+      ]
+    },
+    {
+      "id": "fa-19",
+      "language": "fa",
+      "question": "معنای ستون‌های کدگذاری‌شده را از داده‌ها تشخیص بده.",
+      "expected_action": "semantic_discovery",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "candidate_id",
+        "inferred_role",
+        "evidence_status",
+        "confidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "product"
+      ]
+    },
+    {
+      "id": "en-19",
+      "language": "en",
+      "question": "Infer the meaning of coded columns from their data.",
+      "expected_action": "semantic_discovery",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "candidate_id",
+        "inferred_role",
+        "evidence_status",
+        "confidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "product"
+      ]
+    },
+    {
+      "id": "fa-20",
+      "language": "fa",
+      "question": "کالای با کد ۱۰۲۰ را پیدا کن.",
+      "expected_action": "stored_value_search",
+      "expected_operation": "lookup",
+      "expected_result_columns": [
+        "record_id",
+        "matched_field",
+        "match_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "product"
+      ]
+    },
+    {
+      "id": "en-20",
+      "language": "en",
+      "question": "Find the product with code 1020.",
+      "expected_action": "stored_value_search",
+      "expected_operation": "lookup",
+      "expected_result_columns": [
+        "record_id",
+        "matched_field",
+        "match_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "product"
+      ]
+    },
+    {
+      "id": "fa-21",
+      "language": "fa",
+      "question": "نام مشتریانی که در شهر تهران هستند را پیدا کن.",
+      "expected_action": "stored_value_search",
+      "expected_operation": "list",
+      "expected_result_columns": [
+        "record_id",
+        "matched_field",
+        "match_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "en-21",
+      "language": "en",
+      "question": "Find customer names for customers in Tehran.",
+      "expected_action": "stored_value_search",
+      "expected_operation": "list",
+      "expected_result_columns": [
+        "record_id",
+        "matched_field",
+        "match_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "customer"
+      ]
+    },
+    {
+      "id": "fa-22",
+      "language": "fa",
+      "question": "چرخه وضعیت سفارش از ثبت تا تحویل چیست؟",
+      "expected_action": "document_lifecycle",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "state",
+        "next_state",
+        "transition_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "en-22",
+      "language": "en",
+      "question": "What is the order lifecycle from creation to delivery?",
+      "expected_action": "document_lifecycle",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "state",
+        "next_state",
+        "transition_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "fa-23",
+      "language": "fa",
+      "question": "تغییر وضعیت اسناد فروش را تحلیل کن.",
+      "expected_action": "document_lifecycle",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "state",
+        "next_state",
+        "transition_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "en-23",
+      "language": "en",
+      "question": "Analyze sales document state transitions.",
+      "expected_action": "document_lifecycle",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "state",
+        "next_state",
+        "transition_evidence"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": [
+        "order"
+      ]
+    },
+    {
+      "id": "fa-24",
+      "language": "fa",
+      "question": "گزارش را آماده کن.",
+      "expected_action": "clarify",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "clarifying_question"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "en-24",
+      "language": "en",
+      "question": "Prepare the report.",
+      "expected_action": "clarify",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "clarifying_question"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "fa-25",
+      "language": "fa",
+      "question": "مقدار موردنظر را بررسی کن.",
+      "expected_action": "clarify",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "clarifying_question"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    },
+    {
+      "id": "en-25",
+      "language": "en",
+      "question": "Check the requested value.",
+      "expected_action": "clarify",
+      "expected_operation": "unknown",
+      "expected_result_columns": [
+        "clarifying_question"
+      ],
+      "expected_sql_features": [],
+      "expected_table_roles": []
+    }
+  ]
+}
