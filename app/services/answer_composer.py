@@ -68,6 +68,28 @@ class AnswerComposer:
             except ValueError:
                 return False
 
+    def compose_catalog(
+        self, chat: Callable, opaque_catalog, question: str, model: str, result: dict,
+    ) -> str:
+        """Explain saved SQL Server metadata without claiming business semantics."""
+        summary = chat(opaque_catalog, question, model, [
+            {"role": "system", "content": (
+                "Explain the user's question using only the supplied saved SQL Server catalog "
+                "metadata and static module AST evidence. Do not execute SQL or module code. "
+                "Do not infer business meaning from object names, aliases, formulas or joins. "
+                "Distinguish parsed syntax, declared catalog dependencies, and validated "
+                "relationships. A projection marked formula_candidate is not an approved "
+                "business formula. If a definition is hidden, encrypted, dynamic or failed "
+                "to parse, state that limitation. Do not invent object details. Respond in "
+                "the language of the question."
+            )},
+            {"role": "user", "content": (
+                f"Question: {question}\\nSaved catalog result JSON: "
+                f"{json.dumps(result, ensure_ascii=False, default=str)[:20000]}"
+            )},
+        ], max_output_tokens=384)
+        return opaque_catalog.restore_text(summary)
+
     def compose(self, chat: Callable, opaque_catalog, question: str, model: str, result: dict) -> str:
         summary = chat(opaque_catalog, question, model, [
             {"role": "system", "content": (
