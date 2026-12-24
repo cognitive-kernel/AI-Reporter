@@ -1,4 +1,4 @@
-"""Low-cardinality, privacy-safe process metrics for service observability."""
+""""Low-cardinality, privacy-safe process metrics for service observability."""
 import threading
 from collections import Counter
 
@@ -24,14 +24,21 @@ _scan_job_duration_ms_total = 0.0
 _scan_job_status_counts: Counter[str] = Counter()
 _context_budget_rejections = 0
 
+_KNOWN_HTTP_METHODS = frozenset({
+    "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE", "CONNECT",
+})
+
 
 def observe_request(method: str, status_code: int, duration_ms: float) -> None:
     global _requests, _failures, _duration_ms_total
+    normalized_method = str(method or "").upper()
+    if normalized_method not in _KNOWN_HTTP_METHODS:
+        normalized_method = "OTHER"
     with _lock:
         _requests += 1
         _failures += int(status_code >= 500)
         _duration_ms_total += max(0.0, float(duration_ms))
-        _status_counts[f"{method.upper()} {int(status_code)}"] += 1
+        _status_counts[f"{normalized_method} {int(status_code)}"] += 1
 
 
 def snapshot() -> dict:
@@ -89,6 +96,7 @@ def observe_retrieval(candidate_count: int) -> None:
         _retrieval_queries += 1
         _retrieval_candidates_total += max(0, int(candidate_count))
 
+
 def observe_scan_job(status: str, duration_ms: float) -> None:
     global _scan_jobs_total, _scan_job_failures, _scan_job_cancelled
     global _scan_job_duration_ms_total
@@ -101,6 +109,7 @@ def observe_scan_job(status: str, duration_ms: float) -> None:
         _scan_job_cancelled += int(normalized == "cancelled")
         _scan_job_duration_ms_total += max(0.0, float(duration_ms))
         _scan_job_status_counts[normalized] += 1
+
 
 def observe_context_budget_rejection() -> None:
     global _context_budget_rejections
