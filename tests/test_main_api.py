@@ -698,3 +698,21 @@ def test_domain_errors_are_mapped_at_http_boundary(client):
     assert response.status_code == 404
     assert response.json()["error_type"] == "DomainError"
     assert response.json()["request_id"]
+
+
+def test_modular_ui_entrypoint_and_required_assets_are_served(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert '/static/css/app.css' in response.text
+    assert '/static/js/app.js' in response.text
+
+    for asset in (
+        "/static/css/app.css",
+        "/static/js/app.js",
+        "/static/js/api.js",
+        "/static/js/scan_jobs.js",
+        "/static/js/state.js",
+    ):
+        asset_response = client.get(asset)
+        assert asset_response.status_code == 200
+        assert asset_response.content
