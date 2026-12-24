@@ -1,5 +1,6 @@
 """Safe one-pass SQL Server execution repair and revalidation."""
 import logging
+import math
 from app.analysis.aggregation_safety import validate_aggregate_join_safety
 from app.analysis.formula_safety import validate_aggregate_formula_safety
 from app.observability import observe_sql_repair
@@ -30,6 +31,8 @@ class SqlExecutionEngine:
         for value in parameters:
             if value is not None and type(value) not in {str, int, float, bool}:
                 raise AssistantError("نوع یکی از پارامترهای SQL مجاز نیست.")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise AssistantError("مقدار عددی غیرمحدود برای پارامتر SQL مجاز نیست.")
             if isinstance(value, str) and len(value) > 2048:
                 raise AssistantError("طول یکی از پارامترهای SQL بیش از حد مجاز است.")
         return parameters
