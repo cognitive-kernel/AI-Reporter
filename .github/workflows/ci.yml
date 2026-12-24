@@ -37,7 +37,8 @@ jobs:
           python-version: "3.12"
           cache: pip
       - run: python -m pip install -e ".[dev]"
-      - run: pip-audit --strict --skip-editable --timeout 60
+      - run: python -m pip uninstall -y ai-reporter
+      - run: pip-audit --strict --timeout 60
   architecture:
     timeout-minutes: 10
     runs-on: ubuntu-latest
