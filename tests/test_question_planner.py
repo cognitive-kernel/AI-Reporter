@@ -154,3 +154,15 @@ def test_question_planner_receives_object_inventory_and_incomplete_scan_coverage
     assert "unavailable or unprofiled object is unknown, not absent" in messages[0]["content"]
     assert '"views": 30' in messages[1]["content"]
     assert '"procedure_result_columns"' in messages[1]["content"]
+
+
+
+def test_distinct_count_is_an_allowed_semantic_operation():
+    parsed = parse_question_plan({
+        "action": "data_report",
+        "confidence": 0.9,
+        "semantic_operation": "distinct_count",
+        "required_aggregates": ["COUNT"],
+    })
+    assert parsed["semantic_operation"] == "distinct_count"
+    assert parsed["required_aggregates"] == ["COUNT"]

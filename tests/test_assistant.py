@@ -2169,3 +2169,18 @@ def test_parse_ignores_auxiliary_model_fields():
 def test_parse_rejects_json_without_supported_planner_fields():
     with pytest.raises(AssistantError, match="invalid structure"):
         DatabaseAssistant._parse(json.dumps({"reasoning": "not a planner response"}))
+
+
+
+def test_distinct_count_requires_count_distinct_not_count_star():
+    plan = {"semantic_operation": "distinct_count", "required_aggregates": ["COUNT"]}
+    with pytest.raises(AssistantError, match="COUNT\\(DISTINCT column\\)"):
+        DatabaseAssistant._validate_report_semantics(
+            plan, {"operation": "distinct_count"},
+            "SELECT COUNT(*) AS Total FROM dbo.T1",
+        )
+
+    DatabaseAssistant._validate_report_semantics(
+        plan, {"operation": "distinct_count"},
+        "SELECT COUNT(DISTINCT CustomerRef) AS UniqueCustomers FROM dbo.T1",
+    )

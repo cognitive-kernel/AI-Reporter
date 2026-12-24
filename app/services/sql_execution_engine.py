@@ -44,7 +44,7 @@ class SqlExecutionEngine:
             (semantic_dictionary or {}).get("operation") or "unknown"
         ).casefold()
         known_operations = {
-            "unknown", "lookup", "list", "count", "sum", "average", "minimum",
+            "unknown", "lookup", "list", "count", "distinct_count", "sum", "average", "minimum",
             "maximum", "grouped_count", "grouped_sum", "grouped_average",
             "distribution", "trend", "comparison", "existence", "scalar",
         }
@@ -62,6 +62,7 @@ class SqlExecutionEngine:
         )
         required_aggregates = {
             "count": "COUNT",
+            "distinct_count": "COUNT",
             "grouped_count": "COUNT",
             "sum": "SUM",
             "grouped_sum": "SUM",
@@ -78,6 +79,24 @@ class SqlExecutionEngine:
             "distribution", "trend",
         }
         if not required and not grouping_required:
+            return
+        if operation == "distinct_count":
+            try:
+                tree = sqlglot.parse_one(sql, read="tsql")
+            except sqlglot.errors.ParseError as exc:
+                raise AssistantError(
+                    "ساختار شمارش مقادیر یکتا قابل بررسی نیست؛ پرس‌وجو اجرا نشد."
+                ) from exc
+            has_distinct_count = any(
+                isinstance(node, exp.Count)
+                and isinstance(node.args.get("this"), exp.Distinct)
+                for node in tree.walk()
+            )
+            if not has_distinct_count:
+                raise AssistantError(
+                    "برنامه معنایی شمارش مقادیر یکتا است؛ SQL باید "
+                    "COUNT(DISTINCT column) داشته باشد، نه COUNT(*)."
+                )
             return
         try:
             tree = sqlglot.parse_one(sql, read="tsql")

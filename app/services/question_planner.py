@@ -22,7 +22,7 @@ QUESTION_ACTIONS = {
     "document_lifecycle", "data_report", "clarify",
 }
 SEMANTIC_OPERATIONS = {
-    "unknown", "lookup", "list", "count", "sum", "average", "minimum",
+    "unknown", "lookup", "list", "count", "distinct_count", "sum", "average", "minimum",
     "maximum", "grouped_count", "grouped_sum", "grouped_average",
     "distribution", "trend", "comparison", "existence", "scalar",
 }
@@ -71,6 +71,8 @@ def build_question_plan_messages(question, context):
                 "distribution, trend, comparison, existence, scalar. "
                 "required_aggregates must list every requested aggregate function using only "
                 "COUNT, SUM, AVG, MIN or MAX; use an empty array when none is requested. "
+                "For distinct-value counts, select semantic_operation distinct_count and require COUNT; "
+                "the SQL must use COUNT(DISTINCT column), never COUNT(*). "
                 "catalog_request must contain collection, operation, filters and limit. "
                 "For operation relationships, collection must be relationships or foreign_keys. "
                 "filters may contain only schema, name, table, column, type and contains. "
