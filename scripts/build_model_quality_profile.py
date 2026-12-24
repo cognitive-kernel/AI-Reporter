@@ -21,6 +21,7 @@ def build_profile(
     task_scores = {
         "question_planning_exact": float(planner["exact_accuracy"]),
         "action_routing": float(planner["action_accuracy"]),
+        "catalog_collection_selection": float(planner.get("catalog_collection_accuracy", planner["exact_accuracy"])),
         "semantic_operation": float(planner["operation_accuracy"]),
         "sql_feature_recall": float(sql["sql_feature_recall"]),
         "result_shape_accuracy": float(sql["result_shape_accuracy"]),
