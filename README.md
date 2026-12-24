@@ -118,7 +118,7 @@ docker compose up --build -d
 - `app/contracts/` مدل‌های ورودی API، پاسخ‌های عمومی و قراردادهای نسخه‌دار بین ماژول‌ها را نگه می‌دارد.
 - `app/services/database_runtime.py` عملیات دامنه و handlerهای مستقل از route را نگه می‌دارد؛ `scan_support.py` توابع مشترک و خالص اسکن و کاتالوگ را فراهم می‌کند.
 - `app/services/assistant.py` فقط composition root دستیار است؛ `QuestionPlanner`، `SqlPlanner`، discovery، evidence، حافظه معنایی، چت name-blind، `SqlGuard`، executor، claim validation و answer composition در اجزای مستقل قرار دارند.
-- `app/services/scan_jobs.py` چرخه عمر و اجرای jobهای اسکن را مدیریت می‌کند؛ `app/jobs/` وضعیت پایدار آن‌ها را در SQLite نگه می‌دارد.
+- `app/services/scan_jobs.py` چرخه عمر و progress را مدیریت می‌کند؛ `app/jobs/` صف پایدار SQLite را نگه می‌دارد؛ `app/worker.py` وظایف را در process مستقل اجرا و از checkpoint بازیابی می‌کند؛ `app/worker_supervisor.py` آن را جدا از PowerShell راه‌اندازی می‌کند.
 - `app/llm/` قرارداد provider، factory، registry، retry محدود، fallback محلی و انتخاب مدل مبتنی بر امتیاز ارزیابی‌شده را نگه می‌دارد.
 - `app/analysis/` inventory مستقل اشیای SQL Server، پروفایل آماری جدول و View، کشف روابط، بازیابی معنایی و جست‌وجوی کنترل‌شده مقادیر را نگه می‌دارد؛ metadata خروجی Procedureها و signature توابع بدون اجرای آن‌ها ثبت می‌شود.
 
