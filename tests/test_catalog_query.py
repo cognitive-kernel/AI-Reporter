@@ -107,3 +107,25 @@ def test_catalog_lists_stored_procedure_result_columns():
     )
     assert result["data"]["rows"][0]["column_name"] == "metric"
     assert result["data"]["rows"][0]["data_type"] == "decimal(18,2)"
+
+
+
+def test_catalog_lists_function_signatures_and_return_types():
+    snapshot = {
+        "catalog": {
+            "function_signatures": [{
+                "schema_name": "dbo", "object_name": "f_metric",
+                "parameter_id": 0, "parameter_name": None,
+                "data_type": "decimal", "max_length": 9,
+                "precision": 18, "scale": 2, "is_output": False,
+            }],
+        },
+        "unavailable": [],
+    }
+    result = execute_catalog_query(
+        {"collection": "function_signatures", "operation": "list",
+         "filters": {"name": "f_metric"}, "limit": 10},
+        snapshot,
+    )
+    assert result["data"]["rows"][0]["parameter_id"] == 0
+    assert result["data"]["rows"][0]["data_type"] == "decimal"
