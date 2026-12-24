@@ -1,5 +1,5 @@
-# Run from the repository root in an elevated Windows PowerShell 5.1 session.
-# Creates independent startup tasks for the API and the durable scan worker.
+# Run from the repository root in PowerShell as the Windows user who owns the SQL credentials.
+# The API starts the detached scan worker automatically; only the API needs a Scheduled Task.
 
 $ErrorActionPreference = "Stop"
 $ProjectRoot = (Get-Location).Path
@@ -13,22 +13,29 @@ if (-not (Test-Path $Python)) {
     $Python = $PythonCommand.Source
 }
 
-$Account = "$env:USERDOMAIN\$env:USERNAME"
-$Credential = Get-Credential -UserName $Account -Message "Windows account used to run AI-Reporter at startup"
-$Password = $Credential.GetNetworkCredential().Password
+$Account = if ($env:USERDOMAIN) {
+    "$env:USERDOMAIN\$env:USERNAME"
+} else {
+    $env:USERNAME
+}
 
-$Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-$Trigger = New-ScheduledTaskTrigger -AtStartup
-
+$Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+$Trigger = New-ScheduledTaskTrigger -AtLogOn -User $Account
+$Principal = New-ScheduledTaskPrincipal -UserId $Account -LogonType Interactive -RunLevel Limited
 $ApiAction = New-ScheduledTaskAction -Execute $Python -Argument "-m uvicorn app.main:app --host 127.0.0.1 --port 8765" -WorkingDirectory $ProjectRoot
-$WorkerAction = New-ScheduledTaskAction -Execute $Python -Argument "-m app.worker" -WorkingDirectory $ProjectRoot
 
-Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -RunLevel Highest -Settings $Settings -User $Credential.UserName -Password $Password -Force | Out-Null
-Register-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings -User $Credential.UserName -Password $Password -Force | Out-Null
+foreach ($TaskName in @("AI-Reporter-Scan-Worker", "AI-Reporter-API")) {
+    $Existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($Existing) {
+        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
+    }
+}
 
+Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter local API; launches its detached resumable SQL Server scan worker." -Force | Out-Null
 Start-ScheduledTask -TaskName "AI-Reporter-API"
-Start-ScheduledTask -TaskName "AI-Reporter-Scan-Worker"
 
-Write-Host "AI-Reporter API and scan worker tasks were registered and started."
+Write-Host "AI-Reporter API startup task was registered for $Account."
+Write-Host "The detached scan worker starts automatically with the API."
 Write-Host "API: http://127.0.0.1:8765"
-Write-Host "Worker log: $ProjectRoot\data\logs\worker.log"
+Write-Host "Worker log: $ProjectRoot\data\scan-worker.log"
