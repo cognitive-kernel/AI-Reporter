@@ -433,6 +433,8 @@ def build_database_handlers(
                 "status": "deferred",
                 "reason": "question_conditioned_inference",
             }
+            concept_evidence["validation_status"] = "deferred"
+            concept_evidence["independent_validation"] = validation
             if progress_callback:
                 progress_callback({
                     "stage": "concept_inference",
