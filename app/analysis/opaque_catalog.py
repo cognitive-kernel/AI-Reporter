@@ -51,6 +51,16 @@ class OpaqueCatalog:
             name = str(item.get("column_name") or "")
             if name:
                 identifiers.add(name)
+        for collection, fields in (
+            ("procedure_result_columns", ("schema_name", "object_name", "column_name")),
+            ("function_signatures", ("schema_name", "object_name", "parameter_name")),
+        ):
+            for item in catalog.get(collection) or []:
+                if not isinstance(item, dict):
+                    continue
+                identifiers.update(
+                    str(item[field]) for field in fields if item.get(field)
+                )
         database_metadata = catalog.get("database")
         database = (
             database_metadata.get("name")
