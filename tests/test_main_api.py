@@ -140,6 +140,8 @@ def test_scan_reports_stage_for_unexpected_failure_and_logs_traceback(client, mo
         "error_type": "RuntimeError",
     }
     assert "internal detail" in caplog.text
+    assert "test-password" not in response.text
+    assert "test-password" not in caplog.text
     assert connection.closed is True
 
 
