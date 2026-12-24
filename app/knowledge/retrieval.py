@@ -9,7 +9,7 @@ GLOBAL_CATEGORIES = (
 )
 TABLE_CATEGORIES = (
     "columns", "table_details", "view_details", "primary_keys", "unique_constraints", "check_constraints",
-    "default_constraints", "indexes", "modules", "triggers", "synonyms",
+    "default_constraints", "indexes", "modules", "procedure_result_columns", "triggers", "synonyms",
     "extended_properties", "external_tables"
 )
 
