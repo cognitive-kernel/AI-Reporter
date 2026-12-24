@@ -693,7 +693,8 @@ def build_database_handlers(
             scan_stage = "view_data_profiling"
             if not resume:
                 store.clear_analysis_checkpoints(source_identity, "view_profile_table")
-                store.clear_analysis_checkpoints(source_identity, "view_profile_queue")
+                store.clear_analysis_checkpoints(source_identity, "view_deep_profile_table")
+                store.clear_analysis_checkpoints(source_identity, "view_deep_profile_queue")
             _scan_progress({"stage": scan_stage, "status": "running"})
             view_profiler = DataProfiler(
                 sample_rows=settings.scan_profile_sample_rows,
@@ -716,8 +717,11 @@ def build_database_handlers(
             }
             view_load, view_save, view_queue = _deep_profile_checkpoint_handlers(
                 view_snapshot,
-                checkpoint_namespace="view_profile_table",
-                queue_namespace="view_profile_queue",
+                checkpoint_namespace="view_deep_profile_table",
+                queue_namespace="view_deep_profile_queue",
+            )
+            view_table_load, view_table_save = _table_profile_checkpoint_handlers(
+                view_snapshot, "view_profile_table"
             )
             view_profile = view_profiler.profile_views(
                 connection, snapshot,
@@ -729,6 +733,8 @@ def build_database_handlers(
                     "profiler_version": DataProfiler.VERSION,
                     "object_type": "VIEW",
                 },
+                table_checkpoint_load=view_table_load,
+                table_checkpoint_save=view_table_save,
             )
             profile["view_profiles"] = view_profile.get("views", [])
             profile["view_identity_map"] = view_profile.get("view_identity_map", {})
