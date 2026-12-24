@@ -222,3 +222,45 @@ def test_round_reports_decimal_precision_overflow_as_domain_error():
                 "precision": 2,
             }],
         })
+
+
+def test_calculation_rejects_rows_missing_declared_columns():
+    with pytest.raises(
+        ReportCalculationError,
+        match="calculation_result_row_shape_invalid",
+    ):
+        apply_report_calculations({
+            "columns": ["amount"],
+            "rows": [{}],
+            "truncated": False,
+        }, {
+            "version": 1,
+            "steps": [{
+                "output": "rounded",
+                "operation": "round",
+                "column": "amount",
+            }],
+        })
+
+
+def test_percent_of_total_decimal_division_overflow_is_domain_error():
+    with pytest.raises(
+        ReportCalculationError,
+        match="calculation_numeric_precision_exceeded",
+    ):
+        apply_report_calculations({
+            "columns": ["amount"],
+            "rows": [
+                {"amount": Decimal("1E+999999")},
+                {"amount": Decimal("-1E+999999")},
+                {"amount": Decimal("1E-999999")},
+            ],
+            "truncated": False,
+        }, {
+            "version": 1,
+            "steps": [{
+                "output": "share",
+                "operation": "percent_of_total",
+                "column": "amount",
+            }],
+        })
