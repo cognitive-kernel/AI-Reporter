@@ -7,6 +7,8 @@ import threading
 import time
 from pathlib import Path
 
+from app.jobs.worker_lock import WorkerLock
+
 
 _monitor_lock = threading.Lock()
 _monitor_thread = None
@@ -26,8 +28,6 @@ def ensure_scan_worker() -> int | None:
         return None
 
     root = Path(__file__).resolve().parents[1]
-    from app.worker import WorkerLock
-
     probe = WorkerLock(_worker_lock_path(root))
     if not probe.acquire():
         return None
