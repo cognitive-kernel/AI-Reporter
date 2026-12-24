@@ -42,13 +42,18 @@ def start_database_scan_job(payload: ConnectionRequest, request: Request):
             detail="رمز عبور وارد یا در تنظیمات ذخیره نشده است.",
         )
 
-    return request.app.state.scan_jobs.start_task(
-        "database_scan",
-        {"connection": payload.model_dump(exclude={"password"})},
-        source_key,
-        secret_store=request.app.state.source_credentials,
-        secret=password,
-    )
+    try:
+        return request.app.state.scan_jobs.start_task(
+            "database_scan",
+            {"connection": payload.model_dump(exclude={"password"})},
+            source_key,
+            secret_store=request.app.state.source_credentials,
+            secret=password,
+        )
+    except CredentialStoreError as exc:
+        raise HTTPException(
+            status_code=503, detail="ذخیره امن اعتبارنامه برای اسکن پایدار ناموفق بود."
+        ) from exc
 
 
 @router.post("/api/sources/{source_id}/scan-jobs", response_model=ScanJobAccepted)
