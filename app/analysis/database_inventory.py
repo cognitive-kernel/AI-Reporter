@@ -42,6 +42,7 @@ def build_database_inventory(snapshot, profile=None):
     table_count = int(profile.get("total_table_count") or len(tables))
     profiled_count = int(profile.get("profiled_table_count") or 0)
     deep = profile.get("deep_profile") or {}
+    view_summary = profile.get("view_profile_summary") or {}
     return {
         "database": {
             "name": ((catalog.get("database") or [{}])[0]).get("name"),
@@ -74,6 +75,13 @@ def build_database_inventory(snapshot, profile=None):
             "failed_tables": int(profile.get("failed_table_count") or 0),
             "truncated": bool(profile.get("truncated")),
             "truncation_reasons": list(profile.get("truncation_reasons") or []),
+            "view_profiles": {
+                "total_views": int(view_summary.get("total_view_count") or len(profile.get("view_profiles") or [])),
+                "profiled_views": int(view_summary.get("profiled_view_count") or 0),
+                "failed_views": int(view_summary.get("failed_view_count") or 0),
+                "truncated": bool(view_summary.get("truncated")),
+                "truncation_reasons": list(view_summary.get("truncation_reasons") or []),
+            },
             "deep_profile": {
                 key: deep.get(key)
                 for key in (
