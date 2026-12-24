@@ -12,7 +12,7 @@ def _key(schema, name):
 
 
 def _catalog_objects(snapshot):
-    catalog = snapshot.get("catalog", {}) if isinstance(snapshot, dict) else {}
+    catalog = (snapshot.get("catalog") or {}) if isinstance(snapshot, dict) else {}
     objects = {}
     for item in catalog.get("table_details", []):
         schema, name = item.get("schema_name"), item.get("table_name")
@@ -20,8 +20,8 @@ def _catalog_objects(snapshot):
             objects[_key(schema, name)] = {
                 "schema": str(schema), "name": str(name), "kind": "table",
             }
-    for item in catalog.get("objects", []):
-        if item.get("is_ms_shipped"):
+    for item in catalog.get("objects") or []:
+        if not isinstance(item, dict) or item.get("is_ms_shipped"):
             continue
         type_code = str(item.get("type") or "").upper()
         type_desc = str(item.get("type_desc") or "").upper()
