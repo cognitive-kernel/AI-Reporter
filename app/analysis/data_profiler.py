@@ -742,6 +742,7 @@ class DataProfiler:
                 row_estimate = table.get("approximate_row_count")
                 profiles.append({
                     "table_id": f"T{table_index:05d}",
+                    "object_type": "USER_TABLE",
                     "schema": schema,
                     "table": name,
                     "column_count": len(table_columns),
