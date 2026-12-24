@@ -87,3 +87,37 @@ def test_worker_routes_registered_source_task_without_copying_password():
         "force_rebuild": True,
         "max_inference_batches": 3,
     }
+
+
+
+def test_worker_uses_durable_stage_markers_not_attempt_number_for_resume():
+    captured = {}
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            scan_registered_source=lambda **kwargs: captured.update(kwargs)
+        )
+    )
+
+    runner, has_ephemeral_credential = _build_runner(
+        {
+            "job_id": "job-resume",
+            "attempt": 3,
+            "task_type": "registered_source_scan",
+            "table_profile_initialized": True,
+            "concept_inference_initialized": False,
+            "view_profile_initialized": True,
+            "task_payload": {"source_id": "source-resume", "force_rebuild": True},
+        },
+        app,
+        SimpleNamespace(),
+    )
+
+    runner()
+    assert has_ephemeral_credential is False
+    assert captured == {
+        "source_id": "source-resume",
+        "force_rebuild": True,
+        "resume": True,
+        "resume_concepts": False,
+        "resume_view": True,
+    }
