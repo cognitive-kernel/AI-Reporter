@@ -126,3 +126,46 @@ def test_worker_uses_durable_stage_markers_not_attempt_number_for_resume():
         "resume_concepts": False,
         "resume_view": True,
     }
+
+
+
+def test_worker_rebuilds_direct_scan_from_nested_password_free_payload():
+    captured = {}
+    app = SimpleNamespace(
+        state=SimpleNamespace(
+            scan_database=lambda request, **kwargs: captured.update(
+                request=request, **kwargs
+            )
+        )
+    )
+    credentials = SimpleNamespace(get=lambda job_id: "vault-secret")
+
+    runner, has_ephemeral_credential = _build_runner(
+        {
+            "job_id": "job-nested",
+            "attempt": 2,
+            "task_type": "database_scan",
+            "table_profile_initialized": True,
+            "concept_inference_initialized": True,
+            "view_profile_initialized": True,
+            "task_payload": {
+                "connection": {
+                    "host": "sql.example",
+                    "database": "Example",
+                    "username": "reader",
+                    "port": 1433,
+                    "force_rebuild": True,
+                }
+            },
+        },
+        app,
+        credentials,
+    )
+
+    runner()
+    assert has_ephemeral_credential is True
+    assert captured["request"].database == "Example"
+    assert captured["request"].password == "vault-secret"
+    assert captured["resume"] is True
+    assert captured["resume_concepts"] is True
+    assert captured["resume_view"] is True
