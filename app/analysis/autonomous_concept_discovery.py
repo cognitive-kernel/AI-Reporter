@@ -673,7 +673,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                     child_profile = dict(profile)
                                     child_profile["tables"] = child_tables
 
-                                    def report_child_progress(event, child_number=child_index):
+                                    def report_child_progress(event, child_number=child_index, parent_batch_index=batch_index):
                                         if not progress_callback:
                                             return
                                         child_event = dict(event)
@@ -683,7 +683,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                         ):
                                             child_event.pop(field, None)
                                         child_event["message"] = (
-                                            f"زیر‌بسته {batch_index}.{child_number}: "
+                                            f"زیر‌بسته {parent_batch_index}.{child_number}: "
                                             f"{child_event.get('message') or 'در حال پردازش'}"
                                         )
                                         progress_callback(child_event)
