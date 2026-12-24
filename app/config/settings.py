@@ -18,6 +18,11 @@ class Settings(BaseSettings):
     credential_vault_path: Path = Path(__file__).resolve().parents[2] / "data" / "credentials.vault"
     app_rate_limit_per_minute: int = Field(default=120, ge=10, le=10000)
     scan_job_timeout_seconds: int = Field(default=14400, ge=60, le=86400)
+    scan_profile_sample_rows: int = Field(default=16, ge=1, le=500)
+    scan_profile_max_seconds: int = Field(default=180, ge=30, le=3600)
+    scan_deep_profile_sample_rows: int = Field(default=128, ge=8, le=2000)
+    scan_deep_profile_max_seconds: int = Field(default=45, ge=5, le=1800)
+    scan_view_profile_max_seconds: int = Field(default=45, ge=10, le=900)
     ollama_base_url: str = "http://127.0.0.1:11434"
     ollama_fallback_base_url: str = ""
     ollama_timeout_seconds: int = Field(default=120, ge=5, le=600)
