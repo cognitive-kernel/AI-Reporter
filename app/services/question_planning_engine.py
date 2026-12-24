@@ -1,7 +1,5 @@
 """Question planning orchestration over scanned catalog and semantic evidence."""
-import json
-
-from app.llm import LLMProviderError
+from app.observability import observe_retrieval
 from app.services.errors import AssistantError
 from app.services.question_planner import (
     CATALOG_COLLECTIONS, QuestionPlanError,
