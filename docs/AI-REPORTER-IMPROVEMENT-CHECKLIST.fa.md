@@ -92,20 +92,25 @@
 
 ## P3 — صف و وضعیت پایدار عملیات اسکن
 
-**فایل‌های مرتبط:** app/main.py و بخش‌های مرتبط با _scan_jobs و threading
+**فایل‌های مرتبط:** app/jobs/scan_jobs.py، app/services/scan_jobs.py، app/worker.py، app/routes/scan.py، scripts/install_windows_tasks.ps1
 
-- [x] حذف اتکای عملیاتی به دیکشنری درون‌حافظه‌ای _scan_jobs به‌عنوان منبع اصلی وضعیت.
-- [x] حذف وابستگی اجرای خود job به threading.Thread daemon؛ job با ThreadPoolExecutor و state پایدار اجرا می‌شود و thread daemon فقط heartbeat را پایش می‌کند.
-- [x] تعریف مدل پایدار job شامل شناسه، نوع عملیات، منبع، وضعیت، زمان ایجاد/شروع/پایان، پیشرفت و خطا.
-- [x] ذخیره وضعیت jobها در storage پایدار و بازیابی آن‌ها پس از restart.
-- [x] تعریف چرخه عمر مشخص برای وضعیت‌های queued، running، succeeded، failed و cancelled.
-- [x] جلوگیری از اجرای هم‌زمان ناخواسته اسکن تکراری روی یک منبع.
-- [x] تعریف سیاست retry، timeout، cancellation و بازیابی jobهای نیمه‌تمام.
-- [x] جدا کردن API مشاهده وضعیت job از اجرای واقعی job.
-- [x] ارزیابی queue متناسب با استقرار انجام شد؛ برای حالت تک‌میزبان SQLite انتخاب شده و Redis/RQ/Celery تا نیاز واقعی چندمیزبانه اضافه نمی‌شوند.
-- [ ] جداسازی process اپلیکیشن و worker در استقرار چندپردازه‌ای.
-- [ ] تست restart در حین job، چند worker، خطا، retry و بازیابی وضعیت.
-- [x] در حالت دسکتاپ محلی، راهکار سبک و پایدار متناسب با single-user انتخاب شود و زیرساخت غیرضروری تحمیل نشود.
+- [x] نگهداری وضعیت Jobها، progress، رویدادها و checkpointها در SQLite پایدار با WAL.
+- [x] تبدیل درخواست اسکن به task قابل‌سریال‌سازی؛ API دیگر callable وابسته به حافظه را به صف نمی‌فرستد.
+- [x] اجرای taskهای اسکن در process مستقل `python -m app.worker` و حذف اجرای درون‌پردازه‌ای از مسیر اصلی API.
+- [x] قفل بین‌پردازه‌ای تک‌نمونه‌ای برای جلوگیری از اجرای هم‌زمان چند Worker روی یک SQLite محلی.
+- [x] بازیابی Jobهای باقی‌مانده در وضعیت running به صف queued هنگام شروع Worker؛ checkpointهای پروفایل جدول و batchهای استنتاج برای استفاده مجدد حفظ می‌شوند.
+- [x] نگهداری رمز اتصال مستقیم در مخزن امن CredentialStore با شناسه Job؛ رمز در payload ذخیره‌شده SQLite یا log قرار نمی‌گیرد.
+- [x] پشتیبانی از اسکن منبع ثبت‌شده با بازیابی اعتبارنامه از مخزن امن همان منبع.
+- [x] اتصال مجدد رابط مرورگر به Job فعال پس از reload با نگهداری job_id در localStorage؛ اطلاعات اتصال یا رمز در مرورگر ذخیره نمی‌شود.
+- [x] افزودن نصب‌کننده Windows PowerShell 5.1 برای ثبت دو Scheduled Task مستقل API و Worker با اجرای startup و restart خودکار.
+- [x] ثبت گزارش مستقل Worker در `data/logs/worker.log`.
+- [ ] اجرای CI و تست‌های جدید recovery، credential isolation، cancellation بین processها و claim اتمیک.
+- [ ] تست عملی Windows Task Scheduler پس از restart ویندوز و بستن PowerShell/مرورگر.
+- [ ] تست زنده روی دیتابیس SQL Server بزرگ و بررسی ادامه واقعی از checkpointهای ذخیره‌شده.
+- [ ] بررسی idempotency مرحله‌های View profiling و snapshot publication پس از قطع process در میانه هر مرحله.
+- [ ] ثبت نتیجه پذیرش زنده و محدودیت‌های باقی‌مانده در همین سند.
+
+**رفتار بازیابی:** پس از توقف ناگهانی Worker، وضعیت Job و checkpointها در SQLite باقی می‌مانند. Worker بعدی پس از گرفتن قفل انحصاری، Jobهای running را queued می‌کند و orchestration را دوباره راه می‌اندازد؛ پروفایل جدول و batchهای استنتاج ذخیره‌شده مجدداً محاسبه نمی‌شوند. این بازیابی، اجرای مجدد مرحله‌های orchestration از آخرین داده‌های checkpoint‌شده است و هنوز به معنی resume دقیق instruction-level از وسط هر query یا View profiling نیست.
 
 ## P4 — ارزیابی LLM، بازیابی معنایی و حلقه اصلاح SQL
 
