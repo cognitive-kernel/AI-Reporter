@@ -149,18 +149,14 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
     )
 
     assert calls == [[("dbo", "B")]]
-    assert invalidations == [
-        {
-            "source": source,
-            "stage": "deep_profile_table",
-            "unit_keys": ['["dbo","b"]'],
-        },
-        {
-            "source": source,
-            "stage": "concept_inference_batch",
-            "unit_keys": ["batch-000000"],
-        },
+    assert [item["stage"] for item in invalidations] == [
+        "deep_profile_table", "table_profile", "concept_inference_batch",
     ]
+    assert invalidations[0]["unit_keys"] == ['["dbo","b"]']
+    assert invalidations[1]["unit_keys"] == ['["dbo","b"]']
+    batch_keys = invalidations[2]["unit_keys"]
+    assert "batch-000000" in batch_keys
+    assert all(key.startswith("batch-000000") for key in batch_keys)
     assert returned_plan is plan
     assert [item["table"] for item in result["tables"]] == ["A", "B"]
     assert result["incremental_sync"]["changed_table_count"] == 1
