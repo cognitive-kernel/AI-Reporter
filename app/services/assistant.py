@@ -11,6 +11,7 @@ from app.services.sql_guard import SqlGuard
 from app.services.answer_composer import AnswerComposer
 from app.services.sql_executor import SqlExecutor
 from app.services.sql_planner import SqlPlanner
+from app.services.date_context import resolve_persian_dates, resolve_persian_month_ranges
 
 __all__ = ["AssistantError", "DatabaseAssistant"]
 
@@ -30,7 +31,7 @@ class DatabaseAssistant(
         knowledge_store=None,
         snapshot_id: int | None = None,
         embedding_model: str = "",
-        prompt_budget_tokens: int = 6144,
+        prompt_budget_tokens: int = 7424,
         sql_repair_max_attempts: int = 1,
     ) -> None:
         if not model.strip():
@@ -46,4 +47,9 @@ class DatabaseAssistant(
         self.embedding_model = str(embedding_model or "").strip()
         self.prompt_budget_tokens = max(512, int(prompt_budget_tokens))
         self.sql_repair_max_attempts = max(0, min(int(sql_repair_max_attempts), 1))
+
+    @staticmethod
+    def _validated_chart(chart, result):
+        """Compatibility facade for chart validation owned by AnswerComposer."""
+        return AnswerComposer._validated_chart(chart, result)
 
