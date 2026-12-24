@@ -3,7 +3,7 @@ import hashlib
 import json
 
 
-def _database_identity(request):
+def database_identity(request):
     """Return a stable database identity from API models or registry profiles."""
     get_value = request.get if isinstance(request, dict) else lambda key: getattr(request, key)
     return {
@@ -13,7 +13,7 @@ def _database_identity(request):
     }
 
 
-def _validate_business_rule_definition(snapshot, definition):
+def validate_business_rule_definition(snapshot, definition):
     """Bind a declarative rule to one exact table and its current catalog columns."""
     scope = definition.get("scope") if isinstance(definition, dict) else None
     if not isinstance(scope, dict):
@@ -41,7 +41,7 @@ def _validate_business_rule_definition(snapshot, definition):
     return validate_business_rule_dsl(definition, available_columns)
 
 
-def _public_business_concept_evidence(evidence):
+def public_business_concept_evidence(evidence):
     """Expose compact hypothesis evidence without returning the full database profile."""
     if not isinstance(evidence, dict):
         return {}
@@ -56,14 +56,14 @@ def _public_business_concept_evidence(evidence):
     return {key: evidence[key] for key in public_fields if key in evidence}
 
 
-def _catalog_fingerprint(snapshot):
+def catalog_fingerprint(snapshot):
     """Stable structural fingerprint used to version the local knowledge index."""
     catalog = (snapshot or {}).get("catalog") or {}
     encoded = json.dumps(catalog, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
-def _semantic_map_version_current(index):
+def semantic_map_version_current(index):
     """Avoid reusing semantic evidence produced by an older inference pipeline."""
     if not isinstance(index, dict):
         return False
@@ -76,7 +76,7 @@ def _semantic_map_version_current(index):
     return index.get("semantic_map_version") == expected
 
 
-def _deep_profile_queue_complete(profile):
+def deep_profile_queue_complete(profile):
     """A local index is reusable only when every eligible deep-profile unit is complete."""
     deep_profile = profile.get("deep_profile") if isinstance(profile, dict) else None
     if not isinstance(deep_profile, dict):
@@ -102,7 +102,7 @@ def _deep_profile_queue_complete(profile):
     return views_complete
 
 
-def _has_complete_change_tracking(snapshot):
+def has_complete_change_tracking(snapshot):
     """Only trust a no-reprofile cache hit when SQL Server tracks every user table."""
     rows = ((snapshot or {}).get("catalog") or {}).get("change_tracking") or []
     if not rows or not isinstance(rows[0], dict):
@@ -114,3 +114,13 @@ def _has_complete_change_tracking(snapshot):
     except (TypeError, ValueError):
         return False
     return state.get("current_version") is not None and tracked == total
+
+
+# Temporary compatibility aliases for callers migrating from the private helper names.
+_database_identity = database_identity
+_validate_business_rule_definition = validate_business_rule_definition
+_public_business_concept_evidence = public_business_concept_evidence
+_catalog_fingerprint = catalog_fingerprint
+_semantic_map_version_current = semantic_map_version_current
+_deep_profile_queue_complete = deep_profile_queue_complete
+_has_complete_change_tracking = has_complete_change_tracking
