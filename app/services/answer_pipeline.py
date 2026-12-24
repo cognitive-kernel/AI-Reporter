@@ -113,15 +113,20 @@ class AnswerPipeline:
                 and (catalog_result.get("data") or {}).get("rows")
             ):
                 try:
+                    catalog_context = dict(catalog_result["data"])
+                    catalog_rows = list(catalog_context.get("rows") or [])
+                    catalog_context["rows"] = catalog_rows[:30]
+                    catalog_context["prompt_rows_included"] = len(catalog_context["rows"])
+                    catalog_context["prompt_rows_truncated"] = len(catalog_rows) > 30
                     candidate_answer = self.answer_composer.compose_catalog(
                         self._chat_name_blind,
                         opaque_catalog,
                         question,
                         self.model,
-                        catalog_result["data"],
+                        catalog_context,
                     )
                     catalog_claim_validation = self.claim_validator.validate(
-                        candidate_answer, catalog_result["data"]
+                        candidate_answer, catalog_context
                     )
                     if catalog_claim_validation["valid"]:
                         catalog_answer = candidate_answer
