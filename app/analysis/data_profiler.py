@@ -44,6 +44,16 @@ def _quote(identifier):
     return "[" + str(identifier).replace("]", "]]") + "]"
 
 
+def _sample_signature(value, family):
+    from app.analysis.value_relationships import canonicalize_sample_value
+    canonical = canonicalize_sample_value(value, family)
+    if canonical is None:
+        return None
+    return hashlib.sha256(
+        (str(family) + "\\0" + str(canonical)).encode("utf-8")
+    ).hexdigest()
+
+
 def _value_kind(value):
     if value is None:
         return "null"
@@ -699,6 +709,7 @@ class DataProfiler:
                             restored_sample["values"] = set(
                                 restored_sample.get("values") or []
                             )
+                            restored_sample["raw_values"] = {}
                             sample_value_sets.append(restored_sample)
                     failures.extend(
                         item for item in (cached.get("failures") or [])
@@ -757,7 +768,7 @@ class DataProfiler:
                             raw_values = {}
                             signatures = set()
                             for value in non_null:
-                                signature = canonicalize_sample_value(value, family)
+                                signature = _sample_signature(value, family)
                                 if signature is not None:
                                     signatures.add(signature)
                                     raw_values.setdefault(signature, value)
@@ -827,7 +838,7 @@ class DataProfiler:
                         "profile": profile_item,
                         "sample_value_sets": [
                             {
-                                **item,
+                                **{key: value for key, value in item.items() if key != "raw_values"},
                                 "values": sorted(item.get("values") or []),
                             }
                             for item in table_sample_value_sets
@@ -904,6 +915,45 @@ class DataProfiler:
         data_relationships["relationships"] = (
             selected_data_links + selected_static_links + discovered_links[10:]
         )
+
+        # Checkpoints persist only one-way sample signatures, never sampled cell values.
+        # Re-fetch raw values only for the small set of candidate columns being validated.
+        sample_lookup = {
+            (str(item.get("table_id")), str(item.get("column"))): item
+            for item in sample_value_sets
+        }
+        validation_columns = {}
+        for link in data_relationships["relationships"][:20]:
+            for table_id_key, table_key, column_key in (
+                ("from_table_id", "from_table", "column"),
+                ("to_table_id", "to_table", "column"),
+            ):
+                table_id = str(link.get(table_id_key) or "")
+                column = str((link.get(table_key) or {}).get(column_key) or "")
+                sampled = sample_lookup.get((table_id, column))
+                if sampled and not sampled.get("raw_values"):
+                    validation_columns[(table_id, column)] = sampled
+        if validation_columns:
+            hydration_cursor = connection.cursor()
+            try:
+                for sampled in validation_columns.values():
+                    sql = (
+                        f"SELECT TOP ({self.sample_rows}) {_quote(sampled['column'])} "
+                        f"FROM {_quote(sampled['schema'])}.{_quote(sampled['table'])}"
+                    )
+                    try:
+                        hydration_cursor.execute(sql)
+                        for row in hydration_cursor.fetchmany(self.sample_rows):
+                            signature = _sample_signature(row[0], sampled["type_family"])
+                            if signature in set(sampled.get("values") or []):
+                                sampled.setdefault("raw_values", {}).setdefault(
+                                    signature, row[0]
+                                )
+                    except Exception:
+                        continue
+            finally:
+                hydration_cursor.close()
+
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
             timeout=self.query_timeout_seconds, max_relationships=20,
