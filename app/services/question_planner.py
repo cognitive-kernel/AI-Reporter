@@ -62,7 +62,7 @@ def build_question_plan_messages(question, context):
                 "Use catalog_coverage and profile_coverage to disclose incomplete scans; an "
                 "unavailable or unprofiled object is unknown, not absent. Use the supplied "
                 "catalog evidence to decide whether a question is answerable from the local "
-                "index or needs live data. 
+                "index or needs live data. "
                 "Return only one JSON object with keys action, confidence, semantic_operation, "
                 "required_aggregates, catalog_request, search_stored_values, include_document_lifecycle, "
                 "clarifying_question, and rationale. confidence must be from 0 to 1. "
