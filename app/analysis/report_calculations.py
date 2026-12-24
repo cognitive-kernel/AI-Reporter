@@ -97,7 +97,7 @@ def apply_report_calculations(result, plan):
             raw_values = [row.get(column) for row in rows]
             values = [None if raw is None else _decimal(raw) for raw in raw_values]
             if any(raw is not None and value is None
-                   for raw, value in zip(raw_values, values)):
+                   for raw, value in zip(raw_values, values, strict=True)):
                 raise ReportCalculationError("percent_of_total_requires_numeric_column")
             total = sum((value for value in values if value is not None), Decimal(0))
             if total == 0:
@@ -112,14 +112,14 @@ def apply_report_calculations(result, plan):
                     ).quantize(quantum, rounding=ROUND_HALF_UP)
                     for value in values
                 ]
-            for row, value in zip(rows, calculated):
+            for row, value in zip(rows, calculated, strict=True):
                 row[output] = value
 
         elif operation == "rank":
             raw_values = [row.get(column) for row in rows]
             values = [None if raw is None else _decimal(raw) for raw in raw_values]
             if any(raw is not None and value is None
-                   for raw, value in zip(raw_values, values)):
+                   for raw, value in zip(raw_values, values, strict=True)):
                 raise ReportCalculationError("rank_requires_numeric_column")
             direction = str(step.get("direction") or "desc").casefold()
             method = str(step.get("method") or "competition").casefold()
@@ -138,17 +138,17 @@ def apply_report_calculations(result, plan):
                         candidate > value if direction == "desc" else candidate < value
                     ))
                 )
-            for row, value in zip(rows, values):
+            for row, value in zip(rows, values, strict=True):
                 row[output] = ranks.get(value) if value is not None else None
 
         elif operation == "round":
             raw_values = [row.get(column) for row in rows]
             values = [None if raw is None else _decimal(raw) for raw in raw_values]
             if any(raw is not None and value is None
-                   for raw, value in zip(raw_values, values)):
+                   for raw, value in zip(raw_values, values, strict=True)):
                 raise ReportCalculationError("round_requires_numeric_column")
             quantum = Decimal(1).scaleb(-precision)
-            for row, value in zip(rows, values):
+            for row, value in zip(rows, values, strict=True):
                 row[output] = (
                     value.quantize(quantum, rounding=ROUND_HALF_UP)
                     if value is not None else None
