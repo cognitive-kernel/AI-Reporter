@@ -46,6 +46,22 @@ def _catalog_objects(snapshot):
     return objects, columns
 
 
+def _catalog_function_names(snapshot):
+    catalog = snapshot.get("catalog", {}) if isinstance(snapshot, dict) else {}
+    names = set()
+    function_types = {"FN", "IF", "TF", "FS", "FT", "AF"}
+    for item in catalog.get("objects", []):
+        if item.get("is_ms_shipped"):
+            continue
+        type_code = str(item.get("type") or "").upper()
+        type_desc = str(item.get("type_desc") or "").upper()
+        if type_code in function_types or "FUNCTION" in type_desc:
+            name = str(item.get("name") or "").strip().casefold()
+            if name:
+                names.add(name)
+    return names
+
+
 def validate_query_references(sql, snapshot):
     """Validate all base table and resolvable column names against the saved catalog."""
     try:
@@ -56,7 +72,14 @@ def validate_query_references(sql, snapshot):
         raise UnknownDatabaseReference("Exactly one query is required for catalog validation")
 
     objects, columns = _catalog_objects(snapshot)
+    user_defined_functions = _catalog_function_names(snapshot)
     tree = statements[0]
+    for function in tree.find_all(exp.Func):
+        function_name = str(getattr(function, "name", "") or "").strip().casefold()
+        if function_name in user_defined_functions:
+            raise UnknownDatabaseReference(
+                "Execution of user-defined SQL functions is prohibited"
+            )
     cte_names = {
         str(cte.alias_or_name).casefold()
         for cte in tree.find_all(exp.CTE) if cte.alias_or_name
