@@ -95,7 +95,7 @@
 **فایل‌های مرتبط:** app/main.py و بخش‌های مرتبط با _scan_jobs و threading
 
 - [x] حذف اتکای عملیاتی به دیکشنری درون‌حافظه‌ای _scan_jobs به‌عنوان منبع اصلی وضعیت.
-- [ ] حذف وابستگی به threading.Thread daemon برای اجرای قابل اتکای jobها.
+- [x] حذف وابستگی اجرای خود job به threading.Thread daemon؛ job با ThreadPoolExecutor و state پایدار اجرا می‌شود و thread daemon فقط heartbeat را پایش می‌کند.
 - [x] تعریف مدل پایدار job شامل شناسه، نوع عملیات، منبع، وضعیت، زمان ایجاد/شروع/پایان، پیشرفت و خطا.
 - [x] ذخیره وضعیت jobها در storage پایدار و بازیابی آن‌ها پس از restart.
 - [x] تعریف چرخه عمر مشخص برای وضعیت‌های queued، running، succeeded، failed و cancelled.
