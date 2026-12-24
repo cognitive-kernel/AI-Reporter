@@ -236,7 +236,7 @@ class DiscoveryEngine(DiscoverySupport, DiscoveryEvidenceEngine):
             )
             profile_by_name = {
                 f"{item.get('schema')}.{item.get('table')}".casefold(): item
-                for item in profile.get("tables", [])
+                for item in (profile.get("tables", []) + profile.get("view_profiles", []))
             }
             for entry in dictionary_entries:
                 for table_ref in entry.get("tables", []):
