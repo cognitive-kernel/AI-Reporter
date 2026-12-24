@@ -428,3 +428,45 @@ def test_empty_database_catalog_can_be_complete_with_confirmed_visibility(monkey
     assert result["catalog_table_metadata_available"] is True
     assert result["catalog_column_metadata_available"] is True
     assert result["complete"] is True
+
+
+
+def test_live_search_includes_profiled_sql_server_views(monkeypatch):
+    captured = {}
+
+    def fake_execute_select(connection, sql, max_rows, timeout, parameters):
+        captured["sql"] = sql
+        return {
+            "rows": [{"scan_unit_id": "0:0", "m000": "target"}],
+            "columns": ["scan_unit_id", "m000"],
+        }
+
+    monkeypatch.setattr(live_data_search, "execute_select", fake_execute_select)
+    profile = {
+        "table_identity_map": {},
+        "view_identity_map": {"V00001": {"schema": "reporting", "table": "v_data"}},
+        "tables": [],
+        "view_profiles": [{
+            "table_id": "V00001", "schema": "reporting", "table": "v_data",
+            "columns": [{"column": "Description", "data_type": "nvarchar"}],
+        }],
+    }
+    snapshot = {
+        "catalog": {
+            "table_details": [],
+            "view_details": [{"schema_name": "reporting", "table_name": "v_data"}],
+            "columns": [{
+                "schema_name": "reporting", "object_name": "v_data",
+                "column_name": "Description", "data_type": "nvarchar",
+            }],
+        },
+        "coverage": {"complete": True},
+    }
+
+    result = live_data_search.search_profiled_data_for_terms(
+        FakeCursorConnection(), profile, ["target"], snapshot=snapshot,
+    )
+
+    assert "[reporting].[v_data]" in captured["sql"]
+    assert result["matched_table_count"] == 1
+    assert result["complete"] is True
