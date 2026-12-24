@@ -696,6 +696,9 @@ class DataProfiler:
                         if isinstance(sample_set, dict):
                             restored_sample = dict(sample_set)
                             restored_sample["table_id"] = f"T{table_index:05d}"
+                            restored_sample["values"] = set(
+                                restored_sample.get("values") or []
+                            )
                             sample_value_sets.append(restored_sample)
                     failures.extend(
                         item for item in (cached.get("failures") or [])
@@ -822,7 +825,13 @@ class DataProfiler:
                 if table_checkpoint_save:
                     table_checkpoint_save(checkpoint_key, checkpoint_fingerprint, {
                         "profile": profile_item,
-                        "sample_value_sets": table_sample_value_sets,
+                        "sample_value_sets": [
+                            {
+                                **item,
+                                "values": sorted(item.get("values") or []),
+                            }
+                            for item in table_sample_value_sets
+                        ],
                         "failures": table_failures,
                     })
                 if progress_callback:
