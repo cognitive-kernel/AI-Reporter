@@ -56,9 +56,9 @@ COLLECTION_SPECS = {
     )),
     "module_analysis": ("modules", (
         "schema", "name", "type_desc", "definition_status", "parse_status",
-        "statement_count", "select_count", "join_count", "tables", "columns",
-        "functions", "projections", "join_evidence", "catalog_dependencies",
-        "parse_error",
+        "statement_count", "select_count", "join_count", "table_count",
+        "column_count", "function_count", "projection_count",
+        "join_evidence_count", "dependency_count", "parse_error",
     )),
     "module_projections": ("modules", (
         "schema", "name", "type_desc", "select_id", "alias", "expression",
@@ -243,10 +243,14 @@ def execute_catalog_query(request, snapshot, profile=None, opaque_catalog=None):
                     **base,
                     **{key: module.get(key) for key in (
                         "definition_status", "parse_status", "statement_count",
-                        "select_count", "join_count", "tables", "columns",
-                        "functions", "projections", "join_evidence",
-                        "catalog_dependencies", "parse_error",
+                        "select_count", "join_count", "parse_error",
                     )},
+                    "table_count": len(module.get("tables") or []),
+                    "column_count": len(module.get("columns") or []),
+                    "function_count": len(module.get("functions") or []),
+                    "projection_count": len(module.get("projections") or []),
+                    "join_evidence_count": len(module.get("join_evidence") or []),
+                    "dependency_count": len(module.get("catalog_dependencies") or []),
                 })
             elif collection == "module_projections":
                 for projection in module.get("projections") or []:
