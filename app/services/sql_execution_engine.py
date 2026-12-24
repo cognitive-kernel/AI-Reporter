@@ -122,7 +122,7 @@ class SqlExecutionEngine:
                 "and semantic evidence. The failed query was not accepted as a result. "
                 "Do not weaken security rules, invent identifiers, joins, measures, units, "
                 "or business formulas. Return exactly JSON with sql, parameters, chart, "
-                "semantic_dictionary, business_rule_ids and explanation. If evidence is "
+                "semantic_dictionary, business_rule_ids, post_query_calculations and explanation. If evidence is "
                 "insufficient, return sql:null."
             )},
             {"role": "user", "content": (
@@ -136,6 +136,10 @@ class SqlExecutionEngine:
             response_format="json", max_output_tokens=768,
         )
         repaired_payload = self._restore_opaque_payload(self._parse(raw), opaque_catalog)
+        if "post_query_calculations" not in repaired_payload:
+            repaired_payload["post_query_calculations"] = payload.get(
+                "post_query_calculations"
+            )
         repaired_sql = repaired_payload.get("sql")
         if not isinstance(repaired_sql, str) or not repaired_sql.strip():
             raise AssistantError(
