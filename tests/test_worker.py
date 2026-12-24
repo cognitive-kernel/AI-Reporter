@@ -31,7 +31,7 @@ def test_worker_reconstructs_direct_scan_credentials_outside_sqlite_payload():
     captured = {}
     app = SimpleNamespace(
         state=SimpleNamespace(
-            scan_database=lambda request: captured.setdefault("request", request)
+            scan_database=lambda request, resume=False: captured.update(request=request, resume=resume)
         )
     )
     credentials = SimpleNamespace(get=lambda job_id: "vault-secret")
@@ -55,6 +55,7 @@ def test_worker_reconstructs_direct_scan_credentials_outside_sqlite_payload():
     assert has_ephemeral_credential is True
     assert captured["request"].password == "vault-secret"
     assert captured["request"].database == "Example"
+    assert captured["resume"] is False
 
 
 def test_worker_routes_registered_source_task_without_copying_password():
