@@ -47,7 +47,7 @@ def start_database_scan_job(payload: ConnectionRequest, request: Request):
             "database_scan",
             {"connection": payload.model_dump(exclude={"password"})},
             source_key,
-            secret_store=request.app.state.source_credentials,
+            secret_store=request.app.state.default_credentials,
             secret=password,
         )
     except CredentialStoreError as exc:
