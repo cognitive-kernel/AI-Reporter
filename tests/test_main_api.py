@@ -21,7 +21,7 @@ def test_home_serves_local_ui(client):
     assert "loadBusinessRuleCandidates" in response.text
     assert "بررسی فرضیه‌های قواعد تجاری" in response.text
     assert "بارگذاری ایندکس محلی / اسکن اولیه" in response.text
-    assert "/api/database/profile" in response.text
+    assert '/static/js/app.js' in response.text
 
 
 def test_knowledge_requires_a_completed_scan(client):
@@ -66,7 +66,8 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
         "max_inference_batches": 2,
     })
     assert response.status_code == 200
-    assert inference_options["max_batches"] == 2
+    assert inference_options["defer_inference"] is True
+    assert "max_batches" not in inference_options
     snapshot = main.store.latest_snapshot()
     assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
     assert "password" not in snapshot
