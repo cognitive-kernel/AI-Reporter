@@ -831,3 +831,73 @@ def test_profiles_views_in_a_separate_identity_namespace():
     assert result["views"][0]["object_type"] == "VIEW"
     assert result["raw_values_disclosed"] is False
     assert "private-value" not in repr(result)
+
+
+
+def test_table_profile_checkpoint_skips_completed_table_and_never_persists_raw_samples():
+    saved = {}
+
+    def load(key, fingerprint):
+        entry = saved.get(key)
+        if entry and entry["fingerprint"] == fingerprint:
+            return entry["payload"]
+        return None
+
+    def save(key, fingerprint, payload):
+        saved[key] = {"fingerprint": fingerprint, "payload": payload}
+
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "opaque_table"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "opaque_table",
+             "column_name": "amount", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+    first_connection = FakeConnection()
+    first = DataProfiler(deep_profile_max_tables=0).profile(
+        first_connection,
+        snapshot,
+        table_checkpoint_save=save,
+    )
+
+    assert first["profiled_table_count"] == 1
+    assert len(first_connection.fake_cursor.sql) == 1
+    checkpoint = next(iter(saved.values()))["payload"]
+    assert checkpoint["profile"]["table"] == "opaque_table"
+    assert checkpoint["sample_value_sets"]
+    assert all("raw_values" not in item for item in checkpoint["sample_value_sets"])
+    assert "private-value" not in repr(checkpoint)
+
+    second_connection = FakeConnection()
+    second = DataProfiler(deep_profile_max_tables=0).profile(
+        second_connection,
+        snapshot,
+        table_checkpoint_load=load,
+        table_checkpoint_save=save,
+    )
+
+    assert second["profiled_table_count"] == 1
+    assert second_connection.fake_cursor.sql == []
+    assert second["tables"][0]["table_id"] == "T00001"
+
+
+def test_failed_table_profile_is_not_checkpointed_as_complete():
+    saved = []
+    snapshot = {"catalog": {
+        "table_details": [{"schema_name": "s", "table_name": "unavailable"}],
+        "columns": [
+            {"schema_name": "s", "object_name": "unavailable",
+             "column_name": "amount", "data_type": "decimal"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler(deep_profile_max_tables=0).profile(
+        FailingConnection(),
+        snapshot,
+        table_checkpoint_save=lambda *args: saved.append(args),
+    )
+
+    assert result["failed_table_count"] == 1
+    assert saved == []
