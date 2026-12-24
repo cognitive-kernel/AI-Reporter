@@ -111,3 +111,14 @@ def test_clarify_requires_a_user_facing_question():
 def test_confidence_out_of_range_is_rejected():
     with pytest.raises(QuestionPlanError, match="confidence_out_of_range"):
         parse_question_plan(_plan(confidence=2))
+
+
+
+def test_catalog_plan_can_target_views_as_database_objects():
+    parsed = parse_question_plan(_plan(catalog_request={
+        "collection": "views",
+        "operation": "list",
+        "filters": {"schema": "reporting"},
+        "limit": 25,
+    }))
+    assert parsed["catalog_request"]["collection"] == "views"
