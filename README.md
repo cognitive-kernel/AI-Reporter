@@ -220,4 +220,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install_windows_ta
 - پروفایل پایه هر جدول، پروفایل عمیق، Viewها و بسته‌های استنتاج با checkpoint محلی ذخیره می‌شوند. فقط ستون‌های لازم برای اعتبارسنجی روابط، در صورت نیاز دوباره از SQL Server خوانده می‌شوند؛ مقدار خام نمونه‌ها در checkpoint ذخیره نمی‌شود.
 - وضعیت Job و checkpointها در SQLite محلی و رمز اتصال Jobهای مستقیم در مخزن امن سیستم‌عامل ذخیره می‌شود؛ رمز عبور در SQLite یا payload صف قرار نمی‌گیرد.
 - گزارش Worker در `data/logs/worker.log` نگهداری می‌شود؛ خروجی راه‌اندازی Worker در `data/scan-worker.log` قرار می‌گیرد.
+- اگر فایل `.env` قدیمی مقدار `SCAN_JOB_TIMEOUT_SECONDS=14400` دارد، آن را به `604800` تغییر دهید تا محدودیت چهار ساعته قبلی باقی نماند.
 - برای حذف اجرای خودکار، `scripts\uninstall_windows_tasks.ps1` را اجرا کنید. این کار Jobها و ایندکس محلی را حذف نمی‌کند.
