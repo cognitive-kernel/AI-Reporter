@@ -133,3 +133,39 @@ def test_calculation_plan_rejects_executable_or_unknown_operations():
                 "column": "amount",
             }],
         })
+
+
+
+def test_calculations_preserve_null_values():
+    result = {
+        "columns": ["amount"],
+        "rows": [{"amount": Decimal("20")}, {"amount": None}],
+        "truncated": False,
+    }
+
+    apply_report_calculations(result, {
+        "version": 1,
+        "steps": [
+            {
+                "output": "share",
+                "operation": "percent_of_total",
+                "column": "amount",
+            },
+            {
+                "output": "rank",
+                "operation": "rank",
+                "column": "amount",
+            },
+            {
+                "output": "rounded",
+                "operation": "round",
+                "column": "amount",
+            },
+        ],
+    })
+
+    assert result["rows"][0]["share"] == Decimal("100.00")
+    assert result["rows"][1]["share"] is None
+    assert result["rows"][0]["rank"] == 1
+    assert result["rows"][1]["rank"] is None
+    assert result["rows"][1]["rounded"] is None
