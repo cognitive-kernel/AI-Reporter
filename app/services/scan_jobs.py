@@ -2,7 +2,6 @@
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
 
@@ -23,19 +22,12 @@ class ScanJobService:
     def __init__(self, database_path: str | Path, max_workers: int = 2, timeout_seconds: int = 14400):
         self.store = ScanJobStore(database_path)
         self.timeout_seconds = max(60, int(timeout_seconds))
-        self._executor = ThreadPoolExecutor(
-            max_workers=max_workers, thread_name_prefix="ai-reporter-scan"
-        )
         self._context = threading.local()
         self._lock = threading.RLock()
-        self._cancel_events: dict[str, threading.Event] = {}
 
     def publish(self, event: dict[str, Any]) -> None:
         job_id = getattr(self._context, "job_id", None)
-        cancel_event = self._cancel_events.get(job_id) if job_id else None
-        if (cancel_event and cancel_event.is_set()) or (
-            job_id and self.store.is_cancel_requested(job_id)
-        ):
+        if job_id and self.store.is_cancel_requested(job_id):
             raise ScanJobCancelled("اسکن به درخواست کاربر لغو شد.")
         started = getattr(self._context, "started_at", None)
         if started is not None and time.monotonic() - started > self.timeout_seconds:
@@ -97,9 +89,7 @@ class ScanJobService:
         try:
             self.publish({"stage": "starting", "status": "running"})
             result = runner()
-            if self.store.is_cancel_requested(job_id) or (
-                self._cancel_events.get(job_id) and self._cancel_events[job_id].is_set()
-            ):
+            if self.store.is_cancel_requested(job_id):
                 self._finish(job_id, "cancelled", "cancelled", error="اسکن به درخواست کاربر لغو شد.")
             else:
                 self._finish(job_id, "succeeded", "completed", result=result, error=None)
@@ -119,7 +109,6 @@ class ScanJobService:
             self._context.progress_callback = None
             self._context.job_id = None
             self._context.started_at = None
-            self._cancel_events.pop(job_id, None)
 
     def _finish(self, job_id: str, status: str, stage: str, **fields: Any) -> None:
         with self._lock:
@@ -180,29 +169,9 @@ class ScanJobService:
         """Execute a task claimed by the independent worker process."""
         self._run(job_id, runner)
 
-    def start(self, runner: Callable[[], Any], source_key: str) -> dict[str, Any]:
-        job_id = uuid.uuid4().hex
-        job = {
-            "job_id": job_id, "source_key": source_key,
-            "status": "queued", "stage": "queued",
-            "checked_tables": [], "remaining_tables": [],
-            "checked_table_count": 0, "remaining_table_count": 0,
-            "total_tables": 0, "events": [], "updated": time.time(),
-        }
-        with self._lock:
-            active = self.store.create_if_no_active(job, source_key)
-            if active:
-                return {"job_id": active["job_id"], "status": active["status"], "reused": True}
-            self._cancel_events[job_id] = threading.Event()
-        self._executor.submit(self._run, job_id, runner)
-        return {"job_id": job_id, "status": "queued"}
-
     def cancel(self, job_id: str) -> bool:
         if not self.store.request_cancel(job_id):
             return False
-        event = self._cancel_events.get(job_id)
-        if event is not None:
-            event.set()
         return True
 
     def get(self, job_id: str) -> dict[str, Any] | None:
@@ -214,5 +183,5 @@ class ScanJobService:
         return ScanJobState.model_validate(job).model_dump(mode="json")
 
     def shutdown(self, wait: bool = True) -> None:
-        """Stop accepting work and allow active jobs to finish cooperatively."""
-        self._executor.shutdown(wait=wait, cancel_futures=False)
+        """Compatibility hook; scan execution is owned by the independent worker process."""
+        return None
