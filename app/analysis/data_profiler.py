@@ -444,7 +444,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v17_resumable_deep_queue"
+    VERSION = "database_wide_profile_v18_view_aware_resumable_deep_queue"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
