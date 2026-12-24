@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     ollama_timeout_seconds: int = Field(default=120, ge=5, le=600)
     llm_retry_attempts: int = Field(default=2, ge=1, le=3)
     ollama_num_ctx: int = Field(default=8192, ge=2048, le=131072)
-    assistant_prompt_budget_tokens: int = Field(default=6144, ge=512, le=120000)
+    assistant_prompt_budget_tokens: int = Field(default=7424, ge=512, le=120000)
     ollama_embedding_model: str = ""
     llm_model_quality_profiles_json: str = Field(default="{}", repr=False, max_length=20000)
     sql_query_timeout_seconds: int = Field(default=30, ge=1, le=300)
