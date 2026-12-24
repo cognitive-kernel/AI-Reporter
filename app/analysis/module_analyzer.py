@@ -20,10 +20,11 @@ _DYNAMIC_SQL_LITERAL = re.compile(
 def _extract_dynamic_sql_literals(definition):
     """Extract only literal SQL passed directly to EXEC/sp_executesql."""
     extracted = []
-    for match in _DYNAMIC_SQL_LITERAL.finditer(definition or ""):
+    source = definition if isinstance(definition, str) else ""
+    for match in _DYNAMIC_SQL_LITERAL.finditer(source):
         sql_text = match.group(1).replace("''", "'")
-        before = (definition or "")[max(0, match.start() - 24):match.start()]
-        after = (definition or "")[match.end():match.end() + 24]
+        before = source[max(0, match.start() - 24):match.start()]
+        after = source[match.end():match.end() + 24]
         is_partial = bool(
             re.search(r"\+\s*$", before)
             or re.match(r"\s*\+", after)
