@@ -42,7 +42,11 @@ class ScanJobService:
             if not job:
                 return
             if event.get("table_queue") is not None:
-                completed_names = set(job.get("checked_tables", []))
+                progress_stage = str(event.get("stage") or job.get("stage") or "")
+                if job.get("progress_stage") != progress_stage:
+                    job["progress_stage"] = progress_stage
+                    job["phase_checked_tables"] = []
+                completed_names = set(job.get("phase_checked_tables", []))
                 job["remaining_tables"] = [
                     name for name in event["table_queue"] if name not in completed_names
                 ]
@@ -60,6 +64,9 @@ class ScanJobService:
                 checked = job.setdefault("checked_tables", [])
                 if completed not in checked:
                     checked.append(completed)
+                phase_checked = job.setdefault("phase_checked_tables", [])
+                if completed not in phase_checked:
+                    phase_checked.append(completed)
                 job["current_table"] = None
             job.update({key: value for key, value in event.items()
                         if key not in {"table_queue", "current_table"}})
@@ -71,7 +78,7 @@ class ScanJobService:
                     "updated": time.time(),
                 })
                 job["events"] = job["events"][-250:]
-            job["checked_table_count"] = len(job.get("checked_tables", []))
+            job["checked_table_count"] = len(job.get("phase_checked_tables", []))
             job["remaining_table_count"] = len(job.get("remaining_tables", []))
             job["updated"] = time.time()
             self.store.save(job)
