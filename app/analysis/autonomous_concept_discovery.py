@@ -662,7 +662,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                     except ValueError as exc:
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
                             if (
-                                str(exc) == "ollama_concept_response_truncated_at_token_limit"
+                                str(exc) in {
+                                    "ollama_concept_response_truncated_at_token_limit",
+                                    "ollama_concept_response_hypotheses_rejected",
+                                }
                                 and len(batch) > 1
                             ):
                                 midpoint = max(1, len(batch) // 2)
