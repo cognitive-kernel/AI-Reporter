@@ -6,6 +6,8 @@ from pathlib import Path
 
 
 def ensure_scan_worker() -> int | None:
+    if os.environ.get("PYTEST_CURRENT_TEST") or os.environ.get("AI_REPORTER_DISABLE_SCAN_WORKER") == "1":
+        return None
     root = Path(__file__).resolve().parents[1]
     data_dir = root / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
