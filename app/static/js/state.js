@@ -1,4 +1,4 @@
-"""Small observable UI state store shared by independent browser modules."""
+// Small observable UI state store shared by independent browser modules.
 const current = {
   selectedModel: null,
   activeSource: null,
