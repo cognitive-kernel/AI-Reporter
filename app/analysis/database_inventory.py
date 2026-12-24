@@ -22,6 +22,14 @@ def _count_by_type(objects):
     ]
 
 
+def _first_row(value):
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, list) and value and isinstance(value[0], dict):
+        return value[0]
+    return {}
+
+
 def build_database_inventory(snapshot, profile=None):
     """Summarize scan coverage and SQL Server object families for model planning."""
     snapshot = snapshot if isinstance(snapshot, dict) else {}
@@ -45,8 +53,8 @@ def build_database_inventory(snapshot, profile=None):
     view_summary = profile.get("view_profile_summary") or {}
     return {
         "database": {
-            "name": ((catalog.get("database") or [{}])[0]).get("name"),
-            "server_version": ((catalog.get("server_info") or [{}])[0]).get("product_version"),
+            "name": _first_row(catalog.get("database")).get("name"),
+            "server_version": _first_row(catalog.get("server_info")).get("product_version"),
         },
         "object_inventory": {
             "total_objects": len(catalog.get("objects") or []),
