@@ -42,6 +42,8 @@ def apply_report_calculations(result, plan):
         or plan.get("version") != 1
     ):
         raise ReportCalculationError("calculation_plan_version_invalid")
+    if set(plan) - {"version", "steps"}:
+        raise ReportCalculationError("calculation_plan_fields_invalid")
     steps = plan.get("steps")
     if not isinstance(steps, list) or not 1 <= len(steps) <= _MAX_STEPS:
         raise ReportCalculationError("calculation_step_count_invalid")
@@ -58,6 +60,11 @@ def apply_report_calculations(result, plan):
     for step in steps:
         if not isinstance(step, dict):
             raise ReportCalculationError("calculation_step_invalid")
+        if set(step) - {
+            "output", "label", "operation", "column", "precision",
+            "direction", "method",
+        }:
+            raise ReportCalculationError("calculation_step_fields_invalid")
         output = step.get("output")
         if not isinstance(output, str) or not _IDENTIFIER.fullmatch(output):
             raise ReportCalculationError("calculation_output_identifier_invalid")
@@ -80,6 +87,10 @@ def apply_report_calculations(result, plan):
         if not 0 <= precision <= 8:
             raise ReportCalculationError("calculation_precision_out_of_range")
 
+        if operation != "rank" and ("direction" in step or "method" in step):
+            raise ReportCalculationError("calculation_rank_options_not_applicable")
+        if operation == "rank" and "precision" in step:
+            raise ReportCalculationError("calculation_precision_not_applicable")
         if operation == "percent_of_total":
             if result.get("truncated"):
                 raise ReportCalculationError("percent_of_total_requires_complete_query_result")
