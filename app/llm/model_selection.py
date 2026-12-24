@@ -8,6 +8,7 @@ def select_model_by_quality(
     quality_profiles: dict[str, dict[str, Any]],
     available_ram_gb: float | None,
     fallback_model: str | None = None,
+    available_vram_gb: float | None = None,
 ) -> str | None:
     """Return the highest-scoring feasible model; never infer quality from size."""
     if not isinstance(quality_profiles, dict):
@@ -31,13 +32,18 @@ def select_model_by_quality(
             else:
                 score = float(profile["quality_score"])
             required_ram = float(profile.get("required_ram_gb", 0))
+            required_vram = float(profile.get("required_vram_gb", 0))
         except (KeyError, TypeError, ValueError):
             continue
-        if not math.isfinite(score) or not math.isfinite(required_ram):
+        if not all(math.isfinite(value) for value in (score, required_ram, required_vram)):
             continue
-        if not 0 <= score <= 1 or required_ram < 0:
+        if not 0 <= score <= 1 or required_ram < 0 or required_vram < 0:
             continue
         if available_ram_gb is not None and required_ram > float(available_ram_gb):
+            continue
+        if required_vram > 0 and (
+            available_vram_gb is None or required_vram > float(available_vram_gb)
+        ):
             continue
         ranked.append((score, -required_ram, name))
     if ranked:
