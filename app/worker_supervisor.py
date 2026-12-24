@@ -36,7 +36,7 @@ def ensure_scan_worker() -> int | None:
         options["start_new_session"] = True
     try:
         process = subprocess.Popen(
-            [sys.executable, "-m", "app.scan_worker"],
+            [sys.executable, "-m", "app.worker"],
             **options,
         )
         return process.pid
