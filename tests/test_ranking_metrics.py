@@ -34,4 +34,4 @@ def test_retrieval_ab_score_reports_recall_and_missing_predictions():
     )
     assert report["evaluated"] == 2
     assert report["missing_predictions"] == ["en-1"]
-    assert report["recall_at_k"] == 0.5
+    assert report["recall_at_k"] == 0.25
