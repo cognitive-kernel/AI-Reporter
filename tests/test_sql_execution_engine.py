@@ -6,11 +6,11 @@ from app.services.errors import AssistantError
 from app.services.sql_execution_engine import SqlExecutionEngine
 
 
-def test_sql_parameters_accept_finite_numeric_values():
-    values = [1, 1.25, "2026-12-24", True, None]
+@pytest.mark.parametrize("value", [1, 1.25, "2026-12-24", True, None])
+def test_sql_parameters_accept_supported_scalar_values(value):
     assert SqlExecutionEngine._validate_query_parameters(
-        "SELECT ? AS value", values[:1]
-    ) == [1]
+        "SELECT ? AS value", [value]
+    ) == [value]
 
 
 @pytest.mark.parametrize("value", [math.nan, math.inf, -math.inf])
