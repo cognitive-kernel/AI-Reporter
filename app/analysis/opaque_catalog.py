@@ -24,7 +24,8 @@ class OpaqueCatalog:
             + [
                 item for item in (catalog.get("objects") or [])
                 if isinstance(item, dict)
-                and str(item.get("type") or "").strip().upper() in {"U", "V"}
+                and str(item.get("type") or item.get("type_desc") or "").strip().upper()
+                in {"U", "V", "USER_TABLE", "VIEW"}
             ]
         )
         for item in queryable_objects:
