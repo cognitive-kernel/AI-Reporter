@@ -864,6 +864,47 @@ def build_database_handlers(
             snapshot["module_live_validation"] = validate_view_definitions(
                 connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
             )
+            view_profiler = DataProfiler(
+                sample_rows=settings.scan_profile_sample_rows,
+                query_timeout_seconds=settings.sql_query_timeout_seconds,
+                max_elapsed_seconds=settings.scan_view_profile_max_seconds,
+                deep_profile_max_tables=500,
+                deep_profile_max_columns=40,
+                deep_sample_rows=settings.scan_deep_profile_sample_rows,
+                deep_profile_max_elapsed_seconds=min(
+                    settings.scan_deep_profile_max_seconds, 15
+                ),
+            )
+            view_snapshot = {
+                "source": source_identity,
+                "catalog": {
+                    **snapshot.get("catalog", {}),
+                    "table_details": snapshot.get("catalog", {}).get("view_details", []),
+                    "foreign_keys": [],
+                },
+            }
+            view_load, view_save, view_queue = _deep_profile_checkpoint_handlers(
+                view_snapshot,
+                checkpoint_namespace="view_profile_table",
+                queue_namespace="view_profile_queue",
+            )
+            view_profile = view_profiler.profile_views(
+                connection, snapshot,
+                progress_callback=_scan_progress,
+                checkpoint_load=view_load,
+                checkpoint_save=view_save,
+                queue_callback=view_queue,
+                fingerprint_context={
+                    "profiler_version": DataProfiler.VERSION,
+                    "object_type": "VIEW",
+                },
+            )
+            profile_data["view_profiles"] = view_profile.get("views", [])
+            profile_data["view_identity_map"] = view_profile.get("view_identity_map", {})
+            profile_data["view_profile_summary"] = {
+                key: value for key, value in view_profile.items()
+                if key not in {"views", "sampling_policy"}
+            }
             semantic_map, concept_validation = _build_semantic_map_with_inference(
                 connection, profile_data, snapshot, progress_callback=_scan_progress,
                 max_batches=max_inference_batches,
