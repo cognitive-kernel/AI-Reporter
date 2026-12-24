@@ -476,6 +476,7 @@ class DataProfiler:
         self.deep_profile_max_elapsed_seconds = max(1, int(deep_profile_max_elapsed_seconds))
         patterns = (DEFAULT_SENSITIVE_NAME_PATTERNS if sensitive_name_patterns is None
                     else tuple(sensitive_name_patterns))
+        self.sensitive_name_patterns = tuple(patterns)
         self.sensitive_name = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
         self.excluded_types = (set(EXCLUDED_TYPES) if excluded_types is None
                                else {str(value).casefold() for value in excluded_types})
@@ -692,10 +693,7 @@ class DataProfiler:
                     ],
                     "sample_rows": self.sample_rows,
                     "max_columns": self.max_columns,
-                    "sensitive_name_patterns": list(
-                        self.sensitive_name.patterns if hasattr(self.sensitive_name, "patterns")
-                        else []
-                    ),
+                    "sensitive_name_patterns": list(self.sensitive_name_patterns),
                     "excluded_types": sorted(self.excluded_types),
                     "object_type": table.get("type_desc") or "USER_TABLE",
                 }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
