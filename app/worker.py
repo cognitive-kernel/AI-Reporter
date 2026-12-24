@@ -69,7 +69,9 @@ class WorkerLock:
 def _build_runner(job, app, default_credentials):
     task_type = job.get("task_type")
     payload = dict(job.get("task_payload") or {})
-    resume = int(job.get("attempt") or 1) > 1
+    resume = bool(job.get("table_profile_initialized"))
+    resume_concepts = bool(job.get("concept_inference_initialized"))
+    resume_view = bool(job.get("view_profile_initialized"))
     if task_type == "database_scan":
         from app.contracts.requests import ConnectionRequest
 
@@ -79,9 +81,16 @@ def _build_runner(job, app, default_credentials):
         connection_payload = dict(payload.get("connection") or payload)
         connection_payload["password"] = password
         request = ConnectionRequest.model_validate(connection_payload)
-        return lambda: app.state.scan_database(request, resume=resume), True
+        return lambda: app.state.scan_database(
+            request, resume=resume, resume_concepts=resume_concepts,
+            resume_view=resume_view,
+        ), True
     if task_type == "registered_source_scan":
-        payload["resume"] = resume
+        payload.update({
+            "resume": resume,
+            "resume_concepts": resume_concepts,
+            "resume_view": resume_view,
+        })
         return lambda: app.state.scan_registered_source(**payload), False
     raise RuntimeError(f"Unknown persisted scan task type: {task_type!r}")
 
