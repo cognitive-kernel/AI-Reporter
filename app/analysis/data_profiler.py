@@ -305,7 +305,7 @@ def _deep_profile_candidate_tables(
         else:
             _clear_deep_profile_result(table)
             pending.append(table)
-    selected = pending[:max(1, int(max_tables))]
+    selected = pending[:max(0, int(max_tables))]
     summary = {
         "method": "bounded_second_pass_data_shape_sample_v2_resumable",
         "candidate_table_count": len(candidates),
@@ -470,7 +470,7 @@ class DataProfiler:
         self.max_tables = max(1, int(max_tables))
         self.query_timeout_seconds = max(1, int(query_timeout_seconds))
         self.max_elapsed_seconds = max(1, int(max_elapsed_seconds))
-        self.deep_profile_max_tables = max(1, int(deep_profile_max_tables))
+        self.deep_profile_max_tables = max(0, int(deep_profile_max_tables))
         self.deep_profile_max_columns = max(1, int(deep_profile_max_columns))
         self.deep_sample_rows = max(1, int(deep_sample_rows))
         self.deep_profile_max_elapsed_seconds = max(1, int(deep_profile_max_elapsed_seconds))
