@@ -62,7 +62,10 @@ def build_database_handlers(
     _semantic_map_version_current = _ModuleProxy(module, "_semantic_map_version_current")
     _validate_business_rule_definition = _ModuleProxy(module, "_validate_business_rule_definition")
 
-    def _deep_profile_checkpoint_handlers(snapshot, table_keys=None):
+    def _deep_profile_checkpoint_handlers(
+        snapshot, table_keys=None, checkpoint_namespace="deep_profile_table",
+        queue_namespace="deep_profile_queue",
+    ):
         source = snapshot.get("source") or {}
         catalog_fingerprint = _catalog_fingerprint(snapshot) if table_keys is None else ""
         queue_initialized = False
@@ -70,12 +73,12 @@ def build_database_handlers(
     
         def load(unit_key, fingerprint):
             return store.get_analysis_checkpoint(
-                source, "deep_profile_table", unit_key, fingerprint
+                source, checkpoint_namespace, unit_key, fingerprint
             )
     
         def save(unit_key, fingerprint, payload):
             store.save_analysis_checkpoint(
-                source, "deep_profile_table", unit_key, fingerprint, payload
+                source, checkpoint_namespace, unit_key, fingerprint, payload
             )
     
         def publish_queue(payload):
@@ -86,7 +89,7 @@ def build_database_handlers(
                     candidate_table_keys = list(payload["candidate_table_keys"])
                     if not queue_initialized:
                         store.prune_analysis_checkpoints(
-                            source, "deep_profile_table", candidate_table_keys
+                            source, checkpoint_namespace, candidate_table_keys
                         )
                         queue_initialized = True
                 persisted = {
@@ -99,7 +102,7 @@ def build_database_handlers(
                     "in_progress" if int(payload.get("pending_table_count") or 0) else "completed"
                 )
                 store.save_analysis_checkpoint(
-                    source, "deep_profile_queue", "queue", catalog_fingerprint, persisted,
+                    source, queue_namespace, "queue", catalog_fingerprint, persisted,
                     status=queue_status,
                 )
     
@@ -658,6 +661,9 @@ def build_database_handlers(
                 force_rebuild=request.force_rebuild, resume=resume,
             )
             scan_stage = "view_data_profiling"
+            if not resume:
+                store.clear_analysis_checkpoints(source_identity, "view_profile_table")
+                store.clear_analysis_checkpoints(source_identity, "view_profile_queue")
             _scan_progress({"stage": scan_stage, "status": "running"})
             view_profiler = DataProfiler(
                 sample_rows=settings.scan_profile_sample_rows,
@@ -670,8 +676,29 @@ def build_database_handlers(
                     settings.scan_deep_profile_max_seconds, 15
                 ),
             )
+            view_snapshot = {
+                "source": source_identity,
+                "catalog": {
+                    **snapshot.get("catalog", {}),
+                    "table_details": snapshot.get("catalog", {}).get("view_details", []),
+                    "foreign_keys": [],
+                },
+            }
+            view_load, view_save, view_queue = _deep_profile_checkpoint_handlers(
+                view_snapshot,
+                checkpoint_namespace="view_profile_table",
+                queue_namespace="view_profile_queue",
+            )
             view_profile = view_profiler.profile_views(
-                connection, snapshot, progress_callback=_scan_progress,
+                connection, snapshot,
+                progress_callback=_scan_progress,
+                checkpoint_load=view_load,
+                checkpoint_save=view_save,
+                queue_callback=view_queue,
+                fingerprint_context={
+                    "profiler_version": DataProfiler.VERSION,
+                    "object_type": "VIEW",
+                },
             )
             profile["view_profiles"] = view_profile.get("views", [])
             profile["view_identity_map"] = view_profile.get("view_identity_map", {})
@@ -830,6 +857,9 @@ def build_database_handlers(
                 connection, snapshot, source_identity,
                 force_rebuild=force_rebuild, resume=resume,
             )
+            if not resume:
+                store.clear_analysis_checkpoints(source_identity, "view_profile_table")
+                store.clear_analysis_checkpoints(source_identity, "view_profile_queue")
             from app.sqlserver.module_validation import validate_view_definitions
             snapshot["module_live_validation"] = validate_view_definitions(
                 connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
