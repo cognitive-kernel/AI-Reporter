@@ -179,8 +179,8 @@ def build_database_handlers(
         )
     
         def full_profile(reason):
-            # Without a safe incremental Change Tracking plan, prior table samples
-            # and semantic inference batches cannot be trusted.
+            # A first attempt invalidates stale work; resumed attempts keep durable
+            # per-table and per-inference-batch checkpoints from the interrupted run.
             if not resume:
                 store.clear_analysis_checkpoints(source, "deep_profile_table")
                 store.clear_analysis_checkpoints(source, "concept_inference_batch")
