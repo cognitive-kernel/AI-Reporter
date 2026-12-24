@@ -234,6 +234,7 @@
 - [x] تعریف metric برای نرخ رد شدن SQL توسط guard.
 - [x] تعریف metric برای نرخ و تعداد دورهای repair مدل.
 - [x] تعریف metric برای اندازه prompt/context و زمان پاسخ مدل.
+- [x] محدودسازی label متدهای HTTP به فهرست استاندارد و تجمیع متدهای ناشناخته در OTHER برای جلوگیری از رشد نامحدود cardinality.
 - [x] تصمیم ثبت شد: برای استقرار تک‌میزبان metrics کم‌کاردینالیتی و log ساختاریافته کافی است؛ OpenTelemetry اجباری نیست.
 - [x] اطمینان از عدم ثبت رمز عبور، داده خام حساس و اطلاعات محرمانه در log/trace.
 
@@ -511,4 +512,4 @@
 - [ ] بررسی ادامه اسکن دیتابیس بزرگ واقعی از checkpoint و عدم تکرار واحدهای تکمیل‌شده.
 - [ ] بررسی دستی UI در مرورگر و تأیید گزارش‌های واقعی.
 
-CI پایه run `51543702708` روی commit `3a57e0808cb813eab23c368a9cbcdcca7b7d63a6` و CI تکمیلی run `51544703285` روی HEAD فعلی `064e5dda1e7761183c6d65154912e39c9530d0e0` هر دو موفق‌اند. CI تکمیلی هر ۷ job شامل Ubuntu/Windows، Python 3.11/3.12، lint، architecture و security را با موفقیت گذرانده است. این نتایج جایگزین پذیرش زنده با SQL Server/Ollama یا آزمون واقعی Windows Task Scheduler نیستند.
+CI پایه run `51543702708` روی commit `3a57e0808cb813eab23c368a9cbcdcca7b7d63a6` و CI تکمیلی run `51544703285` روی HEAD فعلی `064e5dda1e7761183c6d65154912e39c9530d0e0` هر دو موفق‌اند. CI تکمیلی هر ۷ job شامل Ubuntu/Windows، Python 3.11/3.12، lint، architecture و security را با موفقیت گذرانده است. اصلاح جدید محدودسازی cardinality متریک‌ها در commit `160611a9e297f1bcb6a9690e733960c3f18d6743` ثبت شده، اما اجرای CI مخصوص همین commit هنوز مشاهده نشده است. این نتایج جایگزین پذیرش زنده با SQL Server/Ollama یا آزمون واقعی Windows Task Scheduler نیستند.
