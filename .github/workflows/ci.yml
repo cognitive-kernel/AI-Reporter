@@ -25,8 +25,9 @@ jobs:
       - run: node --check --input-type=module < app/static/js/app.js
       - run: node --check --input-type=module < app/static/js/api.js
       - run: node --check --input-type=module < app/static/js/scan_jobs.js
+      - run: node --check app/static/js/scan_progress.mjs
       - run: node --check --input-type=module < app/static/js/state.js
-      - run: node --test tests/ui/chart_data.test.mjs
+      - run: node --test tests/ui/chart_data.test.mjs tests/ui/scan_progress.test.mjs
       - run: python -m compileall -q app scripts
   security:
     timeout-minutes: 10
