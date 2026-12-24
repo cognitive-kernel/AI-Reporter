@@ -36,7 +36,7 @@ from app.llm.factory import build_ollama_provider
 from app.services.assistant import AssistantError, DatabaseAssistant
 from app.services.errors import DomainError
 from app.services.scan_jobs import ScanJobService
-from app.worker_supervisor import ensure_scan_worker
+from app.worker_supervisor import start_scan_worker_monitor
 from app.services.database_runtime import build_database_handlers
 from app.services.scan_support import (
     _catalog_fingerprint, _database_identity, _deep_profile_queue_complete,
@@ -105,7 +105,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(application):
-    ensure_scan_worker()
+    start_scan_worker_monitor()
     yield
     service = getattr(application.state, "scan_jobs", None)
     if service is not None:
