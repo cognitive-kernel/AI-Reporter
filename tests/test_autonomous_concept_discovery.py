@@ -688,6 +688,73 @@ def test_truncated_multi_table_inference_splits_into_smaller_checkpointed_childr
     assert resumed_client.table_calls == []
 
 
+
+def test_rejected_multi_table_inference_splits_into_smaller_checkpointed_children():
+    class RejectingBatchOllama:
+        base_url = "http://127.0.0.1:11434"
+
+        def __init__(self):
+            self.table_calls = []
+
+        def chat_with_metadata(self, model, messages, **kwargs):
+            payload = json.loads(messages[1]["content"])
+            tables = payload["evidence"]["tables"]
+            table_ids = tuple(item["table_id"] for item in tables)
+            self.table_calls.append(table_ids)
+            if len(tables) > 1:
+                response = {
+                    "hypotheses": [{
+                        "concept": "unsupported",
+                        "table_id": "T404",
+                        "column_ids": ["T404:C0001"],
+                        "reason": "unknown reference",
+                        "confidence": "low",
+                    }]
+                }
+            else:
+                table = tables[0]
+                column_ids = [column["column_id"] for column in table["columns"][:1]]
+                response = {
+                    "hypotheses": [{
+                        "concept": "observed record",
+                        "table_id": table["table_id"],
+                        "column_ids": column_ids,
+                        "reason": "valid single-table evidence",
+                        "confidence": "medium",
+                    }]
+                }
+            return {
+                "content": json.dumps(response),
+                "done_reason": "stop",
+                "prompt_eval_count": 40,
+                "eval_count": 20,
+            }
+
+    saved = {}
+
+    def load(unit_key, fingerprint):
+        entry = saved.get(unit_key)
+        return entry[1] if entry and entry[0] == fingerprint else None
+
+    def save(unit_key, fingerprint, payload):
+        saved[unit_key] = (fingerprint, payload)
+
+    client = RejectingBatchOllama()
+    result = discover_open_vocabulary_concepts(
+        _two_table_profile(), client, "test-model",
+        checkpoint_load=load, checkpoint_save=save,
+    )
+
+    assert result["status"] == "completed"
+    assert result["successful_batch_count"] == 1
+    assert len(result["hypotheses"]) == 2
+    assert client.table_calls.count(("T00001", "T00002")) == 2
+    assert ("T00001",) in client.table_calls
+    assert ("T00002",) in client.table_calls
+    assert "batch-000000/split-01/batch-000000" in saved
+    assert "batch-000000/split-02/batch-000000" in saved
+
+
 def test_adaptive_split_resume_reuses_completed_child_after_sibling_failure():
     class InterruptedChildOllama:
         base_url = "http://127.0.0.1:11434"
