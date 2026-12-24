@@ -169,3 +169,56 @@ def test_calculations_preserve_null_values():
     assert result["rows"][0]["rank"] == 1
     assert result["rows"][1]["rank"] is None
     assert result["rows"][1]["rounded"] is None
+
+
+
+def test_rejected_later_step_does_not_partially_mutate_result():
+    result = {
+        "columns": ["amount"],
+        "rows": [{"amount": Decimal("12.345")}],
+        "truncated": False,
+    }
+    original_rows = [dict(row) for row in result["rows"]]
+    original_columns = list(result["columns"])
+
+    with pytest.raises(ReportCalculationError, match="calculation_operation_not_allowed"):
+        apply_report_calculations(result, {
+            "version": 1,
+            "steps": [
+                {
+                    "output": "rounded",
+                    "operation": "round",
+                    "column": "amount",
+                    "precision": 2,
+                },
+                {
+                    "output": "unsupported",
+                    "operation": "execute_code",
+                    "column": "amount",
+                },
+            ],
+        })
+
+    assert result["rows"] == original_rows
+    assert result["columns"] == original_columns
+    assert "calculation_metadata" not in result
+
+
+def test_round_reports_decimal_precision_overflow_as_domain_error():
+    with pytest.raises(
+        ReportCalculationError,
+        match="calculation_numeric_precision_exceeded",
+    ):
+        apply_report_calculations({
+            "columns": ["amount"],
+            "rows": [{"amount": Decimal("1E+1000")}],
+            "truncated": False,
+        }, {
+            "version": 1,
+            "steps": [{
+                "output": "rounded",
+                "operation": "round",
+                "column": "amount",
+                "precision": 2,
+            }],
+        })
