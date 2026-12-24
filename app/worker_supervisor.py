@@ -1,4 +1,5 @@
 """Supervise the detached scan worker independently of the API request lifecycle."""
+import logging
 import os
 import subprocess
 import sys
@@ -74,7 +75,12 @@ def start_scan_worker_monitor(interval_seconds: int = 30) -> None:
         if _monitor_thread and _monitor_thread.is_alive():
             return
 
-        ensure_scan_worker()
+        try:
+            ensure_scan_worker()
+        except Exception:
+            logging.getLogger("ai_reporter.worker_supervisor").exception(
+                "Initial detached worker launch failed; monitor will retry."
+            )
 
         def monitor():
             while True:
@@ -82,8 +88,9 @@ def start_scan_worker_monitor(interval_seconds: int = 30) -> None:
                 try:
                     ensure_scan_worker()
                 except Exception:
-                    # The next interval retries; queued jobs remain durable in SQLite.
-                    continue
+                    logging.getLogger("ai_reporter.worker_supervisor").exception(
+                        "Detached worker launch failed; queued jobs remain durable in SQLite."
+                    )
 
         _monitor_thread = threading.Thread(
             target=monitor, name="ai-reporter-worker-supervisor", daemon=True
