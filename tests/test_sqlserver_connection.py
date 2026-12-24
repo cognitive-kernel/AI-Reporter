@@ -48,3 +48,31 @@ def test_connect_separates_login_timeout_from_query_timeout(monkeypatch):
 def test_connect_rejects_non_positive_timeouts(timeout, query_timeout):
     with pytest.raises(ValueError, match="timeouts must be positive"):
         connect(_credentials(), timeout=timeout, query_timeout=query_timeout)
+
+
+def test_connection_exception_does_not_disclose_password_or_connection_string(monkeypatch):
+    from app.sqlserver.connection import SqlServerError
+
+    secret = "highly-sensitive-password"
+
+    def failing_connect(connection_string, *, timeout, autocommit):
+        assert secret in connection_string
+        raise RuntimeError(f"driver rejected password {secret}")
+
+    monkeypatch.setitem(
+        __import__("sys").modules,
+        "pyodbc",
+        SimpleNamespace(connect=failing_connect),
+    )
+    credentials = SqlServerCredentials(
+        host="localhost",
+        database="sample",
+        username="readonly",
+        password=secret,
+    )
+
+    with pytest.raises(SqlServerError) as error:
+        connect(credentials)
+
+    assert secret not in str(error.value)
+    assert "RuntimeError" in str(error.value)
