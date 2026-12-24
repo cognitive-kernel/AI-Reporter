@@ -1,4 +1,4 @@
-""""Low-cardinality, privacy-safe process metrics for service observability."""
+"""Low-cardinality, privacy-safe process metrics for service observability."""
 import threading
 from collections import Counter
 
