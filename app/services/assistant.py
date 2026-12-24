@@ -13,7 +13,10 @@ from app.services.sql_executor import SqlExecutor
 from app.services.sql_planner import SqlPlanner
 from app.services.date_context import resolve_persian_dates, resolve_persian_month_ranges
 
-__all__ = ["AssistantError", "DatabaseAssistant"]
+__all__ = [
+    "AssistantError", "DatabaseAssistant",
+    "resolve_persian_dates", "resolve_persian_month_ranges",
+]
 
 
 class DatabaseAssistant(
