@@ -233,34 +233,20 @@ class ScanJobStore:
                 return False
             payload = json.loads(row["payload_json"])
             payload.update({
-                "status": "failed", "stage": "interrupted",
-                "error": "فرآیند اجرای اسکن متوقف شده است؛ اسکن را دوباره اجرا کنید.",
-                "error_type": "InterruptedScanJob", "updated_at": now,
+                "status": "queued",
+                "stage": "resuming",
+                "worker_pid": None,
+                "error": None,
+                "error_type": None,
+                "updated": now,
+                "updated_at": now,
             })
             connection.execute(
-                "UPDATE scan_jobs SET status='failed', payload_json=?, updated_at=? WHERE job_id=?",
+                "UPDATE scan_jobs SET status='queued', payload_json=?, updated_at=? WHERE job_id=?",
                 (self._encode(payload), now, job_id),
             )
         return True
 
     def recover_interrupted(self, stale_after_seconds: int = 300) -> int:
-        now = time.time()
-        cutoff = now - max(30, int(stale_after_seconds))
-        with self._lock, self._connect() as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            rows = connection.execute(
-                "SELECT job_id, payload_json FROM scan_jobs "
-                "WHERE status='queued' OR (status='running' AND updated_at < ?)", (cutoff,)
-            ).fetchall()
-            for row in rows:
-                payload = json.loads(row["payload_json"])
-                payload.update({
-                    "status": "failed", "stage": "interrupted",
-                    "error": "فرآیند برنامه هنگام اجرای اسکن متوقف شد؛ اسکن را دوباره اجرا کنید.",
-                    "error_type": "InterruptedScanJob", "updated_at": now,
-                })
-                connection.execute(
-                    "UPDATE scan_jobs SET status='failed', payload_json=?, updated_at=? WHERE job_id=?",
-                    (self._encode(payload), now, row["job_id"]),
-                )
-        return len(rows)
+        """Compatibility alias: requeue interrupted work instead of failing it."""
+        return self.requeue_interrupted()
