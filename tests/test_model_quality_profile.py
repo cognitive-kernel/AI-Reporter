@@ -24,8 +24,9 @@ def test_model_quality_profile_aggregates_planner_and_sql_tasks():
         required_vram_gb=4,
         retrieval={"dataset_version": "v1", "evaluated": 1, "missing_predictions": [], "recall_at_k": 0.75},
     )["local-model"]
-    assert profile["quality_score"] == pytest.approx(0.8785714286)
+    assert profile["quality_score"] == pytest.approx(0.88125)
     assert profile["task_scores"]["read_only_select_rate"] == 1.0
+    assert profile["task_scores"]["catalog_collection_selection"] == 0.9
     assert profile["required_ram_gb"] == 8
     assert profile["required_vram_gb"] == 4
     assert profile["task_scores"]["schema_retrieval_recall_at_k"] == 0.75
