@@ -84,6 +84,9 @@ def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity
     class FakeProfiler:
         VERSION = "test-profile-v1"
 
+        def __init__(self, *args, **kwargs):
+            pass
+
         def profile(self, conn, snapshot, **kwargs):
             return {
                 "indexed_table_count": 0,
