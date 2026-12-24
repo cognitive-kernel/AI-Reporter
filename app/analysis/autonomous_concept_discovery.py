@@ -45,13 +45,14 @@ _CONCEPT_RESPONSE_SCHEMA = {
     "properties": {
         "hypotheses": {
             "type": "array",
+            "maxItems": 6,
             "items": {
                 "type": "object",
                 "properties": {
-                    "concept": {"type": "string"},
+                    "concept": {"type": "string", "maxLength": 80},
                     "table_id": {"type": "string"},
-                    "column_ids": {"type": "array", "items": {"type": "string"}},
-                    "reason": {"type": "string"},
+                    "column_ids": {"type": "array", "maxItems": 16, "items": {"type": "string"}},
+                    "reason": {"type": "string", "maxLength": 240},
                     "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
                     "evidence_requirements": {"type": "array", "items": {"type": "string"}},
                     "alternative_interpretations": {"type": "array", "items": {"type": "string"}},
@@ -177,6 +178,24 @@ def concept_inference_batch_key(table_id):
     digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
     return f"table-{digest}"
 
+
+
+def concept_inference_checkpoint_keys(table_id):
+    """Return all stable checkpoint keys for a table's adaptive split tree."""
+    base = concept_inference_batch_key(table_id)
+    keys = {base}
+    paths = [""]
+    # The normal logical batch contains at most six tables, so at most three
+    # binary split levels are possible before every leaf is a single table.
+    for _ in range(3):
+        next_paths = []
+        for path in paths:
+            for child in ("split-01", "split-02"):
+                child_path = f"{path}/{child}" if path else child
+                keys.add(f"{base}/{child_path}/{base}")
+                next_paths.append(child_path)
+        paths = next_paths
+    return sorted(keys)
 
 def _stable_inference_batches(tables):
     """Group stable table IDs into fixed ranges so inserts/deletes do not shift later batches."""
