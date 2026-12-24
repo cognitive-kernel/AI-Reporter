@@ -1,13 +1,18 @@
 import { $, api, credentials, settingsPayload, loadSettings } from './api.js';
 import { runScanJob, renderScanResult, resumeActiveScanJob } from './scan_jobs.js';
 import { updateState } from './state.js';
+import { prepareChartData } from './chart_data.mjs';
 function drawChart(spec,rows){
 $('chart').innerHTML='';
-if(!spec||!rows?.length)return;
+const prepared=prepareChartData(spec,rows);
+if(!prepared.valid){
+ if(prepared.reason!=='no_data')$('chart').textContent='نمودار به‌دلیل نامعتبر بودن مقادیر قابل نمایش نیست.';
+ return;
+}
 const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
 svg.setAttribute('viewBox','0 0 900 440');svg.setAttribute('role','img');
 const title=document.createElementNS(ns,'text');title.setAttribute('x','450');title.setAttribute('y','28');title.setAttribute('text-anchor','middle');title.setAttribute('font-size','20');title.textContent=spec.title;svg.append(title);
-const vals=rows.map(r=>Number(r[spec.y_key])),labels=rows.map(r=>String(r[spec.x_key]));
+const vals=prepared.values,labels=prepared.labels;
 const left=65,right=855,top=65,base=370,width=right-left,height=base-top;
 const add=(tag,attrs,text)=>{const e=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));if(text!==undefined)e.textContent=text;svg.append(e);return e};
 const yMin=Math.min(0,...vals),yMax=Math.max(0,...vals),yRange=(yMax-yMin)||1;
@@ -18,7 +23,7 @@ const total=vals.reduce((a,b)=>a+b,0);let angle=-Math.PI/2;const radius=135,cx=4
 vals.forEach((v,i)=>{const next=angle+v/total*Math.PI*2,x1=cx+radius*Math.cos(angle),y1=cy+radius*Math.sin(angle),x2=cx+radius*Math.cos(next),y2=cy+radius*Math.sin(next),large=next-angle>Math.PI?1:0;add('path',{d:`M${cx} ${cy} L${x1} ${y1} A${radius} ${radius} 0 ${large} 1 ${x2} ${y2} Z`,fill:`hsl(${i*53%360} 55% 55%)`,stroke:'#fff'});add('text',{x:cx+(radius+25)*Math.cos((angle+next)/2),y:cy+(radius+25)*Math.sin((angle+next)/2),'font-size':12,'text-anchor':'middle'},labels[i].slice(0,16));angle=next});
 if(spec.type==='doughnut')add('circle',{cx,cy,r:68,fill:'#fff'});
 }else if(spec.type==='scatter'){
-const xs=rows.map(r=>Number(r[spec.x_key])),xMin=Math.min(...xs),xMax=Math.max(...xs),xRange=(xMax-xMin)||1;
+const xs=prepared.xValues,xMin=Math.min(...xs),xMax=Math.max(...xs),xRange=(xMax-xMin)||1;
 const xScale=v=>left+((v-xMin)/xRange)*width;
 rows.forEach((row,i)=>{const x=xScale(xs[i]),y=yScale(vals[i]);add('circle',{cx:x,cy:y,r:6,fill:'#3978bd'});});
 }else{
