@@ -107,3 +107,7 @@ def test_only_base_tables_and_views_are_queryable_opaque_objects():
     assert ("dbo", "p_report") not in catalog.table_to_id
     assert ("dbo", "f_metric") not in catalog.table_to_id
     assert ("dbo", "p_report", "output") not in catalog.column_to_id
+    opaque_procedure = catalog.anonymize("p_report")
+    assert opaque_procedure != "p_report"
+    with pytest.raises(OpaqueCatalogError, match="missing or has an ambiguous schema"):
+        catalog.restore_sql(f"SELECT 1 FROM {opaque_procedure}")
