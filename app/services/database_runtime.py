@@ -662,6 +662,7 @@ def build_database_handlers(
                 connection, snapshot, progress_callback=_scan_progress,
             )
             profile["view_profiles"] = view_profile.get("views", [])
+            profile["view_identity_map"] = view_profile.get("view_identity_map", {})
             profile["view_profile_summary"] = {
                 key: value for key, value in view_profile.items()
                 if key not in {"views", "sampling_policy"}
