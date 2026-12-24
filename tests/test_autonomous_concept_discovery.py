@@ -3,6 +3,7 @@ import json
 from app.analysis.autonomous_concept_discovery import (
     _stable_inference_batches,
     concept_inference_batch_key,
+    concept_inference_checkpoint_keys,
     discover_open_vocabulary_concepts,
 )
 
@@ -738,3 +739,12 @@ def test_adaptive_split_resume_reuses_completed_child_after_sibling_failure():
     )
     assert second["status"] == "completed"
     assert client.calls_by_table == {"T00001": 1, "T00002": 2}
+
+
+def test_adaptive_checkpoint_key_invalidation_covers_nested_split_levels():
+    keys = set(concept_inference_checkpoint_keys("T00001"))
+    base = "batch-000000"
+    assert base in keys
+    assert f"{base}/split-01/{base}" in keys
+    assert f"{base}/split-01/{base}/split-02/{base}" in keys
+    assert f"{base}/split-01/{base}/split-02/{base}/split-01/{base}" in keys
