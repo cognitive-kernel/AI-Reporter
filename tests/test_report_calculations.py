@@ -264,3 +264,22 @@ def test_percent_of_total_decimal_division_overflow_is_domain_error():
                 "column": "amount",
             }],
         })
+
+
+def test_calculation_rejects_case_insensitive_duplicate_result_columns():
+    with pytest.raises(
+        ReportCalculationError,
+        match="calculation_result_columns_ambiguous",
+    ):
+        apply_report_calculations({
+            "columns": ["Amount", "amount"],
+            "rows": [{"Amount": 10, "amount": 20}],
+            "truncated": False,
+        }, {
+            "version": 1,
+            "steps": [{
+                "output": "rounded",
+                "operation": "round",
+                "column": "amount",
+            }],
+        })
