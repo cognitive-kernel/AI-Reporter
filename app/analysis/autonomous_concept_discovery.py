@@ -37,48 +37,34 @@ _ALLOWED_METRICS = {"nonnull_ratio", "distinct_ratio", "min", "max", "mean", "st
 _ALLOWED_OPERATORS = {"gte", "lte", "eq", "between"}
 _BATCH_SIZE = 6
 _MAX_COLUMNS_PER_TABLE = 16
-_MAX_HYPOTHESES_PER_BATCH = 12
+_MAX_HYPOTHESES_PER_BATCH = 6
 _MAX_INVALID_RESPONSE_RETRIES = 1
 
 _CONCEPT_RESPONSE_SCHEMA = {
     "type": "object",
+    "additionalProperties": False,
     "properties": {
         "hypotheses": {
             "type": "array",
             "maxItems": 6,
             "items": {
                 "type": "object",
+                "additionalProperties": False,
                 "properties": {
                     "concept": {"type": "string", "maxLength": 80},
                     "table_id": {"type": "string"},
-                    "column_ids": {"type": "array", "maxItems": 16, "items": {"type": "string"}},
+                    "column_ids": {
+                        "type": "array", "maxItems": 16,
+                        "items": {"type": "string"},
+                    },
                     "reason": {"type": "string", "maxLength": 240},
-                    "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
-                    "evidence_requirements": {"type": "array", "items": {"type": "string"}},
-                    "alternative_interpretations": {"type": "array", "items": {"type": "string"}},
-                    "validation_plan": {
-                        "type": "object",
-                        "properties": {
-                            "checks": {
-                                "type": "array",
-                                "items": {
-                                    "type": "object",
-                                    "properties": {
-                                        "column_id": {"type": "string"},
-                                        "metric": {"type": "string", "enum": sorted(_ALLOWED_METRICS)},
-                                        "operator": {"type": "string", "enum": sorted(_ALLOWED_OPERATORS)},
-                                        "value": {"type": "number"},
-                                        "lower": {"type": "number"},
-                                        "upper": {"type": "number"},
-                                    },
-                                    "required": ["column_id", "metric", "operator"],
-                                },
-                            },
-                        },
-                        "required": ["checks"],
+                    "confidence": {
+                        "type": "string", "enum": ["low", "medium", "high"],
                     },
                 },
-                "required": ["concept", "table_id", "column_ids", "reason", "confidence"],
+                "required": [
+                    "concept", "table_id", "column_ids", "reason", "confidence",
+                ],
             },
         },
     },
@@ -523,7 +509,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v4_rejection_diagnostics", "model": model,
+            {"version": "concept-inference-checkpoint-v5_adaptive_compact_output", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
