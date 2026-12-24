@@ -361,3 +361,33 @@ def test_opaque_financial_measure_candidate_is_ranked_from_numeric_shape_and_lin
     assert result[0]["table"] == "X123"
     assert result[0]["retrieval_evidence"]["numeric_columns"] == 3
     assert all(item["table"] != "Q9" for item in result)
+
+
+
+def test_semantic_retrieval_can_select_a_view_from_its_profiled_data_shape():
+    profile = {
+        "tables": [],
+        "view_profiles": [{
+            "table_id": "V00001",
+            "object_type": "VIEW",
+            "schema": "reporting",
+            "table": "opaque_view",
+            "sampled_rows": 8,
+            "relationship_count": 0,
+            "columns": [
+                {"column": "c1", "data_type": "decimal",
+                 "sample_value_kinds": {"numeric": 8}, "sample_non_null_count": 8},
+                {"column": "c2", "data_type": "datetime2",
+                 "sample_value_kinds": {"date": 8}, "sample_non_null_count": 8},
+            ],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = DatabaseAssistant._rank_profile_tables(
+        profile, "a natural-language question unrelated to object identifiers", limit=5
+    )
+
+    assert result
+    assert result[0]["table_id"] == "V00001"
+    assert result[0]["object_type"] == "VIEW"
