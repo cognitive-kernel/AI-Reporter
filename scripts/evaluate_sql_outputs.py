@@ -1,7 +1,6 @@
 """Evaluate generated SQL shape against the bilingual golden question set."""
 import argparse
 import json
-import re
 from pathlib import Path
 
 import sqlglot
@@ -11,22 +10,40 @@ ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "tests" / "fixtures" / "golden_questions.fa.json"
 
 
+def _parsed_sql_features(tree):
+    features = set()
+    if isinstance(tree, exp.Select):
+        features.add("SELECT")
+    if tree.args.get("group") is not None:
+        features.add("GROUP BY")
+    if tree.args.get("order") is not None:
+        features.add("ORDER BY")
+    for node in tree.walk():
+        if isinstance(node, exp.Exists):
+            features.add("EXISTS")
+        if isinstance(node, exp.Func):
+            name = str(node.sql_name()).upper()
+            if name in {"AVG", "COUNT", "MAX", "MIN", "SUM"}:
+                features.add(name)
+    return features
+
+
 def evaluate_case(case, prediction):
     sql = str((prediction or {}).get("sql") or "").strip()
     expected_features = [str(item).upper() for item in case.get("expected_sql_features", [])]
     expected_columns = {str(item).casefold() for item in case.get("expected_result_columns", [])}
+    parsed_features = set()
     try:
-        statements = sqlglot.parse(sql, read="tsql") if sql else []
+        statements = [item for item in sqlglot.parse(sql, read="tsql") if item is not None] if sql else []
         read_only_select = (
             len(statements) == 1
             and isinstance(statements[0], exp.Select)
         )
+        if len(statements) == 1:
+            parsed_features = _parsed_sql_features(statements[0])
     except sqlglot.errors.ParseError:
         read_only_select = False
-    matched_features = [
-        feature for feature in expected_features
-        if re.search(r"\b" + re.escape(feature) + r"\s*\(", sql, re.IGNORECASE)
-    ]
+    matched_features = [feature for feature in expected_features if feature in parsed_features]
     actual_columns = {
         str(item).casefold()
         for item in (prediction or {}).get("result_columns", [])
@@ -43,7 +60,6 @@ def evaluate_case(case, prediction):
         ),
         "result_shape_match": expected_columns == actual_columns,
     }
-
 
 def main():
     parser = argparse.ArgumentParser()
