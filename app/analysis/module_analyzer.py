@@ -32,6 +32,37 @@ def _extract_dynamic_sql_literals(definition):
     return extracted
 
 
+def _dynamic_sql_evidence(schema, name, definition, foreign_keys):
+    evidence = []
+    for ordinal, (dynamic_sql, is_complete) in enumerate(
+        _extract_dynamic_sql_literals(definition), start=1,
+    ):
+        nested = analyze_module_definitions(
+            [{
+                "schema_name": schema,
+                "name": f"{name}__dynamic_sql_{ordinal}",
+                "type_desc": "DYNAMIC_SQL_LITERAL",
+                "definition": dynamic_sql,
+            }],
+            foreign_keys=foreign_keys,
+            analyze_dynamic_sql=False,
+        )["modules"][0]
+        evidence.append({
+            "ordinal": ordinal,
+            "parse_status": nested["parse_status"],
+            "parse_error": nested["parse_error"],
+            "is_complete": is_complete,
+            "execution_status": "not_executed",
+            "evidence_source": "constant_sql_literal",
+            "tables": nested["tables"],
+            "columns": nested["columns"],
+            "functions": nested["functions"],
+            "projections": nested["projections"],
+            "join_evidence": nested["join_evidence"],
+        })
+    return evidence
+
+
 def _identifier(value):
     return str(value).strip() if value is not None else ""
 
@@ -425,8 +456,20 @@ def analyze_module_definitions(\n    modules, dependencies=None, foreign_keys=No
             "parse_error": None,
             "dynamic_sql_literals": [],
         }
+        if analyze_dynamic_sql:
+            item["dynamic_sql_literals"] = _dynamic_sql_evidence(
+                schema, name, definition, foreign_keys,
+            )
         totals["modules"] += 1
         totals["catalog_dependencies"] += len(item["catalog_dependencies"])
+        totals["dynamic_sql_literals"] += len(item["dynamic_sql_literals"])
+        totals["dynamic_sql_parse_failures"] += sum(
+            entry["parse_status"] == "failed"
+            for entry in item["dynamic_sql_literals"]
+        )
+        totals["dynamic_sql_partial_literals"] += sum(
+            not entry["is_complete"] for entry in item["dynamic_sql_literals"]
+        )
 
         if not isinstance(definition, str) or not definition.strip():
             totals["definitions_hidden_or_empty"] += 1
@@ -552,39 +595,6 @@ def analyze_module_definitions(\n    modules, dependencies=None, foreign_keys=No
         item["projections"] = projections[:200]
         _declared_fk_evidence(join_evidence, foreign_keys)
         item["join_evidence"] = join_evidence[:200]
-
-        if analyze_dynamic_sql:
-            for ordinal, (dynamic_sql, is_complete) in enumerate(
-                _extract_dynamic_sql_literals(definition), start=1,
-            ):
-                nested = analyze_module_definitions(
-                    [{
-                        "schema_name": schema,
-                        "name": f"{name}__dynamic_sql_{ordinal}",
-                        "type_desc": "DYNAMIC_SQL_LITERAL",
-                        "definition": dynamic_sql,
-                    }],
-                    foreign_keys=foreign_keys,
-                    analyze_dynamic_sql=False,
-                )["modules"][0]
-                item["dynamic_sql_literals"].append({
-                    "ordinal": ordinal,
-                    "parse_status": nested["parse_status"],
-                    "parse_error": nested["parse_error"],
-                    "is_complete": is_complete,
-                    "execution_status": "not_executed",
-                    "evidence_source": "constant_sql_literal",
-                    "tables": nested["tables"],
-                    "columns": nested["columns"],
-                    "functions": nested["functions"],
-                    "projections": nested["projections"],
-                    "join_evidence": nested["join_evidence"],
-                })
-                totals["dynamic_sql_literals"] += 1
-                if nested["parse_status"] == "failed":
-                    totals["dynamic_sql_parse_failures"] += 1
-                if not is_complete:
-                    totals["dynamic_sql_partial_literals"] += 1
 
         totals["parsed_modules"] += 1
         totals["tables_referenced"] += len(item["tables"])
