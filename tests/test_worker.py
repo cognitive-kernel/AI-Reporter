@@ -31,7 +31,7 @@ def test_worker_reconstructs_direct_scan_credentials_outside_sqlite_payload():
     captured = {}
     app = SimpleNamespace(
         state=SimpleNamespace(
-            scan_database=lambda request, resume=False: captured.update(request=request, resume=resume)
+            scan_database=lambda request, **kwargs: captured.update(request=request, **kwargs)
         )
     )
     credentials = SimpleNamespace(get=lambda job_id: "vault-secret")
@@ -56,6 +56,8 @@ def test_worker_reconstructs_direct_scan_credentials_outside_sqlite_payload():
     assert captured["request"].password == "vault-secret"
     assert captured["request"].database == "Example"
     assert captured["resume"] is False
+    assert captured["resume_concepts"] is False
+    assert captured["resume_view"] is False
 
 
 def test_worker_routes_registered_source_task_without_copying_password():
