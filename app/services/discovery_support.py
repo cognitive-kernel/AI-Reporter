@@ -268,7 +268,7 @@ class DiscoverySupport:
             )
 
         if matches:
-            answer = "تطبیق واقعی در محتوای داده‌های دیتابیس پیدا شد:"
+            answer = "تطبیق واقعی در محتوای جدول‌ها و Viewهای دیتابیس پیدا شد:"
             answer += chr(10) + chr(10).join(lines)
         elif complete:
             answer = (
