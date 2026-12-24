@@ -39,9 +39,9 @@ from app.services.scan_jobs import ScanJobService
 from app.worker_supervisor import start_scan_worker_monitor
 from app.services.database_runtime import build_database_handlers
 from app.services.scan_support import (
-    _catalog_fingerprint, _database_identity, _deep_profile_queue_complete,
-    _has_complete_change_tracking, _public_business_concept_evidence,
-    _semantic_map_version_current, _validate_business_rule_definition,
+    catalog_fingerprint, database_identity, deep_profile_queue_complete,
+    has_complete_change_tracking, public_business_concept_evidence,
+    semantic_map_version_current, validate_business_rule_definition,
 )
 from app.routes.sources import router as sources_router
 from app.routes.assistant import router as assistant_router
@@ -76,13 +76,13 @@ __all__ = [
     "AssistantError",
     "DatabaseAssistant",
     "ScanJobService",
-    "_catalog_fingerprint",
-    "_database_identity",
-    "_deep_profile_queue_complete",
-    "_has_complete_change_tracking",
-    "_public_business_concept_evidence",
-    "_semantic_map_version_current",
-    "_validate_business_rule_definition",
+    "catalog_fingerprint",
+    "database_identity",
+    "deep_profile_queue_complete",
+    "has_complete_change_tracking",
+    "public_business_concept_evidence",
+    "semantic_map_version_current",
+    "validate_business_rule_definition",
     "ConnectionRequest",
     "AskRequest",
     "SourceAskRequest",
