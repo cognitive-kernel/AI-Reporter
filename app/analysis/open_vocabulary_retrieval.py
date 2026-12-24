@@ -64,7 +64,7 @@ def rank_profile_tables_by_terms(profile, terms, limit=30):
     if not query_terms:
         return []
     ranked = []
-    for table in (profile or {}).get("tables", []):
+    for table in ((profile or {}).get("tables", []) + (profile or {}).get("view_profiles", [])):
         if not isinstance(table, dict) or not table.get("table_id"):
             continue
         column_evidence = []
