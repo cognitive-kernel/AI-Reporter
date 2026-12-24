@@ -32,7 +32,7 @@ class LLMChatEngine:
         # generic JSON parser so its action fields are not discarded.
         allowed_keys = {
             "sql", "explanation", "chart", "parameters", "semantic_dictionary",
-            "business_rule_ids",
+            "business_rule_ids", "post_query_calculations",
         }
         payload = {key: item for key, item in value.items() if key in allowed_keys}
         if not payload:
