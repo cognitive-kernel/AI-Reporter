@@ -95,6 +95,11 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
                 "source": source, "stage": stage, "unit_keys": unit_keys,
             })
 
+        def clear_analysis_checkpoints(self, source, stage):
+            invalidations.append({
+                "source": source, "stage": stage, "unit_keys": "all",
+            })
+
         def get_analysis_checkpoint(self, *_args, **_kwargs):
             return None
 
@@ -105,10 +110,10 @@ def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
             return 0
 
     monkeypatch.setattr(main, "store", FakeStore())
-    monkeypatch.setattr(incremental_sync, "_tracking_state", lambda _snapshot: {
+    monkeypatch.setattr(incremental_sync, "tracking_state", lambda _snapshot: {
         "current_version": 12, "tracked_table_count": 2, "user_table_count": 2,
     })
-    monkeypatch.setattr(incremental_sync, "_tracking_tables", lambda _snapshot: {
+    monkeypatch.setattr(incremental_sync, "tracking_tables", lambda _snapshot: {
         ("dbo", "A"): {"schema_name": "dbo", "table_name": "A", "object_id": 1,
                        "min_valid_version": 1},
         ("dbo", "B"): {"schema_name": "dbo", "table_name": "B", "object_id": 2,
