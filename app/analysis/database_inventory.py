@@ -90,9 +90,23 @@ def build_database_inventory(snapshot, profile=None):
             "truncated": bool(profile.get("truncated")),
             "truncation_reasons": list(profile.get("truncation_reasons") or []),
             "view_profiles": {
-                "total_views": int(view_summary.get("total_view_count") or len(profile.get("view_profiles") or [])),
+                "total_views": int(
+                    view_summary.get("total_view_count")
+                    or summary.get("view_count")
+                    or len(profile.get("view_profiles") or [])
+                ),
                 "profiled_views": int(view_summary.get("profiled_view_count") or 0),
                 "failed_views": int(view_summary.get("failed_view_count") or 0),
+                "complete": (
+                    not bool(view_summary.get("truncated"))
+                    and int(view_summary.get("failed_view_count") or 0) == 0
+                    and int(view_summary.get("profiled_view_count") or 0)
+                    == int(view_summary.get("total_view_count") or 0)
+                    and not any(
+                        isinstance(item, dict) and item.get("area") == "view_details"
+                        for item in unavailable
+                    )
+                ),
                 "truncated": bool(view_summary.get("truncated")),
                 "truncation_reasons": list(view_summary.get("truncation_reasons") or []),
             },
