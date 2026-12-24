@@ -97,6 +97,12 @@ def test_only_base_tables_and_views_are_queryable_opaque_objects():
                 {"schema_name": "reporting", "object_name": "v_data", "column_name": "amount"},
                 {"schema_name": "dbo", "object_name": "p_report", "column_name": "output"},
             ],
+            "procedure_result_columns": [{
+                "schema_name": "dbo", "object_name": "p_report", "column_name": "result_value",
+            }],
+            "function_signatures": [{
+                "schema_name": "dbo", "object_name": "f_metric", "parameter_name": "@private_arg",
+            }],
         }
     }
 
@@ -107,6 +113,10 @@ def test_only_base_tables_and_views_are_queryable_opaque_objects():
     assert ("dbo", "p_report") not in catalog.table_to_id
     assert ("dbo", "f_metric") not in catalog.table_to_id
     assert ("dbo", "p_report", "output") not in catalog.column_to_id
+    opaque_metadata = catalog.anonymize("p_report result_value @private_arg")
+    assert "p_report" not in opaque_metadata
+    assert "result_value" not in opaque_metadata
+    assert "@private_arg" not in opaque_metadata
     opaque_procedure = catalog.anonymize("p_report")
     assert opaque_procedure != "p_report"
     with pytest.raises(OpaqueCatalogError, match="missing or has an ambiguous schema"):
