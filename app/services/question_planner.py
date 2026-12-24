@@ -10,7 +10,8 @@ class QuestionPlanError(ValueError):
 CATALOG_COLLECTIONS = {
     "tables", "views", "objects", "columns", "primary_keys", "unique_constraints",
     "check_constraints", "default_constraints", "foreign_keys", "indexes",
-    "modules", "procedure_result_columns", "function_signatures", "triggers", "database_triggers", "schemas", "synonyms",
+    "modules", "module_analysis", "module_projections", "module_joins", "module_references",
+    "procedure_result_columns", "function_signatures", "triggers", "database_triggers", "schemas", "synonyms",
     "dependencies", "sequences", "types", "table_types",
     "xml_schema_collections", "principals", "role_memberships", "permissions",
     "extended_properties", "external_tables", "partition_schemes",
@@ -43,7 +44,8 @@ def build_question_plan_messages(question, context):
                 "catalog_query, semantic_discovery, stored_value_search, document_lifecycle, "
                 "data_report, or clarify. "
                 "catalog_query is for persisted database metadata such as schemas, objects, "
-                "tables, columns, keys, constraints, indexes, modules, triggers, dependencies "
+                "tables, columns, keys, constraints, indexes, modules, module AST projections, "
+                "module joins, module references, triggers, dependencies "
                 "and permissions; return a catalog_request with a collection, operation, "
                 "filters and limit. Use only a collection from available_catalog_collections. "
                 "semantic_discovery is for identifying which objects, tables, columns or "
