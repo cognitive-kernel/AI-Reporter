@@ -10,7 +10,7 @@ class QuestionPlanError(ValueError):
 CATALOG_COLLECTIONS = {
     "tables", "views", "objects", "columns", "primary_keys", "unique_constraints",
     "check_constraints", "default_constraints", "foreign_keys", "indexes",
-    "modules", "triggers", "database_triggers", "schemas", "synonyms",
+    "modules", "procedure_result_columns", "triggers", "database_triggers", "schemas", "synonyms",
     "dependencies", "sequences", "types", "table_types",
     "xml_schema_collections", "principals", "role_memberships", "permissions",
     "extended_properties", "external_tables", "partition_schemes",
