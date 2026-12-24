@@ -454,7 +454,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v18_view_aware_resumable_deep_queue"
+    VERSION = "database_wide_profile_v19_resumable_table_checkpoints_hash_only_samples"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
@@ -692,6 +692,11 @@ class DataProfiler:
                     ],
                     "sample_rows": self.sample_rows,
                     "max_columns": self.max_columns,
+                    "sensitive_name_patterns": list(
+                        self.sensitive_name.patterns if hasattr(self.sensitive_name, "patterns")
+                        else []
+                    ),
+                    "excluded_types": sorted(self.excluded_types),
                     "object_type": table.get("type_desc") or "USER_TABLE",
                 }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
                 cached = (
