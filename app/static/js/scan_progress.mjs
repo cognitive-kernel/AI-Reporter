@@ -16,10 +16,10 @@ export function formatInferenceProgress(state) {
   if (Number.isFinite(remaining) && remaining >= 0 && state.estimated_remaining_seconds != null) {
     const seconds = Math.ceil(remaining);
     const duration = seconds < 60
-      ? `${seconds} ثانیه`
+      ? `${seconds.toLocaleString('fa-IR')} ثانیه`
       : seconds < 3600
-        ? `${Math.ceil(seconds / 60)} دقیقه`
-        : `${Math.floor(seconds / 3600)} ساعت و ${Math.ceil((seconds % 3600) / 60)} دقیقه`;
+        ? `${Math.ceil(seconds / 60).toLocaleString('fa-IR')} دقیقه`
+        : `${Math.floor(seconds / 3600).toLocaleString('fa-IR')} ساعت و ${Math.ceil((seconds % 3600) / 60).toLocaleString('fa-IR')} دقیقه`;
     parts.push(`زمان تقریبی باقی‌مانده: ${duration}`);
   }
   return parts.join(' | ');
