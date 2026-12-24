@@ -1,5 +1,5 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "description": "Offline golden set for bilingual question-planning evaluation against a synthetic retail ERP catalog.",
   "cases": [
     {
@@ -797,6 +797,102 @@
       ],
       "expected_sql_features": [],
       "expected_table_roles": []
+    },
+    {
+      "id": "fa-51",
+      "language": "fa",
+      "question": "فهرست Viewهای قابل مشاهده در کاتالوگ دیتابیس را نمایش بده.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "views"
+    },
+    {
+      "id": "en-51",
+      "language": "en",
+      "question": "List the views available in the scanned database catalog.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "views"
+    },
+    {
+      "id": "fa-52",
+      "language": "fa",
+      "question": "تعداد Stored Procedureهای ثبت‌شده در دیتابیس چقدر است؟",
+      "expected_action": "catalog_query",
+      "expected_operation": "count",
+      "expected_catalog_collection": "objects"
+    },
+    {
+      "id": "en-52",
+      "language": "en",
+      "question": "Count the stored procedures recorded in the database catalog.",
+      "expected_action": "catalog_query",
+      "expected_operation": "count",
+      "expected_catalog_collection": "objects"
+    },
+    {
+      "id": "fa-53",
+      "language": "fa",
+      "question": "ستون‌های خروجی قابل تشخیص Stored Procedureها را نشان بده.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "procedure_result_columns"
+    },
+    {
+      "id": "en-53",
+      "language": "en",
+      "question": "Show the inferred result columns of stored procedures.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "procedure_result_columns"
+    },
+    {
+      "id": "fa-54",
+      "language": "fa",
+      "question": "پارامترها و نوع بازگشتی توابع SQL را فهرست کن.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "function_signatures"
+    },
+    {
+      "id": "en-54",
+      "language": "en",
+      "question": "List SQL function parameters and return types.",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "function_signatures"
+    },
+    {
+      "id": "fa-55",
+      "language": "fa",
+      "question": "چه Schemaهایی در این دیتابیس وجود دارند؟",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "schemas"
+    },
+    {
+      "id": "en-55",
+      "language": "en",
+      "question": "Which schemas are present in this database?",
+      "expected_action": "catalog_query",
+      "expected_operation": "list",
+      "expected_catalog_collection": "schemas"
+    },
+    {
+      "id": "fa-56",
+      "language": "fa",
+      "question": "وابستگی‌های بین اشیای دیتابیس را فهرست کن.",
+      "expected_action": "catalog_query",
+      "expected_operation": "relationships",
+      "expected_catalog_collection": "dependencies"
+    },
+    {
+      "id": "en-56",
+      "language": "en",
+      "question": "List dependencies between database objects.",
+      "expected_action": "catalog_query",
+      "expected_operation": "relationships",
+      "expected_catalog_collection": "dependencies"
     }
   ]
 }
