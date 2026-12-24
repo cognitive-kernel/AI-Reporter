@@ -16,9 +16,12 @@ def test_golden_set_has_sixty_two_bilingual_cases_and_expected_contracts():
     assert sum(case["language"] == "en" for case in cases) == 31
     for case in cases:
         assert case["question"].strip()
-        assert case["expected_result_columns"]
-        assert isinstance(case["expected_table_roles"], list)
-        assert isinstance(case["expected_sql_features"], list)
+        if case["expected_action"] == "catalog_query":
+            assert case["expected_catalog_collection"]
+        else:
+            assert case["expected_result_columns"]
+            assert isinstance(case["expected_table_roles"], list)
+            assert isinstance(case["expected_sql_features"], list)
         assert case["expected_action"] in {
             "catalog_query", "semantic_discovery", "stored_value_search",
             "document_lifecycle", "data_report", "clarify",
