@@ -184,17 +184,17 @@ def concept_inference_checkpoint_keys(table_id):
     """Return all stable checkpoint keys for a table's adaptive split tree."""
     base = concept_inference_batch_key(table_id)
     keys = {base}
-    paths = [""]
+    frontier = [base]
     # The normal logical batch contains at most six tables, so at most three
     # binary split levels are possible before every leaf is a single table.
     for _ in range(3):
-        next_paths = []
-        for path in paths:
+        next_frontier = []
+        for parent_key in frontier:
             for child in ("split-01", "split-02"):
-                child_path = f"{path}/{child}" if path else child
-                keys.add(f"{base}/{child_path}/{base}")
-                next_paths.append(child_path)
-        paths = next_paths
+                child_key = f"{parent_key}/{child}/{base}"
+                keys.add(child_key)
+                next_frontier.append(child_key)
+        frontier = next_frontier
     return sorted(keys)
 
 def _stable_inference_batches(tables):
