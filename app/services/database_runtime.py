@@ -718,6 +718,7 @@ def build_database_handlers(
                     "column_truncated_table_count": profile.get("column_truncated_table_count", 0),
                     "relationship_sampling_truncated": profile.get("relationship_sampling_truncated", False),
                     "deep_profile": profile.get("deep_profile", {}),
+                    "view_profile": profile.get("view_profile_summary", {}),
                     "raw_values_disclosed": profile["raw_values_disclosed"],
                     "semantic_map_version": semantic_map_version,
                     "business_concept_hypothesis_count": semantic_map["business_concept_hypothesis_count"],
