@@ -92,25 +92,30 @@
 
 ## P3 — صف و وضعیت پایدار عملیات اسکن
 
-**فایل‌های مرتبط:** app/jobs/scan_jobs.py، app/services/scan_jobs.py، app/worker.py، app/routes/scan.py، scripts/install_windows_tasks.ps1
+**فایل‌های مرتبط:** app/jobs/scan_jobs.py، app/services/scan_jobs.py، app/scan_worker.py، app/worker_supervisor.py، app/routes/scan.py، scripts/install_windows_tasks.ps1
 
-- [x] نگهداری وضعیت Jobها، progress، رویدادها و checkpointها در SQLite پایدار با WAL.
+- [x] نگهداری وضعیت Jobها، progress، رویدادها و task payloadهای قابل‌بازیابی در SQLite پایدار با WAL.
 - [x] تبدیل درخواست اسکن به task قابل‌سریال‌سازی؛ API دیگر callable وابسته به حافظه را به صف نمی‌فرستد.
-- [x] اجرای taskهای اسکن در process مستقل `python -m app.worker` و حذف اجرای درون‌پردازه‌ای از مسیر اصلی API.
+- [x] اجرای taskهای اسکن در process مستقل `python -m app.scan_worker` که به‌صورت خودکار توسط API و خارج از عمر PowerShell راه‌اندازی می‌شود.
 - [x] قفل بین‌پردازه‌ای تک‌نمونه‌ای برای جلوگیری از اجرای هم‌زمان چند Worker روی یک SQLite محلی.
-- [x] بازیابی Jobهای باقی‌مانده در وضعیت running به صف queued هنگام شروع Worker؛ checkpointهای پروفایل جدول و batchهای استنتاج برای استفاده مجدد حفظ می‌شوند.
-- [x] نگهداری رمز اتصال مستقیم در مخزن امن CredentialStore با شناسه Job؛ رمز در payload ذخیره‌شده SQLite یا log قرار نمی‌گیرد.
+- [x] بازیابی Jobهای باقی‌مانده در وضعیت running به صف queued هنگام شروع Worker؛ task و شناسه Job حفظ می‌شوند.
+- [x] ذخیره checkpoint مستقل برای پروفایل پایه هر جدول، پروفایل عمیق جدول‌ها، پروفایل Viewها و batchهای استنتاج.
+- [x] ادامه پروفایل جدول و View از آخرین واحد کامل‌شده پس از قطع process؛ اجرای دوباره فقط برای واحد ناقص یا داده‌ای که تغییر کرده لازم است.
+- [x] حفظ checkpointهای بازسازی کامل در retry؛ پاک‌سازی checkpointها فقط در شروع تلاش اول انجام می‌شود، نه هنگام بازیابی.
+- [x] ذخیره‌سازی hash نمونه‌ها برای بازیابی کشف روابط؛ مقادیر خام فقط هنگام اعتبارسنجی محدود candidateها دوباره از SQL Server خوانده می‌شوند و در checkpoint ذخیره نمی‌شوند.
+- [x] نگهداری رمز اتصال مستقیم در CredentialStore امن با شناسه Job؛ رمز در payload ذخیره‌شده SQLite یا log قرار نمی‌گیرد.
 - [x] پشتیبانی از اسکن منبع ثبت‌شده با بازیابی اعتبارنامه از مخزن امن همان منبع.
-- [x] اتصال مجدد رابط مرورگر به Job فعال پس از reload با نگهداری job_id در localStorage؛ اطلاعات اتصال یا رمز در مرورگر ذخیره نمی‌شود.
-- [x] افزودن نصب‌کننده Windows PowerShell 5.1 برای ثبت دو Scheduled Task مستقل API و Worker با اجرای startup و restart خودکار.
-- [x] ثبت گزارش مستقل Worker در `data/logs/worker.log`.
-- [ ] اجرای CI و تست‌های جدید recovery، credential isolation، cancellation بین processها و claim اتمیک.
-- [ ] تست عملی Windows Task Scheduler پس از restart ویندوز و بستن PowerShell/مرورگر.
+- [x] اتصال مجدد به Job فعال پس از بازشدن دوباره مرورگر؛ درخواست تکراری همان منبع به Job فعال موجود متصل می‌شود و اسکن موازی جدید ایجاد نمی‌کند.
+- [x] افزایش مهلت پیش‌فرض Job به هفت روز برای عملیات دیتابیس‌های بزرگ.
+- [x] افزودن نصب‌کننده Windows برای اجرای API به‌عنوان Scheduled Task هنگام ورود کاربر؛ Worker به‌صورت خودکار توسط API اجرا می‌شود و نیازی به Task جداگانه ندارد.
+- [x] ثبت گزارش مستقل Worker در `data/scan-worker.log` با چرخش فایل log.
+- [ ] اجرای CI و تست‌های recovery، جداسازی credential، لغو بین processها، claim اتمیک و بازیابی checkpointهای هر جدول.
+- [ ] تست عملی Windows Task Scheduler پس از بستن PowerShell و مرورگر و پس از restart ویندوز.
 - [ ] تست زنده روی دیتابیس SQL Server بزرگ و بررسی ادامه واقعی از checkpointهای ذخیره‌شده.
-- [ ] بررسی idempotency مرحله‌های View profiling و snapshot publication پس از قطع process در میانه هر مرحله.
+- [ ] بررسی idempotency انتشار snapshot و ثبت ایندکس پس از قطع process در میانه هر مرحله.
 - [ ] ثبت نتیجه پذیرش زنده و محدودیت‌های باقی‌مانده در همین سند.
 
-**رفتار بازیابی:** پس از توقف ناگهانی Worker، وضعیت Job و checkpointها در SQLite باقی می‌مانند. Worker بعدی پس از گرفتن قفل انحصاری، Jobهای running را queued می‌کند و orchestration را دوباره راه می‌اندازد؛ پروفایل جدول و batchهای استنتاج ذخیره‌شده مجدداً محاسبه نمی‌شوند. این بازیابی، اجرای مجدد مرحله‌های orchestration از آخرین داده‌های checkpoint‌شده است و هنوز به معنی resume دقیق instruction-level از وسط هر query یا View profiling نیست.
+**رفتار بازیابی:** Worker مستقل از API و PowerShell اجرا می‌شود. پس از قطع ناگهانی Worker، وضعیت Job و checkpointهای SQLite باقی می‌مانند؛ Worker بعدی پس از گرفتن قفل انحصاری، Jobهای running را queued می‌کند و orchestration را دوباره راه می‌اندازد. پروفایل پایه و عمیق جدول‌ها، Viewها و batchهای استنتاج‌شده‌ای که checkpoint معتبر دارند دوباره محاسبه نمی‌شوند. این بازیابی در مرز واحدهای کامل‌شده است؛ query در حال اجرا هنگام قطع process از ابتدا اجرا می‌شود. بستن مرورگر فقط نمایش پیشرفت را متوقف می‌کند، نه خود اسکن. در Sleep/Hibernate پردازش موقتاً متوقف و پس از بیدارشدن ادامه پیدا می‌کند.
 
 ## P4 — ارزیابی LLM، بازیابی معنایی و حلقه اصلاح SQL
 
