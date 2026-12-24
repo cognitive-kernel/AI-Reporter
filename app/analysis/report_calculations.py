@@ -36,7 +36,11 @@ def apply_report_calculations(result, plan):
     """Apply a versioned allow-listed plan to a bounded result set."""
     if plan is None:
         return result
-    if not isinstance(plan, dict) or plan.get("version") != 1:
+    if (
+        not isinstance(plan, dict)
+        or isinstance(plan.get("version"), bool)
+        or plan.get("version") != 1
+    ):
         raise ReportCalculationError("calculation_plan_version_invalid")
     steps = plan.get("steps")
     if not isinstance(steps, list) or not 1 <= len(steps) <= _MAX_STEPS:
@@ -64,6 +68,8 @@ def apply_report_calculations(result, plan):
             raise ReportCalculationError("calculation_operation_not_allowed")
         column = _column_name(step.get("column"), columns)
         label = str(step.get("label") or output)[:100]
+        if isinstance(step.get("precision", 2), bool):
+            raise ReportCalculationError("calculation_precision_invalid")
         try:
             precision = int(step.get("precision", 2))
         except (TypeError, ValueError):
@@ -74,51 +80,65 @@ def apply_report_calculations(result, plan):
         if operation == "percent_of_total":
             if result.get("truncated"):
                 raise ReportCalculationError("percent_of_total_requires_complete_query_result")
-            values = [_decimal(row.get(column)) for row in rows]
-            if any(value is None for value in values):
+            raw_values = [row.get(column) for row in rows]
+            values = [None if raw is None else _decimal(raw) for raw in raw_values]
+            if any(raw is not None and value is None
+                   for raw, value in zip(raw_values, values)):
                 raise ReportCalculationError("percent_of_total_requires_numeric_column")
-            total = sum(values, Decimal(0))
+            total = sum((value for value in values if value is not None), Decimal(0))
             if total == 0:
                 calculated = [None for _ in values]
-                warnings.append(f"{output}: denominator_is_zero")
+                if any(value is not None for value in values):
+                    warnings.append(f"{output}: denominator_is_zero")
             else:
                 quantum = Decimal(1).scaleb(-precision)
                 calculated = [
-                    ((value / total) * Decimal(100)).quantize(
-                        quantum, rounding=ROUND_HALF_UP
-                    )
+                    None if value is None else (
+                        (value / total) * Decimal(100)
+                    ).quantize(quantum, rounding=ROUND_HALF_UP)
                     for value in values
                 ]
             for row, value in zip(rows, calculated):
                 row[output] = value
 
         elif operation == "rank":
-            values = [_decimal(row.get(column)) for row in rows]
-            if any(value is None for value in values):
+            raw_values = [row.get(column) for row in rows]
+            values = [None if raw is None else _decimal(raw) for raw in raw_values]
+            if any(raw is not None and value is None
+                   for raw, value in zip(raw_values, values)):
                 raise ReportCalculationError("rank_requires_numeric_column")
             direction = str(step.get("direction") or "desc").casefold()
             method = str(step.get("method") or "competition").casefold()
             if direction not in {"asc", "desc"} or method not in {"competition", "dense"}:
                 raise ReportCalculationError("rank_options_invalid")
-            ordered = sorted(set(values), reverse=(direction == "desc"))
+            ordered = sorted(
+                {value for value in values if value is not None},
+                reverse=(direction == "desc"),
+            )
             ranks = {}
+            non_null = [value for value in values if value is not None]
             for index, value in enumerate(ordered, start=1):
                 ranks[value] = (
                     index if method == "dense"
-                    else 1 + sum(1 for candidate in values if (
+                    else 1 + sum(1 for candidate in non_null if (
                         candidate > value if direction == "desc" else candidate < value
                     ))
                 )
             for row, value in zip(rows, values):
-                row[output] = ranks[value]
+                row[output] = ranks.get(value) if value is not None else None
 
         elif operation == "round":
-            values = [_decimal(row.get(column)) for row in rows]
-            if any(value is None for value in values):
+            raw_values = [row.get(column) for row in rows]
+            values = [None if raw is None else _decimal(raw) for raw in raw_values]
+            if any(raw is not None and value is None
+                   for raw, value in zip(raw_values, values)):
                 raise ReportCalculationError("round_requires_numeric_column")
             quantum = Decimal(1).scaleb(-precision)
             for row, value in zip(rows, values):
-                row[output] = value.quantize(quantum, rounding=ROUND_HALF_UP)
+                row[output] = (
+                    value.quantize(quantum, rounding=ROUND_HALF_UP)
+                    if value is not None else None
+                )
 
         columns.append(output)
         normalized_steps.append({
