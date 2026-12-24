@@ -859,6 +859,39 @@ class AnswerPipeline:
                     question, payload.get("semantic_dictionary")
                 )
                 raise
+            from app.analysis.report_calculations import (
+                ReportCalculationError, apply_report_calculations,
+            )
+            try:
+                result = apply_report_calculations(
+                    result, payload.get("post_query_calculations")
+                )
+            except ReportCalculationError as exc:
+                return {
+                    "answer": (
+                        "پرس‌وجوی فقط‌خواندنی اجرا شد، اما محاسبه تکمیلی در نرم‌افزار "
+                        "با قرارداد امن و داده‌های خروجی قابل اعتبارسنجی نبود؛ "
+                        "برای جلوگیری از نمایش عدد نادرست، نتیجه محاسبه ارائه نشد."
+                    ),
+                    "sql": result.get("sql"),
+                    "data": {
+                        "validation": "post_query_calculation_rejected",
+                        "reason": str(exc),
+                        "calculation_blocked": True,
+                        "row_count": result.get("row_count", 0),
+                        "truncated": bool(result.get("truncated")),
+                    },
+                    "semantic_dictionary": self._save_unresolved_dictionary(
+                        question,
+                        {
+                            "intent": "post-query calculation unresolved",
+                            "operation": "report_calculation",
+                            "ambiguities": [str(exc)],
+                        },
+                    ),
+                    "chart": None,
+                }
+
             dictionary_entry = None
             if self.knowledge_store and self.snapshot_id is not None:
                 try:
