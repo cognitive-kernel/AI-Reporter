@@ -97,6 +97,14 @@ def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity
                 "method": "test",
             }
 
+        def profile_views(self, connection, snapshot, **kwargs):
+            return {
+                "views": [],
+                "view_identity_map": {},
+                "profiled_view_count": 0,
+                "failed_view_count": 0,
+            }
+
     monkeypatch.setattr(main, "DataProfiler", FakeProfiler)
     import app.analysis.semantic_map as semantic_map_module
     monkeypatch.setattr(main.ollama, "health", lambda: {"available": False, "models": []})
