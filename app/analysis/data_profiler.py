@@ -471,7 +471,10 @@ class DataProfiler:
                                else {str(value).casefold() for value in excluded_types})
 
 
-    def profile_views(self, connection, snapshot, progress_callback=None):
+    def profile_views(
+        self, connection, snapshot, progress_callback=None, checkpoint_load=None,
+        checkpoint_save=None, queue_callback=None, fingerprint_context=None,
+    ):
         """Profile SQL Server views separately from base tables.
 
         Views are read with bounded SELECT TOP queries and stored in a separate
@@ -498,7 +501,12 @@ class DataProfiler:
             }
         }
         result = self.profile(
-            connection, view_snapshot, progress_callback=progress_callback,
+            connection, view_snapshot,
+            progress_callback=progress_callback,
+            checkpoint_load=checkpoint_load,
+            checkpoint_save=checkpoint_save,
+            queue_callback=queue_callback,
+            fingerprint_context=fingerprint_context,
         )
         view_profiles = []
         for item in result.get("tables", []):
