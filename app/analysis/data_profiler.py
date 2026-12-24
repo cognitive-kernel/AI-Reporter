@@ -765,7 +765,7 @@ class DataProfiler:
                             kinds = Counter(_value_kind(value) for value in non_null)
                             data_type = str(col.get("data_type") or "").casefold()
                             from app.analysis.value_relationships import (
-                                canonicalize_sample_value, value_type_family,
+                                value_type_family,
                             )
                             family = value_type_family(data_type)
                             raw_values = {}
