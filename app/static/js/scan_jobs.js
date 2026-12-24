@@ -2,7 +2,7 @@
 import { $, api } from './api.js';
 import { updateState } from './state.js';
 
-async function runScanJob(startPath,targetId,body){
+async function runScanJob(startPath,targetId,body,resumeJobId=null){
  const root=$(targetId);root.replaceChildren();
  const details=document.createElement('details');details.className='scan-live';details.open=true;
  const summary=document.createElement('summary');summary.textContent='پیشرفت زنده اسکن (برای مخفی‌کردن یا نمایش کلیک کنید)';
@@ -14,7 +14,7 @@ async function runScanJob(startPath,targetId,body){
  details.append(summary,status,progress,cancel,output);root.append(details);
  let lastState=null;
  try{
-  const started=await api(startPath,body);jobId=started.job_id;cancel.disabled=false;updateState({scanJob:jobId,scanProgress:{status:started.status,percent:0}});
+  const started=resumeJobId?{job_id:resumeJobId,status:'running'}:await api(startPath,body);jobId=started.job_id;try{localStorage.setItem('ai-reporter-active-scan-job',JSON.stringify({jobId,targetId}))}catch{}cancel.disabled=false;updateState({scanJob:jobId,scanProgress:{status:started.status,percent:0}});
   let state;
   while(true){
    await new Promise(resolve=>setTimeout(resolve,900));
@@ -32,14 +32,14 @@ async function runScanJob(startPath,targetId,body){
    const eventLog=events?'\n\nگزارش زنده مراحل استنتاج و اعتبارسنجی:\n'+events:'';
    output.textContent='جدول‌های بررسی‌شده ('+checked.length+'):\n'+(checkedText||'هنوز جدولی بررسی نشده است.')+'\n\nجدول‌های باقی‌مانده ('+remaining.length+'):\n'+(remainingText||'همه جدول‌های پروفایل‌شده بررسی شده‌اند.')+inference+eventLog;
    if(state.status==='succeeded'||state.status==='completed'){
-    updateState({scanJob:null,scanProgress:null});root.replaceChildren();renderScanResult(state.result,targetId);
+    updateState({scanJob:null,scanProgress:null});try{localStorage.removeItem('ai-reporter-active-scan-job')}catch{}root.replaceChildren();renderScanResult(state.result,targetId);
     if(targetId==='scanResult')$('loadBusinessRuleCandidates').click();
     return state.result;
    }
    if(state.status==='failed')throw Error(state.error||'اسکن ناموفق بود.');
     if(state.status==='cancelled')throw Error(state.error||'اسکن لغو شد.');
   }
- }catch(e){updateState({scanJob:null,scanProgress:null});root.replaceChildren();const message=document.createElement('p');message.textContent='خطا در اسکن: '+e.message;root.append(message);if(lastState?.status==='failed'){const retry=document.createElement('button');retry.textContent='تلاش دوباره';retry.onclick=()=>runScanJob(startPath,targetId,body).catch(()=>{});root.append(retry)}throw e}
+ }catch(e){updateState({scanJob:null,scanProgress:null});if(!resumeJobId||lastState?.status==='failed'||lastState?.status==='cancelled'){try{localStorage.removeItem('ai-reporter-active-scan-job')}catch{}}root.replaceChildren();const message=document.createElement('p');message.textContent='خطا در اسکن: '+e.message;root.append(message);if(!resumeJobId&&lastState?.status==='failed'){const retry=document.createElement('button');retry.textContent='تلاش دوباره';retry.onclick=()=>runScanJob(startPath,targetId,body).catch(()=>{});root.append(retry)}throw e}
 }
 function renderScanResult(r,targetId='scanResult'){
 const root=$(targetId);root.innerHTML='';if(r.index_reused){const cached=document.createElement('p');cached.className='status';cached.textContent='ایندکس محلی ذخیره‌شده استفاده شد؛ اتصال به SQL Server و استنتاج مجدد اجرا نشد. نسل ایندکس: '+(r.index_generation||1);root.append(cached)}const wrap=document.createElement('div');wrap.className='scan-summary';
@@ -53,4 +53,16 @@ const areas=document.createElement('div');areas.className='scan-section';const a
 const coverage=document.createElement('p');coverage.className='muted';coverage.textContent='بخش‌های ناموفق: '+(r.coverage?.unavailable_count??0)+' | شناسه نسخه اسکن: '+r.snapshot_id;wrap.append(coverage);
 if(r.coverage?.limitations?.length){const list=document.createElement('ul');r.coverage.limitations.forEach(item=>{const li=document.createElement('li');if(typeof item==='string'){li.textContent=item}else if(item&&typeof item==='object'){const detail=item.detail||item.message||item.description||item.code||'محدودیت نامشخص';const areas=Array.isArray(item.areas)&&item.areas.length?' | '+item.areas.join('، '):'';const count=Number.isFinite(item.count)?' | تعداد: '+item.count:'';li.textContent=(item.code?'['+item.code+'] ':'')+detail+areas+count}else{li.textContent=String(item??'')}list.append(li)});wrap.append(list)}root.append(wrap)}
 
-export { runScanJob, renderScanResult };
+let resumeAttempted=false;
+function resumeActiveScanJob(){
+ if(resumeAttempted)return;
+ resumeAttempted=true;
+ try{
+  const saved=JSON.parse(localStorage.getItem('ai-reporter-active-scan-job')||'null');
+  if(saved?.jobId&&saved?.targetId&&$(saved.targetId)){
+   runScanJob('',saved.targetId,{},saved.jobId).catch(()=>{});
+  }
+ }catch{}
+}
+
+export { runScanJob, renderScanResult, resumeActiveScanJob };
