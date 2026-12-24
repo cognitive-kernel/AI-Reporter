@@ -631,7 +631,7 @@ class AnswerPipeline:
                             "support the requested report, return sql:null and explain "
                             "what evidence is missing. Return only JSON with sql, "
                             "explanation, chart, parameters, semantic_dictionary and "
-                            "business_rule_ids. Any SQL must be one read-only T-SQL SELECT."
+                            "business_rule_ids and post_query_calculations. Any SQL must be one read-only T-SQL SELECT."
                         )},
                         {"role": "user", "content": (
                             f"Question:\n{question}\n\n"
