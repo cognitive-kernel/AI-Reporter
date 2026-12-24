@@ -29,6 +29,8 @@ def setup_api(monkeypatch, tmp_path, credentials=None):
     vault = credentials or FakeCredentialStore()
     monkeypatch.setattr(main, "sources", registry)
     monkeypatch.setattr(main, "source_credentials", vault)
+    monkeypatch.setattr(main.app.state, "sources", registry)
+    monkeypatch.setattr(main.app.state, "source_credentials", vault)
     return TestClient(main.app), registry, vault
 
 
