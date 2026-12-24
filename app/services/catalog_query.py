@@ -54,6 +54,10 @@ COLLECTION_SPECS = {
         "schema_name", "name", "type_desc", "definition_status",
         "uses_ansi_nulls", "uses_quoted_identifier", "is_schema_bound",
     )),
+"procedure_result_columns": ("procedure_result_columns", (
+        "schema_name", "object_name", "column_ordinal", "column_name",
+        "data_type", "is_nullable", "error_number",
+    )),
     "triggers": ("triggers", (
         "parent_schema", "parent_table", "trigger_name", "is_disabled",
         "is_instead_of_trigger", "parent_class_desc",
