@@ -8,7 +8,7 @@ class QuestionPlanError(ValueError):
 
 
 CATALOG_COLLECTIONS = {
-    "tables", "objects", "columns", "primary_keys", "unique_constraints",
+    "tables", "views", "objects", "columns", "primary_keys", "unique_constraints",
     "check_constraints", "default_constraints", "foreign_keys", "indexes",
     "modules", "triggers", "database_triggers", "schemas", "synonyms",
     "dependencies", "sequences", "types", "table_types",
