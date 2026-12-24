@@ -56,3 +56,12 @@ test("reports empty input without treating it as a rendering error", () => {
     { valid: false, reason: "no_data" },
   );
 });
+
+test("rejects missing values instead of silently converting them to zero", () => {
+  const result = prepareChartData(
+    { type: "bar", x_key: "label", y_key: "value" },
+    [{ label: "A", value: null }],
+  );
+
+  assert.deepEqual(result, { valid: false, reason: "invalid_numeric_value" });
+});
