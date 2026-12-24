@@ -15,5 +15,7 @@ def test_sql_planner_builds_evidence_bound_read_only_prompt():
 
     assert messages[0]["role"] == "system"
     assert "one read-only T-SQL SELECT query" in messages[0]["content"]
+    assert "Base tables and validated views may be queried with SELECT" in messages[0]["content"]
+    assert "must never be executed" in messages[0]["content"]
     assert messages[-1]["role"] == "user"
     assert "مجموع فروش" in messages[1]["content"]
