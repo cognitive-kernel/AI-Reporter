@@ -698,7 +698,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                     if child_result.get("status") != "completed":
                                         raise ValueError(
                                             "ollama_concept_response_split_child_failed"
-                                        )
+                                        ) from exc
                                     parsed.extend(child_result.get("hypotheses") or [])
                                     for field in (
                                         "raw_hypothesis_count",
