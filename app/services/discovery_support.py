@@ -50,7 +50,7 @@ class DiscoverySupport:
         # Business meaning is never ranked from schema, table, or column names.
         # Identifiers are retained only for catalog lookup and SQL construction.
         ranked, by_id = [], {}
-        for table in profile.get("tables", []):
+        for table in (profile.get("tables", []) + profile.get("view_profiles", [])):
             table_id = table.get("table_id")
             if not table_id:
                 continue
