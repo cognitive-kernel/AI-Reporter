@@ -56,6 +56,7 @@ def test_profiles_actual_values_without_returning_raw_cells_or_sensitive_columns
     assert result["tables"][0]["columns"][1]["sample_value_kinds"]["numeric"] == 1
     assert result["tables"][0]["columns"][0]["column"] == "created"
     assert result["tables"][0]["table"] == "opaque_1"
+    assert result["tables"][0]["object_type"] == "USER_TABLE"
     assert result["raw_values_disclosed"] is False
     assert "private-value" not in repr(result)
     assert "[secret]" not in connection.fake_cursor.sql[0]
