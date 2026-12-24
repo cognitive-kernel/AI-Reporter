@@ -9,6 +9,7 @@ def _snapshot():
                 {"schema_name": "dbo", "table_name": "Orders"},
                 {"schema_name": "sales", "table_name": "Invoices"},
             ],
+            "view_details": [{"schema_name": "reporting", "table_name": "v_summary", "object_id": 99}],
             "columns": [
                 {"schema_name": "dbo", "object_name": "Orders",
                  "column_name": "OrderId", "data_type": "int"},
@@ -72,3 +73,15 @@ def test_unavailable_catalog_area_is_not_reported_as_empty():
     )
     assert result["status"] == "unavailable"
     assert result["data"]["complete"] is False
+
+
+
+def test_catalog_lists_views_from_the_persisted_inventory():
+    result = execute_catalog_query(
+        {"collection": "views", "operation": "list",
+         "filters": {"schema": "reporting"}, "limit": 10},
+        _snapshot(),
+    )
+    assert result["data"]["rows"] == [
+        {"schema_name": "reporting", "table_name": "v_summary", "object_id": 99}
+    ]
