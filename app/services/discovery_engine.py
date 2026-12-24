@@ -130,7 +130,7 @@ class DiscoveryEngine(DiscoverySupport, DiscoveryEvidenceEngine):
                 question, {"intent": "discover database entities", "operation": "schema_discovery"}
             )
             return {
-                "answer": "هیچ جدولی در نمایه دانش ثبت نشده است.",
+                "answer": "هیچ جدول یا Viewی در نمایه دانش ثبت نشده است.",
                 "sql": None, "semantic_dictionary": dictionary_entry,
                 "data": {"profile": profile}, "chart": None,
             }
@@ -264,7 +264,7 @@ class DiscoveryEngine(DiscoverySupport, DiscoveryEvidenceEngine):
             )
             return {
                 "answer": (
-                    "در پروفایل موجود شواهد کافی برای انتخاب جدول مرتبط پیدا نشد؛ "
+                    "در پروفایل موجود شواهد کافی برای انتخاب جدول یا View مرتبط پیدا نشد؛ "
                     "هیچ جدولی به‌صورت تصادفی انتخاب نشد."
                 ),
                 "sql": None,
