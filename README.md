@@ -132,7 +132,7 @@ ruff check .
 pytest --cov=app --cov-report=term-missing --cov-fail-under=75
 ```
 
-ارزیابی planner با ۵۰ پرسش فارسی و انگلیسی روی کاتالوگ مصنوعی، بدون اتصال به دیتابیس مشتری:
+ارزیابی planner با ۶۲ پرسش فارسی و انگلیسی شامل داده، روابط و انواع اشیای SQL Server روی کاتالوگ مصنوعی، بدون اتصال به دیتابیس مشتری:
 
 ```powershell
 python scripts/evaluate_question_planner.py --model qwen3:4b --output evaluation.json
