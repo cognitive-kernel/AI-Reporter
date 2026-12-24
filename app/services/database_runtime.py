@@ -193,7 +193,10 @@ def build_database_handlers(
             )
     
     
-    def _profile_database_incrementally(connection, snapshot, source, force_rebuild=False, resume=False):
+    def _profile_database_incrementally(
+        connection, snapshot, source, force_rebuild=False, resume=False,
+        resume_concepts=False,
+    ):
         """Reuse unchanged table profiles only when SQL Server Change Tracking proves safety."""
         from app.analysis.incremental_profile import (
             IncrementalProfileMergeError, merge_incremental_profiles,
@@ -209,8 +212,11 @@ def build_database_handlers(
             if not resume:
                 store.clear_analysis_checkpoints(source, "deep_profile_table")
                 store.clear_analysis_checkpoints(source, "table_profile")
+            if not resume_concepts:
                 store.clear_analysis_checkpoints(source, "concept_inference_batch")
             _scan_progress({
+                "table_profile_initialized": True,
+                "concept_inference_initialized": True,
                 "stage": "incremental_sync",
                 "status": "running",
                 "message": f"اسکن کامل پروفایل به‌دلیل {reason} اجرا می‌شود",
@@ -262,19 +268,21 @@ def build_database_handlers(
             return full_profile(str(plan.get("reason") or "incremental_plan_rejected"))
     
         selected_keys = plan.get("profile_table_keys") or []
-        if selected_keys:
+        if selected_keys and not resume:
             changed_unit_keys = [deep_profile_table_key(schema, table) for schema, table in selected_keys]
-            if not resume:
-                store.clear_analysis_checkpoint_units(
-                    source, "deep_profile_table", changed_unit_keys
-                )
-                store.clear_analysis_checkpoint_units(
-                    source, "table_profile", [
-                        json.dumps([schema.casefold(), table.casefold()], ensure_ascii=False,
-                                   separators=(",", ":"))
-                        for schema, table in selected_keys
-                    ]
-                )
+            store.clear_analysis_checkpoint_units(
+                source, "deep_profile_table", changed_unit_keys
+            )
+            store.clear_analysis_checkpoint_units(
+                source, "table_profile", [
+                    json.dumps([schema.casefold(), table.casefold()], ensure_ascii=False,
+                               separators=(",", ":"))
+                    for schema, table in selected_keys
+                ]
+            )
+        if not resume:
+            _scan_progress({"table_profile_initialized": True})
+        if selected_keys:
             partial = _profile_database(connection, snapshot, table_keys=selected_keys)
             if (
                 partial.get("table_truncated")
@@ -303,10 +311,11 @@ def build_database_handlers(
                            str(exc))
             return full_profile("incremental_profile_merge_rejected")
     
-        if not resume:
+        if not resume_concepts:
             _invalidate_concept_inference_batches(
                 source, active_index.get("profile") or {}, merged, plan
             )
+            _scan_progress({"concept_inference_initialized": True})
     
         if hasattr(DataProfiler, "resume_deep_profiles"):
             profiler = DataProfiler()
@@ -654,8 +663,16 @@ def build_database_handlers(
             return 0
     
     
-    def scan_database(request: ConnectionRequest, resume: bool = False):
+    def scan_database(
+        request: ConnectionRequest, resume: bool = False,
+        resume_concepts: bool = False, resume_view: bool = False,
+    ):
         source_identity = _database_identity(request)
+        if not resume_view:
+            store.clear_analysis_checkpoints(source_identity, "view_profile_table")
+            store.clear_analysis_checkpoints(source_identity, "view_deep_profile_table")
+            store.clear_analysis_checkpoints(source_identity, "view_deep_profile_queue")
+            _scan_progress({"view_profile_initialized": True})
         connection = None
         scan_stage = "connect"
         try:
@@ -689,12 +706,9 @@ def build_database_handlers(
             profile, incremental_plan = _profile_database_incrementally(
                 connection, snapshot, source_identity,
                 force_rebuild=request.force_rebuild, resume=resume,
+                resume_concepts=resume_concepts,
             )
             scan_stage = "view_data_profiling"
-            if not resume:
-                store.clear_analysis_checkpoints(source_identity, "view_profile_table")
-                store.clear_analysis_checkpoints(source_identity, "view_deep_profile_table")
-                store.clear_analysis_checkpoints(source_identity, "view_deep_profile_queue")
             _scan_progress({"stage": scan_stage, "status": "running"})
             view_profiler = DataProfiler(
                 sample_rows=settings.scan_profile_sample_rows,
@@ -859,11 +873,17 @@ def build_database_handlers(
     def scan_registered_source(
         source_id: str, force_rebuild: bool = False,
         max_inference_batches: int | None = None, resume: bool = False,
+        resume_concepts: bool = False, resume_view: bool = False,
     ):
         source_profile = sources.get(source_id)
         if source_profile is None:
             raise DomainError(status_code=404, detail="منبع موردنظر پیدا نشد.")
         source_identity = _database_identity(source_profile)
+        if not resume_view:
+            store.clear_analysis_checkpoints(source_identity, "view_profile_table")
+            store.clear_analysis_checkpoints(source_identity, "view_deep_profile_table")
+            store.clear_analysis_checkpoints(source_identity, "view_deep_profile_queue")
+            _scan_progress({"view_profile_initialized": True})
         profile, credentials = _registered_source_credentials(source_id)
         connection = None
         try:
@@ -892,11 +912,8 @@ def build_database_handlers(
             profile_data, incremental_plan = _profile_database_incrementally(
                 connection, snapshot, source_identity,
                 force_rebuild=force_rebuild, resume=resume,
+                resume_concepts=resume_concepts,
             )
-            if not resume:
-                store.clear_analysis_checkpoints(source_identity, "view_profile_table")
-                store.clear_analysis_checkpoints(source_identity, "view_deep_profile_table")
-                store.clear_analysis_checkpoints(source_identity, "view_deep_profile_queue")
             from app.sqlserver.module_validation import validate_view_definitions
             snapshot["module_live_validation"] = validate_view_definitions(
                 connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
