@@ -107,7 +107,13 @@ def build_database_handlers(
     
     
     def _profile_database(connection, snapshot, table_keys=None):
-        profiler = DataProfiler()
+        profiler = DataProfiler(
+            sample_rows=settings.scan_profile_sample_rows,
+            query_timeout_seconds=settings.sql_query_timeout_seconds,
+            max_elapsed_seconds=settings.scan_profile_max_seconds,
+            deep_sample_rows=settings.scan_deep_profile_sample_rows,
+            deep_profile_max_elapsed_seconds=settings.scan_deep_profile_max_seconds,
+        )
         kwargs = {"progress_callback": _scan_progress}
         if table_keys is not None:
             kwargs["table_keys"] = table_keys
@@ -652,12 +658,15 @@ def build_database_handlers(
             scan_stage = "view_data_profiling"
             _scan_progress({"stage": scan_stage, "status": "running"})
             view_profiler = DataProfiler(
+                sample_rows=settings.scan_profile_sample_rows,
                 query_timeout_seconds=settings.sql_query_timeout_seconds,
-                max_elapsed_seconds=45,
+                max_elapsed_seconds=settings.scan_view_profile_max_seconds,
                 deep_profile_max_tables=500,
                 deep_profile_max_columns=40,
-                deep_sample_rows=32,
-                deep_profile_max_elapsed_seconds=10,
+                deep_sample_rows=settings.scan_deep_profile_sample_rows,
+                deep_profile_max_elapsed_seconds=min(
+                    settings.scan_deep_profile_max_seconds, 15
+                ),
             )
             view_profile = view_profiler.profile_views(
                 connection, snapshot, progress_callback=_scan_progress,
