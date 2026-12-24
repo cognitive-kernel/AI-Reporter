@@ -801,7 +801,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         if progress_callback:
             progress_callback({
                 "stage": "concept_inference", "event_type": "batch_progress",
-                "message": f"پیشرفت استنتاج: {completed_tables} از {len(selected)} جدول؛ "
+                "message": f"پردازش استنتاج: {completed_tables} از {len(selected)} جدول؛ "
                            f"{empty['successful_batch_count']} بسته موفق",
                 "total_tables": len(selected), "total_batches": len(batches),
                 "completed_tables": completed_tables, "completed_batches": batch_index,
