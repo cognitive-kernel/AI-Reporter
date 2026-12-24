@@ -54,6 +54,15 @@ from app.routes.domain import router as domain_router
 from app.settings_store import SettingsStore
 from app.sqlserver import SqlServerCredentials, SqlServerError, connect, inspect_database
 
+# Backward-compatible aliases; new application code imports the public names above.
+_catalog_fingerprint = catalog_fingerprint
+_database_identity = database_identity
+_deep_profile_queue_complete = deep_profile_queue_complete
+_has_complete_change_tracking = has_complete_change_tracking
+_public_business_concept_evidence = public_business_concept_evidence
+_semantic_map_version_current = semantic_map_version_current
+_validate_business_rule_definition = validate_business_rule_definition
+
 __all__ = [
     "app",
     "settings",
