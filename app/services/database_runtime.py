@@ -109,6 +109,22 @@ def build_database_handlers(
         return load, save, publish_queue if table_keys is None else None
     
     
+    def _table_profile_checkpoint_handlers(snapshot, checkpoint_namespace):
+        source = snapshot.get("source") or {}
+
+        def load(unit_key, fingerprint):
+            return store.get_analysis_checkpoint(
+                source, checkpoint_namespace, unit_key, fingerprint
+            )
+
+        def save(unit_key, fingerprint, payload):
+            store.save_analysis_checkpoint(
+                source, checkpoint_namespace, unit_key, fingerprint, payload
+            )
+
+        return load, save
+
+
     def _profile_database(connection, snapshot, table_keys=None):
         profiler = DataProfiler(
             sample_rows=settings.scan_profile_sample_rows,
@@ -121,11 +137,16 @@ def build_database_handlers(
         if table_keys is not None:
             kwargs["table_keys"] = table_keys
         load, save, queue = _deep_profile_checkpoint_handlers(snapshot, table_keys)
+        table_load, table_save = _table_profile_checkpoint_handlers(
+            snapshot, "table_profile"
+        )
         kwargs.update({
             "checkpoint_load": load,
             "checkpoint_save": save,
             "queue_callback": queue,
             "fingerprint_context": {"profiler_version": DataProfiler.VERSION},
+            "table_checkpoint_load": table_load,
+            "table_checkpoint_save": table_save,
         })
         return profiler.profile(connection, snapshot, **kwargs)
     
@@ -186,6 +207,7 @@ def build_database_handlers(
             # per-table and per-inference-batch checkpoints from the interrupted run.
             if not resume:
                 store.clear_analysis_checkpoints(source, "deep_profile_table")
+                store.clear_analysis_checkpoints(source, "table_profile")
                 store.clear_analysis_checkpoints(source, "concept_inference_batch")
             _scan_progress({
                 "stage": "incremental_sync",
@@ -244,6 +266,13 @@ def build_database_handlers(
             if not resume:
                 store.clear_analysis_checkpoint_units(
                     source, "deep_profile_table", changed_unit_keys
+                )
+                store.clear_analysis_checkpoint_units(
+                    source, "table_profile", [
+                        json.dumps([schema.casefold(), table.casefold()], ensure_ascii=False,
+                                   separators=(",", ":"))
+                        for schema, table in selected_keys
+                    ]
                 )
             partial = _profile_database(connection, snapshot, table_keys=selected_keys)
             if (
