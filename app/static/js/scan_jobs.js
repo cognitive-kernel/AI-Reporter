@@ -53,14 +53,17 @@ const areas=document.createElement('div');areas.className='scan-section';const a
 const coverage=document.createElement('p');coverage.className='muted';coverage.textContent='بخش‌های ناموفق: '+(r.coverage?.unavailable_count??0)+' | شناسه نسخه اسکن: '+r.snapshot_id;wrap.append(coverage);
 if(r.coverage?.limitations?.length){const list=document.createElement('ul');r.coverage.limitations.forEach(item=>{const li=document.createElement('li');if(typeof item==='string'){li.textContent=item}else if(item&&typeof item==='object'){const detail=item.detail||item.message||item.description||item.code||'محدودیت نامشخص';const areas=Array.isArray(item.areas)&&item.areas.length?' | '+item.areas.join('، '):'';const count=Number.isFinite(item.count)?' | تعداد: '+item.count:'';li.textContent=(item.code?'['+item.code+'] ':'')+detail+areas+count}else{li.textContent=String(item??'')}list.append(li)});wrap.append(list)}root.append(wrap)}
 
-let resumeAttempted=false;
+let resumeAttempted=false,resumeAttempts=0;
 function resumeActiveScanJob(){
  if(resumeAttempted)return;
  resumeAttempted=true;
  try{
   const saved=JSON.parse(localStorage.getItem('ai-reporter-active-scan-job')||'null');
   if(saved?.jobId&&saved?.targetId&&$(saved.targetId)){
-   runScanJob('',saved.targetId,{},saved.jobId).catch(()=>{});
+   runScanJob('',saved.targetId,{},saved.jobId).catch(()=>{
+    let stillSaved=false;try{stillSaved=!!localStorage.getItem('ai-reporter-active-scan-job')}catch{}
+    if(stillSaved&&resumeAttempts<10){resumeAttempted=false;resumeAttempts++;setTimeout(resumeActiveScanJob,3000)}
+   });
   }
  }catch{}
 }
