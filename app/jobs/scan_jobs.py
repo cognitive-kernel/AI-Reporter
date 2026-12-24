@@ -71,21 +71,8 @@ class ScanJobStore:
                 "AND status IN ('queued','running') ORDER BY created_at DESC LIMIT 1",
                 (source_key,),
             ).fetchone()
-            if row and (
-                row["status"] == "queued" or row["updated_at"] >= now - 300
-            ):
-                return json.loads(row["payload_json"])
             if row:
-                stale = json.loads(row["payload_json"])
-                stale.update({
-                    "status": "failed", "stage": "interrupted",
-                    "error": "فرآیند اجرای اسکن متوقف شده است؛ اسکن دوباره آغاز می‌شود.",
-                    "error_type": "InterruptedScanJob", "updated_at": now,
-                })
-                connection.execute(
-                    "UPDATE scan_jobs SET status='failed', payload_json=?, updated_at=? WHERE job_id=?",
-                    (self._encode(stale), now, row["job_id"]),
-                )
+                return json.loads(row["payload_json"])
             connection.execute(
                 "INSERT INTO scan_jobs(job_id, source_key, status, payload_json, created_at, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
