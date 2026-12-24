@@ -67,8 +67,18 @@ class LLMChatEngine:
             max(64, int(kwargs.get("max_output_tokens", 1024))),
             max(64, provider_context // 4),
         )
+        prompt_budget = int(getattr(self, "prompt_budget_tokens", 6144))
+        input_budget = min(prompt_budget, provider_context - output_budget - 256)
+        if estimated_tokens > input_budget:
+            # Give unusually large evidence prompts more of the model context
+            # while retaining at least 256 output tokens and the safety reserve.
+            available_output = provider_context - estimated_tokens - 256
+            if available_output >= 256:
+                output_budget = min(output_budget, available_output)
+                input_budget = min(
+                    prompt_budget, provider_context - output_budget - 256,
+                )
         kwargs["max_output_tokens"] = output_budget
-        input_budget = min(int(getattr(self, "prompt_budget_tokens", 6144)), provider_context - output_budget - 256)
         if estimated_tokens > input_budget:
             observe_context_budget_rejection()
             raise AssistantError(
