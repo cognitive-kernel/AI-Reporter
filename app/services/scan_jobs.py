@@ -42,8 +42,11 @@ class ScanJobService:
             if not job:
                 return
             if event.get("table_queue") is not None:
-                job["remaining_tables"] = list(event["table_queue"])
-                job["total_tables"] = int(event.get("total_tables") or len(job["remaining_tables"]))
+                completed_names = set(job.get("checked_tables", []))
+                job["remaining_tables"] = [
+                    name for name in event["table_queue"] if name not in completed_names
+                ]
+                job["total_tables"] = int(event.get("total_tables") or len(event["table_queue"]))
             current = event.get("current_table")
             if current:
                 job["current_table"] = current
@@ -54,7 +57,9 @@ class ScanJobService:
                     remaining.remove(completed)
                 except ValueError:
                     pass
-                job.setdefault("checked_tables", []).append(completed)
+                checked = job.setdefault("checked_tables", [])
+                if completed not in checked:
+                    checked.append(completed)
                 job["current_table"] = None
             job.update({key: value for key, value in event.items()
                         if key not in {"table_queue", "current_table"}})
