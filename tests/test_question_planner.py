@@ -166,3 +166,9 @@ def test_distinct_count_is_an_allowed_semantic_operation():
     })
     assert parsed["semantic_operation"] == "distinct_count"
     assert parsed["required_aggregates"] == ["COUNT"]
+
+
+def test_question_planner_prompt_advertises_distinct_count_operation():
+    messages = build_question_plan_messages("تعداد مشتریان یکتا را محاسبه کن", {})
+    assert "distinct_count" in messages[0]["content"]
+    assert "COUNT(DISTINCT column)" in messages[0]["content"]
