@@ -12,6 +12,7 @@ COLLECTION_SPECS = {
         "schema_name", "table_name", "temporal_type_desc", "is_memory_optimized",
         "durability_desc", "lock_escalation_desc", "is_filetable", "is_external",
     )),
+    "views": ("view_details", ("schema_name", "table_name", "object_id")),
     "objects": ("objects", (
         "schema_name", "name", "type_desc", "create_date", "modify_date",
     )),
