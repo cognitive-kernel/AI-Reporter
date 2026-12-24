@@ -19,6 +19,11 @@ FORBIDDEN_FUNCTIONS = {
     "OPENROWSET", "OPENDATASOURCE", "OPENQUERY", "XP_CMDSHELL",
     "SP_EXECUTESQL", "FN_XE_FILE_TARGET_READ_FILE", "FN_GET_AUDIT_FILE"
 }
+SCHEMA_QUALIFIED_FUNCTION_CALL = re.compile(
+    r"(?:\\[[^\\]]+\\]|[A-Za-z_][\\w$#]*)\\s*\\.\\s*"
+    r"(?:\\[[^\\]]+\\]|[A-Za-z_][\\w$#]*)\\s*\\(",
+    re.IGNORECASE,
+)
 FORBIDDEN_NODES = tuple(getattr(exp, name) for name in
     ("Insert", "Update", "Delete", "Merge", "Create", "Drop", "Alter",
      "Command", "Transaction", "Commit", "Rollback", "Grant", "Revoke", "Deny")
@@ -33,8 +38,11 @@ def _without_literals_and_comments(sql):
 def validate_read_only_query(sql):
     if not isinstance(sql, str) or not sql.strip() or len(sql) > 20000:
         raise ReadOnlySqlError("Query must contain 1 to 20000 characters")
-    if FORBIDDEN_TOKENS.search(_without_literals_and_comments(sql)):
+    sanitized_sql = _without_literals_and_comments(sql)
+    if FORBIDDEN_TOKENS.search(sanitized_sql):
         raise ReadOnlySqlError("Query contains a prohibited SQL operation or function")
+    if SCHEMA_QUALIFIED_FUNCTION_CALL.search(sanitized_sql):
+        raise ReadOnlySqlError("User-defined and schema-qualified SQL functions are prohibited")
     try:
         statements = [item for item in sqlglot.parse(sql, read="tsql") if item is not None]
     except ParseError as exc:
