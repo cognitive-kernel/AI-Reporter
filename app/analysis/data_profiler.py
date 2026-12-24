@@ -833,7 +833,7 @@ class DataProfiler:
                     "column_profile_truncated": total_eligible_columns > len(eligible),
                 }
                 profiles.append(profile_item)
-                if table_checkpoint_save:
+                if table_checkpoint_save and not table_failures:
                     table_checkpoint_save(checkpoint_key, checkpoint_fingerprint, {
                         "profile": profile_item,
                         "sample_value_sets": [
@@ -843,7 +843,7 @@ class DataProfiler:
                             }
                             for item in table_sample_value_sets
                         ],
-                        "failures": table_failures,
+                        "failures": [],
                     })
                 if progress_callback:
                     progress_callback({
