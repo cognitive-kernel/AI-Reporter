@@ -54,6 +54,26 @@ COLLECTION_SPECS = {
         "schema_name", "name", "type_desc", "definition_status",
         "uses_ansi_nulls", "uses_quoted_identifier", "is_schema_bound",
     )),
+    "module_analysis": ("modules", (
+        "schema", "name", "type_desc", "definition_status", "parse_status",
+        "statement_count", "select_count", "join_count", "tables", "columns",
+        "functions", "projections", "join_evidence", "catalog_dependencies",
+        "parse_error",
+    )),
+    "module_projections": ("modules", (
+        "schema", "name", "type_desc", "select_id", "alias", "expression",
+        "expression_facts", "source_tables", "source_columns", "join_path",
+        "lineage_status",
+    )),
+    "module_joins": ("modules", (
+        "schema", "name", "type_desc", "select_id", "join_index", "join_type",
+        "target_table", "target_alias", "condition", "equality_pairs",
+        "relationship_validated", "cardinality_validated",
+    )),
+    "module_references": ("modules", (
+        "schema", "name", "type_desc", "reference_type", "reference_name",
+        "reference_schema", "reference_database", "qualified_name",
+    )),
 "procedure_result_columns": ("procedure_result_columns", (
         "schema_name", "object_name", "column_ordinal", "column_name",
         "data_type", "is_nullable", "error_number",
@@ -114,16 +134,21 @@ COLLECTION_SPECS = {
 }
 
 _FILTER_FIELDS = {
-    "schema": ("schema_name", "parent_schema", "referenced_schema"),
+    "schema": (
+        "schema_name", "schema", "parent_schema", "referenced_schema",
+        "referencing_schema", "reference_schema",
+    ),
     "name": (
         "name", "table_name", "object_name", "trigger_name", "index_name",
         "constraint_name", "foreign_key_name", "sequence_name", "schema_name",
+        "alias", "referencing_object", "reference_name",
     ),
     "table": (
         "table_name", "object_name", "parent_table", "referenced_table",
+        "target_table", "source_table", "qualified_name",
     ),
     "column": (
-        "column_name", "parent_column", "referenced_column",
+        "column_name", "parent_column", "referenced_column", "column",
     ),
     "type": ("type", "type_desc", "data_type", "referencing_type_desc"),
 }
@@ -135,6 +160,17 @@ def _restore_filter(value, opaque_catalog):
     return opaque_catalog.restore_text(value)
 
 
+def _flatten_values(value):
+    if isinstance(value, dict):
+        for item in value.values():
+            yield from _flatten_values(item)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from _flatten_values(item)
+    elif value is not None:
+        yield str(value).casefold()
+
+
 def _matches(row, filters, opaque_catalog, searchable_fields=None):
     for key, raw_value in filters.items():
         value = _restore_filter(raw_value, opaque_catalog).casefold()
@@ -142,17 +178,17 @@ def _matches(row, filters, opaque_catalog, searchable_fields=None):
             continue
         if key == "contains":
             candidates = [
-                str(row.get(field)).casefold()
+                candidate
                 for field in (searchable_fields or tuple(row))
-                if isinstance(row.get(field), str)
+                for candidate in _flatten_values(row.get(field))
             ]
             if not any(value in candidate for candidate in candidates):
                 return False
             continue
         fields = _FILTER_FIELDS[key]
         candidates = [
-            str(row.get(field)).casefold() for field in fields
-            if row.get(field) is not None
+            candidate for field in fields
+            for candidate in _flatten_values(row.get(field))
         ]
         if not any(candidate == value for candidate in candidates):
             return False
@@ -188,7 +224,59 @@ def execute_catalog_query(request, snapshot, profile=None, opaque_catalog=None):
             "data": {"complete": False, "source": "saved_database_catalog"},
         }
 
-    source_rows = catalog.get(area) or []
+    if collection in {"module_analysis", "module_projections", "module_joins", "module_references"}:
+        modules = ((snapshot or {}).get("module_analysis") or {}).get("modules") or []
+        source_rows = []
+        for module in modules:
+            if not isinstance(module, dict):
+                continue
+            base = {
+                "schema": module.get("schema"),
+                "name": module.get("name"),
+                "type_desc": module.get("type_desc"),
+            }
+            if collection == "module_analysis":
+                source_rows.append({
+                    **base,
+                    **{key: module.get(key) for key in (
+                        "definition_status", "parse_status", "statement_count",
+                        "select_count", "join_count", "tables", "columns",
+                        "functions", "projections", "join_evidence",
+                        "catalog_dependencies", "parse_error",
+                    )},
+                })
+            elif collection == "module_projections":
+                for projection in module.get("projections") or []:
+                    if isinstance(projection, dict):
+                        source_rows.append({**base, **projection})
+            elif collection == "module_joins":
+                for join in module.get("join_evidence") or []:
+                    if isinstance(join, dict):
+                        source_rows.append({**base, **join})
+            else:
+                for reference_type, field in (
+                    ("table", "tables"), ("column", "columns"),
+                    ("catalog_dependency", "catalog_dependencies"),
+                ):
+                    for reference in module.get(field) or []:
+                        if not isinstance(reference, dict):
+                            continue
+                        source_rows.append({
+                            **base,
+                            "reference_type": reference_type,
+                            "reference_name": (
+                                reference.get("qualified_name")
+                                or reference.get("name")
+                                or reference.get("object")
+                                or reference.get("column")
+                            ),
+                            "reference_schema": reference.get("schema"),
+                            "reference_database": reference.get("database"),
+                            "qualified_name": reference.get("qualified_name"),
+                            "column": reference.get("column") or reference.get("name"),
+                        })
+    else:
+        source_rows = catalog.get(area) or []
     if isinstance(source_rows, dict):
         source_rows = [source_rows]
     if not isinstance(source_rows, list):
@@ -258,6 +346,10 @@ def execute_catalog_query(request, snapshot, profile=None, opaque_catalog=None):
         "default_constraints": "مقادیر پیش‌فرض",
         "indexes": "ایندکس‌ها",
         "modules": "ماژول‌ها",
+        "module_analysis": "تحلیل ساختاری ماژول‌ها",
+        "module_projections": "خروجی‌ها و فرمول‌های ماژول‌ها",
+        "module_joins": "اتصالات ماژول‌ها",
+        "module_references": "ارجاعات ماژول‌ها",
         "triggers": "تریگرها",
         "schemas": "اسکیماها",
         "permissions": "مجوزها",
