@@ -24,6 +24,12 @@ def _profile():
         "failed_table_count": 0,
         "truncated": False,
         "deep_profile": {"pending_table_count": 0},
+        "view_profiles": [],
+        "view_identity_map": {},
+        "view_profile_summary": {
+            "total_view_count": 0, "profiled_view_count": 0,
+            "failed_view_count": 0, "truncated": False,
+        },
         "raw_values_disclosed": False,
         "tables": [],
     }
@@ -107,8 +113,19 @@ def test_catalog_cache_reuse_requires_change_tracking_for_every_user_table():
 
 def test_deep_profile_queue_must_be_complete_before_index_reuse():
     assert main._deep_profile_queue_complete({
-        "deep_profile": {"pending_table_count": 0}
+        "deep_profile": {"pending_table_count": 0},
+        "view_profile_summary": {
+            "total_view_count": 0, "profiled_view_count": 0,
+            "failed_view_count": 0, "truncated": False,
+        },
     }) is True
+    assert main._deep_profile_queue_complete({
+        "deep_profile": {"pending_table_count": 0},
+        "view_profile_summary": {
+            "total_view_count": 2, "profiled_view_count": 1,
+            "failed_view_count": 1, "truncated": True,
+        },
+    }) is False
     assert main._deep_profile_queue_complete({
         "deep_profile": {"pending_table_count": 3}
     }) is False
@@ -121,7 +138,7 @@ def test_deep_profile_queue_must_be_complete_before_index_reuse():
 def test_index_cache_requires_current_semantic_map_version():
     from app.analysis.semantic_map import VERSION
 
-    profile_version = "database_wide_profile_v17_resumable_deep_queue"
+    profile_version = "database_wide_profile_v18_view_aware_resumable_deep_queue"
     current = {
         "profile": {"method": profile_version},
         "semantic_map_version": f"{VERSION}:{profile_version}",
