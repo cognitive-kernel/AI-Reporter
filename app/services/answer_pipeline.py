@@ -105,13 +105,39 @@ class AnswerPipeline:
                 profile=profile,
                 opaque_catalog=opaque_catalog,
             )
+            catalog_answer = catalog_result["answer"]
+            catalog_claim_validation = None
+            if (
+                catalog_result["status"] == "completed"
+                and question_plan["catalog_request"]["operation"] != "count"
+                and (catalog_result.get("data") or {}).get("rows")
+            ):
+                candidate_answer = self.answer_composer.compose_catalog(
+                    self._chat_name_blind,
+                    opaque_catalog,
+                    question,
+                    self.model,
+                    catalog_result["data"],
+                )
+                catalog_claim_validation = self.claim_validator.validate(
+                    candidate_answer, catalog_result["data"]
+                )
+                if catalog_claim_validation["valid"]:
+                    catalog_answer = candidate_answer
             return {
-                "answer": catalog_result["answer"],
+                "answer": catalog_answer,
                 "sql": None,
                 "data": {
                     "catalog_query": catalog_result["data"],
                     "status": catalog_result["status"],
                     "question_plan": question_plan,
+                    "claim_validation": catalog_claim_validation,
+                    "catalog_provenance": {
+                        "snapshot_id": self.snapshot_id,
+                        "collection": catalog_result.get("collection"),
+                        "operation": catalog_result.get("operation"),
+                        "source": "saved_database_catalog",
+                    },
                 },
                 "semantic_dictionary": None,
                 "chart": None,
