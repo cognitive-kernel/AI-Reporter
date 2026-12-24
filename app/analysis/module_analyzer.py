@@ -428,7 +428,9 @@ def _declared_fk_evidence(join_evidence, foreign_keys):
         )
 
 
-def analyze_module_definitions(\n    modules, dependencies=None, foreign_keys=None, *, analyze_dynamic_sql=True,\n):
+def analyze_module_definitions(
+    modules, dependencies=None, foreign_keys=None, *, analyze_dynamic_sql=True,
+):
     """Return bounded AST evidence for each visible SQL module definition."""
     dependency_index = _dependency_index(dependencies)
     analyzed = []
