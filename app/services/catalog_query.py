@@ -58,6 +58,10 @@ COLLECTION_SPECS = {
         "schema_name", "object_name", "column_ordinal", "column_name",
         "data_type", "is_nullable", "error_number",
     )),
+"function_signatures": ("function_signatures", (
+        "schema_name", "object_name", "parameter_id", "parameter_name",
+        "data_type", "max_length", "precision", "scale", "is_output",
+    )),
     "triggers": ("triggers", (
         "parent_schema", "parent_table", "trigger_name", "is_disabled",
         "is_instead_of_trigger", "parent_class_desc",
