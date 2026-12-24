@@ -136,19 +136,22 @@ COLLECTION_SPECS = {
 _FILTER_FIELDS = {
     "schema": (
         "schema_name", "schema", "parent_schema", "referenced_schema",
-        "referencing_schema", "reference_schema",
+        "referencing_schema", "reference_schema", "tables", "columns",
+        "catalog_dependencies",
     ),
     "name": (
         "name", "table_name", "object_name", "trigger_name", "index_name",
         "constraint_name", "foreign_key_name", "sequence_name", "schema_name",
-        "alias", "referencing_object", "reference_name",
+        "alias", "referencing_object", "reference_name", "tables", "columns",
+        "catalog_dependencies",
     ),
     "table": (
         "table_name", "object_name", "parent_table", "referenced_table",
-        "target_table", "source_table", "qualified_name",
+        "target_table", "source_table", "qualified_name", "tables",
     ),
     "column": (
         "column_name", "parent_column", "referenced_column", "column",
+        "source_columns", "columns",
     ),
     "type": ("type", "type_desc", "data_type", "referencing_type_desc"),
 }
