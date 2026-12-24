@@ -78,3 +78,32 @@ def test_restore_sql_rejects_real_schema_name(snapshot):
     table_id = catalog.table_to_id[("secret_schema", "x9")]
     with pytest.raises(OpaqueCatalogError, match="Schema reference is not an opaque identifier"):
         catalog.restore_sql(f"SELECT 1 FROM secret_schema.{table_id}")
+
+
+
+def test_only_base_tables_and_views_are_queryable_opaque_objects():
+    snapshot = {
+        "catalog": {
+            "objects": [
+                {"schema_name": "dbo", "name": "p_report", "type": "P",
+                 "type_desc": "SQL_STORED_PROCEDURE"},
+                {"schema_name": "dbo", "name": "f_metric", "type": "FN",
+                 "type_desc": "SQL_SCALAR_FUNCTION"},
+            ],
+            "table_details": [{"schema_name": "dbo", "table_name": "t_data"}],
+            "view_details": [{"schema_name": "reporting", "table_name": "v_data"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "t_data", "column_name": "id"},
+                {"schema_name": "reporting", "object_name": "v_data", "column_name": "amount"},
+                {"schema_name": "dbo", "object_name": "p_report", "column_name": "output"},
+            ],
+        }
+    }
+
+    catalog = OpaqueCatalog(snapshot)
+
+    assert ("dbo", "t_data") in catalog.table_to_id
+    assert ("reporting", "v_data") in catalog.table_to_id
+    assert ("dbo", "p_report") not in catalog.table_to_id
+    assert ("dbo", "f_metric") not in catalog.table_to_id
+    assert ("dbo", "p_report", "output") not in catalog.column_to_id
