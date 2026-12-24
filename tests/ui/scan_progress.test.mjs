@@ -18,7 +18,7 @@ test('formats estimated remaining time in hours and minutes', () => {
     completed_tables: 12, total_tables: 60, hypothesis_count: 4,
     estimated_remaining_seconds: 3661,
   });
-  assert.match(value, /زمان تقریبی باقی‌مانده: ۲ ساعت و ۲ دقیقه/);
+  assert.match(value, /زمان تقریبی باقی‌مانده: ۱ ساعت و ۲ دقیقه/);
 });
 
 test('omits unavailable ETA and empty inference state', () => {
