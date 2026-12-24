@@ -120,6 +120,7 @@ docker compose up --build -d
 - `app/services/assistant.py` فقط composition root دستیار است؛ `QuestionPlanner`، `SqlPlanner`، discovery، evidence، حافظه معنایی، چت name-blind، `SqlGuard`، executor، claim validation و answer composition در اجزای مستقل قرار دارند.
 - `app/services/scan_jobs.py` چرخه عمر و اجرای jobهای اسکن را مدیریت می‌کند؛ `app/jobs/` وضعیت پایدار آن‌ها را در SQLite نگه می‌دارد.
 - `app/llm/` قرارداد provider، factory، registry، retry محدود، fallback محلی و انتخاب مدل مبتنی بر امتیاز ارزیابی‌شده را نگه می‌دارد.
+- `app/analysis/` inventory مستقل اشیای SQL Server، پروفایل آماری جدول و View، کشف روابط، بازیابی معنایی و جست‌وجوی کنترل‌شده مقادیر را نگه می‌دارد؛ metadata خروجی Procedureها و signature توابع بدون اجرای آن‌ها ثبت می‌شود.
 
 ## آزمون و ارزیابی مدل
 
