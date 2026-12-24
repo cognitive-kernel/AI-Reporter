@@ -61,6 +61,7 @@ def evaluate_case(case, prediction):
         "result_shape_match": expected_columns == actual_columns,
     }
 
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--predictions", type=Path, required=True)
