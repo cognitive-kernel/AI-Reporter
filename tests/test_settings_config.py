@@ -70,3 +70,9 @@ def test_database_profiling_budgets_reject_unbounded_values():
         Settings(_env_file=None, scan_profile_sample_rows=501)
     with pytest.raises(ValidationError):
         Settings(_env_file=None, scan_view_profile_max_seconds=901)
+
+
+def test_default_prompt_budget_uses_available_model_context_with_output_reserve():
+    settings = Settings(_env_file=None)
+    assert settings.assistant_prompt_budget_tokens == 7424
+    assert settings.assistant_prompt_budget_tokens < settings.ollama_num_ctx
