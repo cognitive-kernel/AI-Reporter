@@ -82,9 +82,24 @@ def _deep_profile_queue_complete(profile):
     if not isinstance(deep_profile, dict):
         return False
     try:
-        return int(deep_profile.get("pending_table_count")) == 0
+        deep_complete = int(deep_profile.get("pending_table_count")) == 0
     except (TypeError, ValueError):
         return False
+    if not deep_complete:
+        return False
+    view_profile = profile.get("view_profile_summary")
+    if not isinstance(view_profile, dict):
+        return False
+    try:
+        views_complete = (
+            not bool(view_profile.get("truncated"))
+            and int(view_profile.get("failed_view_count") or 0) == 0
+            and int(view_profile.get("profiled_view_count") or 0)
+            == int(view_profile.get("total_view_count") or 0)
+        )
+    except (TypeError, ValueError):
+        return False
+    return views_complete
 
 
 def _has_complete_change_tracking(snapshot):
