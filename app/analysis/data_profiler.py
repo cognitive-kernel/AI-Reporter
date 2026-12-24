@@ -520,6 +520,10 @@ class DataProfiler:
             "truncated": bool(result.get("truncated")),
             "truncation_reasons": list(result.get("truncation_reasons") or []),
             "views": view_profiles,
+            "view_identity_map": {
+                item["table_id"]: {"schema": item["schema"], "table": item["table"]}
+                for item in view_profiles
+            },
             "raw_values_disclosed": False,
             "sampling_policy": result.get("sampling_policy", {}),
         }
