@@ -24,13 +24,13 @@ async function runScanJob(startPath,targetId,body,resumeJobId=null){
    const pct=total?Math.min(100,Math.round(done*100/total)):0;
    progress.value=pct;updateState({scanProgress:{status:state.status,stage:state.stage,percent:pct}});
    const stages={queued:'در صف اجرا',resuming:'ادامه از آخرین نقطه ذخیره‌شده',starting:'شروع اسکن',catalog_inspection:'بررسی ساختار دیتابیس',constraint_validation:'بررسی قیود',data_profiling:'نمونه‌برداری و پروفایل داده‌ها',module_live_validation:'اعتبارسنجی Viewها',semantic_map_and_concept_inference:'ساخت نقشه شواهد معنایی',concept_inference:'استنتاج هدفمند مفاهیم',independent_hypothesis_validation:'آزمایش مستقل فرضیه‌ها',snapshot_persistence:'ذخیره نتیجه اسکن',business_rule_discovery:'کشف قواعد داده',profile_cache_persistence:'ذخیره پروفایل',semantic_map_cache_persistence:'ذخیره نقشه معنایی',local_index_reused:'استفاده از ایندکس محلی',completed:'اسکن تکمیل شد',failed:'اسکن ناموفق'};
-   status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+(state.current_table?' | جدول در حال بررسی: '+state.current_table:'')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
+   status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+(state.current_table?' | شیء در حال بررسی: '+state.current_table:'')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
    const checkedText=checked.slice(-150).map((name,index)=>(Math.max(1,checked.length-149)+index)+'. ✓ '+name).join('\n');
    const remainingText=remaining.slice(0,150).map((name,index)=>(done+index+1)+'. ○ '+name).join('\n');
    const inference=state.total_batches?('\n\nپیشرفت استنتاج: '+(state.completed_batches||0)+' از '+state.total_batches+' بسته | جدول‌های تحلیل‌شده: '+(state.completed_tables||0)+' از '+(state.total_tables||0)+' | فرضیه‌ها: '+(state.hypothesis_count||0)):'';
    const events=(state.events||[]).slice(-100).map((item,index)=>(index+1)+'. ['+(item.stage||'اسکن')+'] '+item.message).join('\n');
    const eventLog=events?'\n\nگزارش زنده مراحل استنتاج و اعتبارسنجی:\n'+events:'';
-   output.textContent='جدول‌های بررسی‌شده ('+checked.length+'):\n'+(checkedText||'هنوز جدولی بررسی نشده است.')+'\n\nجدول‌های باقی‌مانده ('+remaining.length+'):\n'+(remainingText||'همه جدول‌های پروفایل‌شده بررسی شده‌اند.')+inference+eventLog;
+   output.textContent='اشیای پروفایل‌شده ('+checked.length+'):\n'+(checkedText||'هنوز جدولی بررسی نشده است.')+'\n\nاشیای باقی‌مانده برای پروفایل ('+remaining.length+'):\n'+(remainingText||'پروفایل همه اشیای شناسایی‌شده تکمیل شده است.')+inference+eventLog;
    if(state.status==='succeeded'||state.status==='completed'){
     updateState({scanJob:null,scanProgress:null});try{localStorage.removeItem('ai-reporter-active-scan-job')}catch{}root.replaceChildren();renderScanResult(state.result,targetId);
     if(targetId==='scanResult')$('loadBusinessRuleCandidates').click();
