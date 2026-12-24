@@ -459,7 +459,6 @@ class DiscoveryEvidenceEngine:
     @staticmethod
     def _parse_discovery(raw):
         text = raw.strip()
-        import re
         text = re.sub(r"<think>.*?</think>", "", text, flags=re.IGNORECASE | re.DOTALL).strip()
         if text.startswith(chr(96) * 3):
             text = text.split("\n", 1)[-1].rsplit(chr(96) * 3, 1)[0].strip()
