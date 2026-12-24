@@ -20,8 +20,8 @@ FORBIDDEN_FUNCTIONS = {
     "SP_EXECUTESQL", "FN_XE_FILE_TARGET_READ_FILE", "FN_GET_AUDIT_FILE"
 }
 SCHEMA_QUALIFIED_FUNCTION_CALL = re.compile(
-    r"(?:\\[[^\\]]+\\]|[A-Za-z_][\\w$#]*)\\s*\\.\\s*"
-    r"(?:\\[[^\\]]+\\]|[A-Za-z_][\\w$#]*)\\s*\\(",
+    r"(?:\[[^\]]+\]|[A-Za-z_][\w$#]*)\s*\.\s*"
+    r"(?:\[[^\]]+\]|[A-Za-z_][\w$#]*)\s*\(",
     re.IGNORECASE,
 )
 FORBIDDEN_NODES = tuple(getattr(exp, name) for name in
