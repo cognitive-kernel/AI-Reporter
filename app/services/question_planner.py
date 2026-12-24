@@ -44,7 +44,7 @@ def build_question_plan_messages(question, context):
                 "catalog_query, semantic_discovery, stored_value_search, document_lifecycle, "
                 "data_report, or clarify. "
                 "catalog_query is for persisted database metadata such as schemas, objects, "
-                "tables, columns, keys, constraints, indexes, modules, module AST projections, "
+                "tables, columns, keys, constraints, indexes, modules, module analysis, module AST projections, "
                 "module joins, module references, triggers, dependencies "
                 "and permissions; return a catalog_request with a collection, operation, "
                 "filters and limit. Use only a collection from available_catalog_collections. "
