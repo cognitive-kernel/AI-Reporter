@@ -855,6 +855,7 @@ def test_table_profile_checkpoint_skips_completed_table_and_never_persists_raw_s
         "foreign_keys": [],
     }}
     first_connection = FakeConnection()
+    first_connection.fake_cursor.fetchmany = lambda _size: [(100,), (200,), (300,)]
     first = DataProfiler(deep_profile_max_tables=0).profile(
         first_connection,
         snapshot,
