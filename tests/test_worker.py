@@ -86,6 +86,9 @@ def test_worker_routes_registered_source_task_without_copying_password():
         "source_id": "source-2",
         "force_rebuild": True,
         "max_inference_batches": 3,
+        "resume": False,
+        "resume_concepts": False,
+        "resume_view": False,
     }
 
 
