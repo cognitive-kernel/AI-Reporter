@@ -1,5 +1,6 @@
 """Detached, restart-safe worker for long-running SQL Server scan tasks."""
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import time
 from pathlib import Path
@@ -51,13 +52,19 @@ def main():
     root = Path(__file__).resolve().parents[1]
     data_dir = root / "data"
     data_dir.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(
-        filename=data_dir / "scan-worker.log",
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)s %(message)s",
-        encoding="utf-8",
-    )
     logger = logging.getLogger("ai_reporter.scan_worker")
+    logger.setLevel(logging.INFO)
+    if not logger.handlers:
+        handler = RotatingFileHandler(
+            data_dir / "scan-worker.log",
+            maxBytes=5 * 1024 * 1024,
+            backupCount=3,
+            encoding="utf-8",
+        )
+        handler.setFormatter(logging.Formatter(
+            "%(asctime)s %(levelname)s %(message)s"
+        ))
+        logger.addHandler(handler)
     lock = _acquire_singleton_lock(data_dir / "scan-worker.lock")
     if lock is None:
         logger.info("A scan worker already owns the singleton lock.")
