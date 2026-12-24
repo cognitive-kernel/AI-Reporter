@@ -33,6 +33,11 @@ def test_database_inventory_covers_object_families_and_scan_limitations():
         "truncated": True,
         "truncation_reasons": ["deep_profile_limit_or_failure"],
         "deep_profile": {"pending_table_count": 1, "truncated": True},
+        "view_profiles": [{"table_id": "V00001"}],
+        "view_profile_summary": {
+            "total_view_count": 2, "profiled_view_count": 1,
+            "failed_view_count": 1, "truncated": True,
+        },
     }
 
     result = build_database_inventory(snapshot, profile)
@@ -46,6 +51,8 @@ def test_database_inventory_covers_object_families_and_scan_limitations():
         {"type": "V", "type_desc": "VIEW", "count": 1},
     ]
     assert result["profile_coverage"]["deep_profile"]["pending_table_count"] == 1
+    assert result["profile_coverage"]["view_profiles"]["total_views"] == 2
+    assert result["profile_coverage"]["view_profiles"]["failed_views"] == 1
     assert result["catalog_coverage"]["complete"] is False
     assert result["catalog_coverage"]["unavailable_areas"] == ["permissions"]
     assert result["raw_database_values_included"] is False
