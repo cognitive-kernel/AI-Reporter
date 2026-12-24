@@ -67,6 +67,13 @@ def apply_report_calculations(result, plan):
         not isinstance(column, str) or not column for column in source_columns
     ):
         raise ReportCalculationError("calculation_result_columns_invalid")
+    if len({column.casefold() for column in source_columns}) != len(source_columns):
+        raise ReportCalculationError("calculation_result_columns_ambiguous")
+    if any(
+        any(column not in row for column in source_columns)
+        for row in source_rows
+    ):
+        raise ReportCalculationError("calculation_result_row_shape_invalid")
     # Apply changes to copies; publish only after every step succeeds.
     rows = [dict(row) for row in source_rows]
     columns = list(source_columns)
@@ -125,12 +132,17 @@ def apply_report_calculations(result, plan):
                     warnings.append(f"{output}: denominator_is_zero")
             else:
                 quantum = Decimal(1).scaleb(-precision)
-                calculated = [
-                    None if value is None else _quantize(
-                        (value / total) * Decimal(100), quantum
-                    )
-                    for value in values
-                ]
+                try:
+                    calculated = [
+                        None if value is None else _quantize(
+                            (value / total) * Decimal(100), quantum
+                        )
+                        for value in values
+                    ]
+                except DecimalException as exc:
+                    raise ReportCalculationError(
+                        "calculation_numeric_precision_exceeded"
+                    ) from exc
             for row, value in zip(rows, calculated, strict=True):
                 row[output] = value
 
