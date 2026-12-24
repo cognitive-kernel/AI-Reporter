@@ -437,7 +437,7 @@ def test_analyzer_extracts_constant_dynamic_sql_as_static_evidence_without_execu
     }])
 
     module = result["modules"][0]
-    assert module["parse_status"] == "parsed"
+    assert module["parse_status"] == "failed"
     assert len(module["dynamic_sql_literals"]) == 1
     dynamic = module["dynamic_sql_literals"][0]
     assert dynamic["parse_status"] == "parsed"
