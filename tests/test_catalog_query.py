@@ -129,3 +129,95 @@ def test_catalog_lists_function_signatures_and_return_types():
     )
     assert result["data"]["rows"][0]["parameter_id"] == 0
     assert result["data"]["rows"][0]["data_type"] == "decimal"
+
+
+
+def test_catalog_exposes_static_module_projection_and_join_analysis():
+    snapshot = {
+        "catalog": {},
+        "unavailable": [],
+        "module_analysis": {
+            "modules": [{
+                "schema": "dbo",
+                "name": "p_report",
+                "type_desc": "SQL_STORED_PROCEDURE",
+                "definition_status": "visible",
+                "parse_status": "parsed",
+                "statement_count": 1,
+                "select_count": 1,
+                "join_count": 1,
+                "tables": [{
+                    "name": "Orders",
+                    "schema": "dbo",
+                    "qualified_name": "dbo.Orders",
+                }],
+                "columns": [{
+                    "name": "Amount",
+                    "table": "Orders",
+                    "schema": "dbo",
+                }],
+                "projections": [{
+                    "select_id": "select:1",
+                    "alias": "Total",
+                    "expression": "SUM([Amount])",
+                    "expression_facts": {
+                        "aggregate_functions": ["SUM"],
+                        "business_meaning_validated": False,
+                    },
+                    "source_tables": ["dbo.Orders"],
+                    "source_columns": [{
+                        "column": "Amount",
+                        "source_table": "dbo.Orders",
+                        "status": "resolved",
+                    }],
+                    "join_path": [],
+                    "lineage_status": "resolved",
+                }],
+                "join_evidence": [{
+                    "select_id": "select:1",
+                    "join_index": 0,
+                    "join_type": "INNER",
+                    "target_table": "dbo.Customers",
+                    "target_alias": "c",
+                    "condition": "[o].[CustomerId] = [c].[Id]",
+                    "relationship_validated": False,
+                    "cardinality_validated": False,
+                }],
+                "catalog_dependencies": [],
+                "parse_error": None,
+            }],
+        },
+    }
+
+    projections = execute_catalog_query(
+        {
+            "collection": "module_projections",
+            "operation": "list",
+            "filters": {"schema": "dbo", "column": "Amount"},
+            "limit": 10,
+        },
+        snapshot,
+    )
+    joins = execute_catalog_query(
+        {
+            "collection": "module_joins",
+            "operation": "list",
+            "filters": {"table": "dbo.Customers"},
+            "limit": 10,
+        },
+        snapshot,
+    )
+    modules = execute_catalog_query(
+        {
+            "collection": "module_analysis",
+            "operation": "describe",
+            "filters": {"name": "p_report"},
+            "limit": 10,
+        },
+        snapshot,
+    )
+
+    assert projections["data"]["rows"][0]["expression"] == "SUM([Amount])"
+    assert projections["data"]["rows"][0]["expression_facts"]["business_meaning_validated"] is False
+    assert joins["data"]["rows"][0]["relationship_validated"] is False
+    assert modules["data"]["rows"][0]["parse_status"] == "parsed"
