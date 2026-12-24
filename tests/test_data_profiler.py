@@ -804,3 +804,29 @@ def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones()
 
 def test_deep_profile_table_checkpoint_keys_do_not_collide_on_dotted_identifiers():
     assert deep_profile_table_key("a.b", "c") != deep_profile_table_key("a", "b.c")
+
+
+
+def test_profiles_views_in_a_separate_identity_namespace():
+    connection = FakeConnection()
+    snapshot = {"catalog": {
+        "view_details": [{"schema_name": "reporting", "table_name": "opaque_view"}],
+        "columns": [
+            {"schema_name": "reporting", "object_name": "opaque_view",
+             "column_name": "created", "data_type": "datetime2"},
+            {"schema_name": "reporting", "object_name": "opaque_view",
+             "column_name": "amount", "data_type": "decimal"},
+            {"schema_name": "reporting", "object_name": "opaque_view",
+             "column_name": "secret", "data_type": "nvarchar"},
+        ],
+        "foreign_keys": [],
+    }}
+
+    result = DataProfiler().profile_views(connection, snapshot)
+
+    assert result["total_view_count"] == 1
+    assert result["profiled_view_count"] == 1
+    assert result["views"][0]["table_id"] == "V00001"
+    assert result["views"][0]["object_type"] == "VIEW"
+    assert result["raw_values_disclosed"] is False
+    assert "private-value" not in repr(result)
