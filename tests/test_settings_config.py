@@ -46,3 +46,27 @@ def test_encrypted_vault_master_key_requires_exactly_32_decoded_bytes():
 def test_encrypted_vault_master_key_rejects_non_base64_characters():
     with pytest.raises(ValidationError, match="valid URL-safe base64"):
         Settings(_env_file=None, app_credentials_master_key="A" * 40 + "!")
+
+
+
+def test_database_profiling_depth_and_time_budgets_are_configurable():
+    settings = Settings(
+        _env_file=None,
+        scan_profile_sample_rows=64,
+        scan_profile_max_seconds=600,
+        scan_deep_profile_sample_rows=512,
+        scan_deep_profile_max_seconds=120,
+        scan_view_profile_max_seconds=180,
+    )
+    assert settings.scan_profile_sample_rows == 64
+    assert settings.scan_profile_max_seconds == 600
+    assert settings.scan_deep_profile_sample_rows == 512
+    assert settings.scan_deep_profile_max_seconds == 120
+    assert settings.scan_view_profile_max_seconds == 180
+
+
+def test_database_profiling_budgets_reject_unbounded_values():
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, scan_profile_sample_rows=501)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, scan_view_profile_max_seconds=901)
