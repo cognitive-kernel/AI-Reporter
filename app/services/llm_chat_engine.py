@@ -68,7 +68,7 @@ class LLMChatEngine:
             max(64, provider_context // 4),
         )
         kwargs["max_output_tokens"] = output_budget
-        input_budget = min(self.prompt_budget_tokens, provider_context - output_budget - 256)
+        input_budget = min(int(getattr(self, "prompt_budget_tokens", 6144)), provider_context - output_budget - 256)
         if estimated_tokens > input_budget:
             observe_context_budget_rejection()
             raise AssistantError(
