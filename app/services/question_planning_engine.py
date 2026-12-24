@@ -109,7 +109,7 @@ class QuestionPlanningEngine:
             self.model,
             messages,
             response_format="json",
-            max_output_tokens=512,
+            max_output_tokens=256,
         )
         try:
             return parse_question_plan(self._parse_json_object(raw))
@@ -134,7 +134,7 @@ class QuestionPlanningEngine:
                 self.model,
                 repair_messages,
                 response_format="json",
-                max_output_tokens=512,
+                max_output_tokens=256,
             )
             return parse_question_plan(self._parse_json_object(repaired))
 
