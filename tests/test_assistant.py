@@ -1587,7 +1587,6 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
         ),
         json.dumps({"terms": ["لوله", "pipe"]}),
     ])
-    monkeypatch.setattr(assistant_module, "OllamaClient", FakeOllama)
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
         assert "[dbo].[OpaqueData]" in sql
@@ -1841,7 +1840,7 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
             "row_count": 1, "truncated": False,
         }
 
-    monkeypatch.setattr(assistant_module, "execute_select", fake_execute)
+    monkeypatch.setattr(assistant_module.SqlExecutor, "execute", lambda self, connection, sql, *, max_rows, timeout, parameters=None: fake_execute(connection, sql, max_rows, timeout, parameters))
     sql = (
         "SELECT SUM(UnitPrice * Quantity) AS Total "
         "FROM dbo.OrderLine WHERE Status = ?"
@@ -1984,8 +1983,8 @@ def test_assistant_blocks_missing_required_filter_after_semantic_rule_preflight(
 
     executed = []
     monkeypatch.setattr(
-        assistant_module, "execute_select",
-        lambda *args, **kwargs: executed.append((args, kwargs)),
+        assistant_module.SqlExecutor, "execute",
+        lambda self, connection, sql, **kwargs: executed.append(((connection, sql), kwargs)),
     )
     intent = json.dumps({
         "rules": [{
