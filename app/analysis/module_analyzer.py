@@ -11,7 +11,7 @@ from sqlglot import exp
 
 
 _DYNAMIC_SQL_LITERAL = re.compile(
-    r"\\b(?:EXEC(?:UTE)?\\s*(?:\\(\\s*)?|sp_executesql\\s+)"
+    r"\b(?:EXEC(?:UTE)?\s*(?:\(\s*)?|sp_executesql\s+)"
     r"(?:N)?'((?:''|[^'])*)'",
     re.IGNORECASE | re.DOTALL,
 )
@@ -25,8 +25,8 @@ def _extract_dynamic_sql_literals(definition):
         before = (definition or "")[max(0, match.start() - 24):match.start()]
         after = (definition or "")[match.end():match.end() + 24]
         is_partial = bool(
-            re.search(r"\\+\\s*$", before)
-            or re.match(r"\\s*\\+", after)
+            re.search(r"\+\s*$", before)
+            or re.match(r"\s*\+", after)
         )
         extracted.append((sql_text, not is_partial))
     return extracted
