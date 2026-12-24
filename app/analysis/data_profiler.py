@@ -474,6 +474,7 @@ class DataProfiler:
     def profile_views(
         self, connection, snapshot, progress_callback=None, checkpoint_load=None,
         checkpoint_save=None, queue_callback=None, fingerprint_context=None,
+        table_checkpoint_load=None, table_checkpoint_save=None,
     ):
         """Profile SQL Server views separately from base tables.
 
@@ -507,6 +508,8 @@ class DataProfiler:
             checkpoint_save=checkpoint_save,
             queue_callback=queue_callback,
             fingerprint_context=fingerprint_context,
+            table_checkpoint_load=table_checkpoint_load,
+            table_checkpoint_save=table_checkpoint_save,
         )
         view_profiles = []
         for item in result.get("tables", []):
@@ -581,7 +584,8 @@ class DataProfiler:
     def profile(
         self, connection, snapshot, progress_callback=None, table_keys=None,
         checkpoint_load=None, checkpoint_save=None, queue_callback=None,
-        fingerprint_context=None,
+        fingerprint_context=None, table_checkpoint_load=None,
+        table_checkpoint_save=None,
     ):
         """Profile the full catalog or exact schema/table identities.
 
@@ -655,6 +659,58 @@ class DataProfiler:
                 processed_table_count = table_index
                 schema = str(table.get("schema_name") or "")
                 name = str(table.get("table_name") or "")
+                table_columns = by_table.get((schema.casefold(), name.casefold()), [])
+                if not schema or not name:
+                    continue
+
+                checkpoint_key = json.dumps(
+                    [schema.casefold(), name.casefold()], ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                checkpoint_fingerprint = hashlib.sha256(json.dumps({
+                    "profiler_version": self.VERSION,
+                    "schema": schema.casefold(),
+                    "table": name.casefold(),
+                    "columns": [
+                        {
+                            "name": item.get("column_name"),
+                            "type": item.get("data_type"),
+                            "nullable": item.get("is_nullable"),
+                            "identity": item.get("is_identity"),
+                        }
+                        for item in table_columns
+                    ],
+                    "sample_rows": self.sample_rows,
+                    "max_columns": self.max_columns,
+                    "object_type": table.get("type_desc") or "USER_TABLE",
+                }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+                cached = (
+                    table_checkpoint_load(checkpoint_key, checkpoint_fingerprint)
+                    if table_checkpoint_load else None
+                )
+                if isinstance(cached, dict) and isinstance(cached.get("profile"), dict):
+                    cached_profile = dict(cached["profile"])
+                    cached_profile["table_id"] = f"T{table_index:05d}"
+                    profiles.append(cached_profile)
+                    for sample_set in cached.get("sample_value_sets") or []:
+                        if isinstance(sample_set, dict):
+                            restored_sample = dict(sample_set)
+                            restored_sample["table_id"] = f"T{table_index:05d}"
+                            sample_value_sets.append(restored_sample)
+                    failures.extend(
+                        item for item in (cached.get("failures") or [])
+                        if isinstance(item, dict)
+                    )
+                    if progress_callback:
+                        progress_callback({
+                            "stage": "data_profiling",
+                            "completed_table": f"{schema}.{name}",
+                            "processed_tables": processed_index,
+                            "total_tables": len(selected),
+                            "event_type": "checkpoint_reused",
+                        })
+                    continue
+
                 if progress_callback:
                     progress_callback({
                         "stage": "data_profiling",
@@ -662,10 +718,8 @@ class DataProfiler:
                         "processed_tables": processed_index,
                         "total_tables": len(selected),
                     })
-                table_columns = by_table.get((schema.casefold(), name.casefold()), [])
-                if not schema or not name:
-                    continue
-
+                table_sample_value_sets = []
+                table_failures = []
                 eligible = [
                     col for col in table_columns
                     if str(col.get("data_type") or "").casefold() not in self.excluded_types
@@ -706,17 +760,19 @@ class DataProfiler:
                                     raw_values.setdefault(signature, value)
                             if family and len(signatures) >= 3:
                                 if len(sample_value_sets) < MAX_RELATIONSHIP_COLUMNS:
-                                    sample_value_sets.append({
-                                    "table_id": f"T{table_index:05d}",
-                                    "schema": schema, "table": name,
-                                    "column": str(col["column_name"]),
-                                    "data_type": data_type, "type_family": family,
-                                    "values": signatures,
-                                    "raw_values": raw_values,
-                                    "distinct_ratio": (
-                                        len(signatures) / len(non_null) if non_null else 0
-                                    ),
-                                    })
+                                    sample_set = {
+                                        "table_id": f"T{table_index:05d}",
+                                        "schema": schema, "table": name,
+                                        "column": str(col["column_name"]),
+                                        "data_type": data_type, "type_family": family,
+                                        "values": signatures,
+                                        "raw_values": raw_values,
+                                        "distinct_ratio": (
+                                            len(signatures) / len(non_null) if non_null else 0
+                                        ),
+                                    }
+                                    sample_value_sets.append(sample_set)
+                                    table_sample_value_sets.append(sample_set)
                                 else:
                                     relationship_sampling_truncated = True
                             from app.analysis.semantic_columns import classify_column
@@ -739,16 +795,16 @@ class DataProfiler:
                                 ),
                             })
                     except Exception as exc:
-                        failures.append({
+                        failure = {
                             "schema": schema, "table": name,
                             "error": type(exc).__name__,
-                        })
+                        }
+                        failures.append(failure)
+                        table_failures.append(failure)
 
-                if progress_callback:
-                    progress_callback({"stage": "data_profiling", "completed_table": f"{schema}.{name}", "processed_tables": processed_index, "total_tables": len(selected)})
                 relationship_count = links[(schema.casefold(), name.casefold())]
                 row_estimate = table.get("approximate_row_count")
-                profiles.append({
+                profile_item = {
                     "table_id": f"T{table_index:05d}",
                     "object_type": "USER_TABLE",
                     "schema": schema,
@@ -759,12 +815,23 @@ class DataProfiler:
                     "approximate_row_count": row_estimate,
                     "relationship_count": relationship_count,
                     "columns": value_profiles,
-                    "profiling_error": any(
-                        item["schema"] == schema and item["table"] == name
-                        for item in failures
-                    ),
+                    "profiling_error": bool(table_failures),
                     "column_profile_truncated": total_eligible_columns > len(eligible),
-                })
+                }
+                profiles.append(profile_item)
+                if table_checkpoint_save:
+                    table_checkpoint_save(checkpoint_key, checkpoint_fingerprint, {
+                        "profile": profile_item,
+                        "sample_value_sets": table_sample_value_sets,
+                        "failures": table_failures,
+                    })
+                if progress_callback:
+                    progress_callback({
+                        "stage": "data_profiling",
+                        "completed_table": f"{schema}.{name}",
+                        "processed_tables": processed_index,
+                        "total_tables": len(selected),
+                    })
         finally:
             if cursor is not None:
                 cursor.close()
