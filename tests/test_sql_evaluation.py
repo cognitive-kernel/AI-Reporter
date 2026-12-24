@@ -43,7 +43,7 @@ def test_sql_evaluation_does_not_count_function_names_inside_literals_or_comment
     result = evaluate_case(
         case,
         {
-            "sql": "SELECT 'SUM(Amount)' AS [note] -- COUNT(*)\\n",
+            "sql": "SELECT 'SUM(Amount)' AS [note] -- COUNT(*)" + "\n",
             "result_columns": ["note"],
         },
     )
