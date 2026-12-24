@@ -638,7 +638,7 @@ def test_truncated_multi_table_inference_splits_into_smaller_checkpointed_childr
             self.table_calls = []
 
         def chat_with_metadata(self, model, messages, **kwargs):
-            payload = json.loads(messages[-1]["content"])
+            payload = json.loads(messages[1]["content"])
             table_ids = [item["table_id"] for item in payload["evidence"]["tables"]]
             self.table_calls.append(tuple(table_ids))
             if len(table_ids) > 1:
@@ -696,7 +696,7 @@ def test_adaptive_split_resume_reuses_completed_child_after_sibling_failure():
             self.calls_by_table = {}
 
         def chat_with_metadata(self, model, messages, **kwargs):
-            payload = json.loads(messages[-1]["content"])
+            payload = json.loads(messages[1]["content"])
             table_ids = tuple(item["table_id"] for item in payload["evidence"]["tables"])
             if len(table_ids) > 1:
                 return {
