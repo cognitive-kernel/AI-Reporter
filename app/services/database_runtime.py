@@ -648,6 +648,24 @@ def build_database_handlers(
             profile, incremental_plan = _profile_database_incrementally(
                 connection, snapshot, source_identity, force_rebuild=request.force_rebuild,
             )
+            scan_stage = "view_data_profiling"
+            _scan_progress({"stage": scan_stage, "status": "running"})
+            view_profiler = DataProfiler(
+                query_timeout_seconds=settings.sql_query_timeout_seconds,
+                max_elapsed_seconds=45,
+                deep_profile_max_tables=500,
+                deep_profile_max_columns=40,
+                deep_sample_rows=32,
+                deep_profile_max_elapsed_seconds=10,
+            )
+            view_profile = view_profiler.profile_views(
+                connection, snapshot, progress_callback=_scan_progress,
+            )
+            profile["view_profiles"] = view_profile.get("views", [])
+            profile["view_profile_summary"] = {
+                key: value for key, value in view_profile.items()
+                if key not in {"views", "sampling_policy"}
+            }
             from app.sqlserver.module_validation import validate_view_definitions
             scan_stage = "module_live_validation"
             _scan_progress({"stage": scan_stage, "status": "running"})
