@@ -1535,7 +1535,6 @@ def test_assistant_executes_exact_user_confirmed_formula_for_current_database(tm
 
 
 def test_value_location_question_scans_live_data_instead_of_table_names(monkeypatch):
-    from app.services import assistant as assistant_module
     from app.analysis import live_data_search
 
     profile = {
