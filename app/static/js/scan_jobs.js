@@ -27,7 +27,7 @@ async function runScanJob(startPath,targetId,body,resumeJobId=null){
    status.textContent=(stages[state.stage]||state.stage||'در حال اجرا')+(state.current_table?' | شیء در حال بررسی: '+state.current_table:'')+' | بررسی‌شده: '+done.toLocaleString('fa-IR')+' | باقی‌مانده: '+remaining.length.toLocaleString('fa-IR')+' | پیشرفت پروفایل: '+pct.toLocaleString('fa-IR')+'٪';
    const checkedText=checked.slice(-150).map((name,index)=>(Math.max(1,checked.length-149)+index)+'. ✓ '+name).join('\n');
    const remainingText=remaining.slice(0,150).map((name,index)=>(done+index+1)+'. ○ '+name).join('\n');
-   const inference=state.total_batches?('\n\nپیشرفت استنتاج: '+(state.completed_batches||0)+' از '+state.total_batches+' بسته | جدول‌های تحلیل‌شده: '+(state.completed_tables||0)+' از '+(state.total_tables||0)+' | فرضیه‌ها: '+(state.hypothesis_count||0)):'';
+   const inference=state.total_batches?('\n\nبسته‌های پردازش‌شده: '+(state.completed_batches||0)+' از '+state.total_batches+' بسته | جدول‌های پردازش‌شده: '+(state.completed_tables||0)+' از '+(state.total_tables||0)+' | فرضیه‌ها: '+(state.hypothesis_count||0)):'';
    const events=(state.events||[]).slice(-100).map((item,index)=>(index+1)+'. ['+(item.stage||'اسکن')+'] '+item.message).join('\n');
    const eventLog=events?'\n\nگزارش زنده مراحل استنتاج و اعتبارسنجی:\n'+events:'';
    output.textContent='اشیای پروفایل‌شده ('+checked.length+'):\n'+(checkedText||'هنوز جدولی بررسی نشده است.')+'\n\nاشیای باقی‌مانده برای پروفایل ('+remaining.length+'):\n'+(remainingText||'پروفایل همه اشیای شناسایی‌شده تکمیل شده است.')+inference+eventLog;
