@@ -17,8 +17,26 @@ CONTEXT = {
     "catalog_summary": {"table_count": 8, "relationship_count": 7},
     "catalog_area_counts": {"tables": 8, "columns": 34, "foreign_keys": 7},
     "available_catalog_collections": [
-        "tables", "columns", "primary_keys", "foreign_keys", "relationships"
+        "tables", "views", "objects", "columns", "primary_keys", "foreign_keys",
+        "relationships", "schemas", "dependencies", "procedure_result_columns",
+        "function_signatures",
     ],
+    "database_inventory": {
+        "object_inventory": {
+            "total_objects": 40, "schemas": 5, "tables": 8, "views": 3,
+            "procedures": 4, "functions": 5, "triggers": 2,
+            "types": [
+                {"type": "U", "type_desc": "USER_TABLE", "count": 8},
+                {"type": "V", "type_desc": "VIEW", "count": 3},
+                {"type": "P", "type_desc": "SQL_STORED_PROCEDURE", "count": 4},
+            ],
+        },
+        "profile_coverage": {
+            "total_tables": 8, "profiled_tables": 8,
+            "view_profiles": {"total_views": 3, "profiled_views": 3, "complete": True},
+        },
+        "catalog_coverage": {"complete": True, "unavailable_areas": []},
+    },
     "schema_context": {
         "tables": [
             {"table_id": "t_customer", "role": "customer", "columns": ["customer_id", "name", "city"]},
@@ -26,6 +44,9 @@ CONTEXT = {
             {"table_id": "t_invoice", "role": "invoice", "columns": ["invoice_id", "order_id", "amount", "paid_amount"]},
             {"table_id": "t_product", "role": "product", "columns": ["product_id", "code", "name"]},
             {"table_id": "t_movement", "role": "inventory_movement", "columns": ["movement_id", "product_id", "quantity", "created_at"]},
+        ],
+        "views": [
+            {"object_type": "VIEW", "view_id": "v_summary", "columns": ["period", "amount"]},
         ],
         "relationships": [
             {"from": "t_order.customer_id", "to": "t_customer.customer_id"},
@@ -72,16 +93,24 @@ def main():
             plan = parse_question_plan(json.loads(raw))
             action_ok = plan["action"] == case["expected_action"]
             operation_ok = plan["semantic_operation"] == case["expected_operation"]
+            expected_collection = case.get("expected_catalog_collection")
+            actual_collection = (plan.get("catalog_request") or {}).get("collection")
+            collection_ok = (
+                expected_collection is None or actual_collection == expected_collection
+            )
             rows.append({
                 **case, "actual_action": plan["action"],
                 "actual_operation": plan["semantic_operation"],
+                "actual_catalog_collection": actual_collection,
                 "action_correct": action_ok, "operation_correct": operation_ok,
-                "correct": action_ok and operation_ok, "error": None,
+                "catalog_collection_correct": collection_ok,
+                "correct": action_ok and operation_ok and collection_ok, "error": None,
             })
         except Exception as exc:
             rows.append({
                 **case, "actual_action": None, "actual_operation": None,
                 "action_correct": False, "operation_correct": False,
+                "catalog_collection_correct": False,
                 "correct": False, "error": type(exc).__name__,
             })
     total = len(rows)
@@ -90,6 +119,13 @@ def main():
         "total": total,
         "action_accuracy": sum(row["action_correct"] for row in rows) / total if total else 0,
         "operation_accuracy": sum(row["operation_correct"] for row in rows) / total if total else 0,
+        "catalog_collection_accuracy": (
+            sum(
+                row["catalog_collection_correct"] for row in rows
+                if row.get("expected_catalog_collection")
+            ) / sum(1 for row in rows if row.get("expected_catalog_collection"))
+            if any(row.get("expected_catalog_collection") for row in rows) else 1.0
+        ),
         "exact_accuracy": sum(row["correct"] for row in rows) / total if total else 0,
         "failures": [row for row in rows if not row["correct"]],
     }
@@ -105,6 +141,7 @@ def main():
                     "question_planning_exact": report["exact_accuracy"],
                     "action_routing": report["action_accuracy"],
                     "semantic_operation": report["operation_accuracy"],
+                    "catalog_collection_selection": report["catalog_collection_accuracy"],
                 },
                 "required_ram_gb": args.required_ram_gb,
                 "required_vram_gb": args.required_vram_gb,
