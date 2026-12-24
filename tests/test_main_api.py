@@ -20,7 +20,7 @@ def test_home_serves_local_ui(client):
     assert "saveSemanticCorrection" in response.text
     assert "loadBusinessRuleCandidates" in response.text
     assert "بررسی فرضیه‌های قواعد تجاری" in response.text
-    assert "پروفایل و شناخت معنایی" in response.text
+    assert "بارگذاری ایندکس محلی / اسکن اولیه" in response.text
     assert "/api/database/profile" in response.text
 
 
@@ -44,7 +44,7 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     monkeypatch.setattr(main, "validate_database_constraints", lambda connection, snapshot, timeout: {
         "method": "test", "results": [], "raw_values_disclosed": False
     })
-    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot: {
+    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot, **kwargs: {
         "method": main.DataProfiler.VERSION, "indexed_table_count": 0,
         "profiled_table_count": 0, "failed_table_count": 0,
         "truncated": False, "raw_values_disclosed": False, "tables": [],
