@@ -1,5 +1,5 @@
 """Bounded deterministic calculations over SQL result rows; never executes model code."""
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP
 import re
 
 
@@ -21,6 +21,13 @@ def _decimal(value):
     except (InvalidOperation, ValueError):
         return None
     return number if number.is_finite() else None
+
+
+def _quantize(value, quantum):
+    try:
+        return value.quantize(quantum, rounding=ROUND_HALF_UP)
+    except DecimalException as exc:
+        raise ReportCalculationError("calculation_numeric_precision_exceeded") from exc
 
 
 def _column_name(raw, available):
@@ -48,12 +55,21 @@ def apply_report_calculations(result, plan):
     if not isinstance(steps, list) or not 1 <= len(steps) <= _MAX_STEPS:
         raise ReportCalculationError("calculation_step_count_invalid")
 
-    rows = result.get("rows") or []
-    columns = list(result.get("columns") or [])
-    if not isinstance(rows, list) or len(rows) > _MAX_ROWS:
+    if not isinstance(result, dict):
+        raise ReportCalculationError("calculation_result_invalid")
+    source_rows = result.get("rows") or []
+    source_columns = result.get("columns") or []
+    if not isinstance(source_rows, list) or len(source_rows) > _MAX_ROWS:
         raise ReportCalculationError("calculation_row_limit_exceeded")
-    if any(not isinstance(row, dict) for row in rows):
+    if any(not isinstance(row, dict) for row in source_rows):
         raise ReportCalculationError("calculation_result_rows_invalid")
+    if not isinstance(source_columns, list) or any(
+        not isinstance(column, str) or not column for column in source_columns
+    ):
+        raise ReportCalculationError("calculation_result_columns_invalid")
+    # Apply changes to copies; publish only after every step succeeds.
+    rows = [dict(row) for row in source_rows]
+    columns = list(source_columns)
 
     normalized_steps = []
     warnings = []
@@ -99,7 +115,10 @@ def apply_report_calculations(result, plan):
             if any(raw is not None and value is None
                    for raw, value in zip(raw_values, values, strict=True)):
                 raise ReportCalculationError("percent_of_total_requires_numeric_column")
-            total = sum((value for value in values if value is not None), Decimal(0))
+            try:
+                total = sum((value for value in values if value is not None), Decimal(0))
+            except DecimalException as exc:
+                raise ReportCalculationError("calculation_numeric_precision_exceeded") from exc
             if total == 0:
                 calculated = [None for _ in values]
                 if any(value is not None for value in values):
@@ -107,9 +126,9 @@ def apply_report_calculations(result, plan):
             else:
                 quantum = Decimal(1).scaleb(-precision)
                 calculated = [
-                    None if value is None else (
-                        (value / total) * Decimal(100)
-                    ).quantize(quantum, rounding=ROUND_HALF_UP)
+                    None if value is None else _quantize(
+                        (value / total) * Decimal(100), quantum
+                    )
                     for value in values
                 ]
             for row, value in zip(rows, calculated, strict=True):
@@ -150,8 +169,7 @@ def apply_report_calculations(result, plan):
             quantum = Decimal(1).scaleb(-precision)
             for row, value in zip(rows, values, strict=True):
                 row[output] = (
-                    value.quantize(quantum, rounding=ROUND_HALF_UP)
-                    if value is not None else None
+                    _quantize(value, quantum) if value is not None else None
                 )
 
         columns.append(output)
