@@ -76,7 +76,10 @@ class AnswerComposer:
         original_rows = list(prompt_result.get("rows") or [])
         prompt_result["rows"] = original_rows[:30]
         prompt_result["prompt_rows_included"] = len(prompt_result["rows"])
-        prompt_result["prompt_rows_truncated"] = len(original_rows) > 30
+        prompt_result["prompt_rows_truncated"] = (
+            bool(prompt_result.get("prompt_rows_truncated"))
+            or len(original_rows) > 30
+        )
         summary = chat(opaque_catalog, question, model, [
             {"role": "system", "content": (
                 "Explain the user's question using only the supplied saved SQL Server catalog "
@@ -91,7 +94,7 @@ class AnswerComposer:
             )},
             {"role": "user", "content": (
                 f"Question: {question}\\nSaved catalog result JSON: "
-                f"{json.dumps(result, ensure_ascii=False, default=str)[:20000]}"
+                f"{json.dumps(prompt_result, ensure_ascii=False, default=str)[:20000]}"
             )},
         ], max_output_tokens=384)
         return opaque_catalog.restore_text(summary)
