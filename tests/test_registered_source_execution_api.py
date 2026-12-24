@@ -55,7 +55,6 @@ def setup_registered_source_api(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "store", store)
     monkeypatch.setattr(main.app.state, "sources", registry)
     monkeypatch.setattr(main.app.state, "source_credentials", vault)
-    monkeypatch.setattr(main.app.state, "store", store)
     client = TestClient(main.app)
     response = client.post("/api/sources", json=source_payload())
     assert response.status_code == 201
