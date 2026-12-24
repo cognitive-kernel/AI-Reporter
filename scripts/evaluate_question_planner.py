@@ -25,6 +25,7 @@ CONTEXT = {
         "object_inventory": {
             "total_objects": 40, "schemas": 5, "tables": 8, "views": 3,
             "procedures": 4, "functions": 5, "triggers": 2,
+            "procedure_result_columns": 7, "function_signature_rows": 8,
             "types": [
                 {"type": "U", "type_desc": "USER_TABLE", "count": 8},
                 {"type": "V", "type_desc": "VIEW", "count": 3},
