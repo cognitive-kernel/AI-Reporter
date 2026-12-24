@@ -73,7 +73,10 @@ class AnswerComposer:
     ) -> str:
         """Explain saved SQL Server metadata without claiming business semantics."""
         prompt_result = dict(result or {})
-        prompt_result["rows"] = list(prompt_result.get("rows") or [])[:30]
+        original_rows = list(prompt_result.get("rows") or [])
+        prompt_result["rows"] = original_rows[:30]
+        prompt_result["prompt_rows_included"] = len(prompt_result["rows"])
+        prompt_result["prompt_rows_truncated"] = len(original_rows) > 30
         summary = chat(opaque_catalog, question, model, [
             {"role": "system", "content": (
                 "Explain the user's question using only the supplied saved SQL Server catalog "
