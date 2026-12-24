@@ -11,6 +11,7 @@ import time
 from pathlib import Path
 
 from app.config import get_settings
+from app.jobs.worker_lock import WorkerLock
 
 
 logger = logging.getLogger("ai_reporter.worker")
@@ -21,49 +22,6 @@ def _stop_worker(_signum, _frame):
     global _STOP
     _STOP = True
 
-
-class WorkerLock:
-    """Cross-platform process lock; only one worker may claim jobs for a local SQLite DB."""
-
-    def __init__(self, path: Path):
-        self.path = path
-        self.handle = None
-
-    def acquire(self) -> bool:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.handle = self.path.open("a+b")
-        self.handle.seek(0, os.SEEK_END)
-        if self.handle.tell() == 0:
-            self.handle.write(b"0")
-            self.handle.flush()
-        self.handle.seek(0)
-        try:
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(self.handle.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(self.handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return True
-        except OSError:
-            self.handle.close()
-            self.handle = None
-            return False
-
-    def release(self):
-        if self.handle is None:
-            return
-        try:
-            self.handle.seek(0)
-            if os.name == "nt":
-                import msvcrt
-                msvcrt.locking(self.handle.fileno(), msvcrt.LK_UNLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(self.handle.fileno(), fcntl.LOCK_UN)
-        finally:
-            self.handle.close()
-            self.handle = None
 
 
 def _build_runner(job, app, default_credentials):
