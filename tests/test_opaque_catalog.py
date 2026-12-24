@@ -121,3 +121,60 @@ def test_only_base_tables_and_views_are_queryable_opaque_objects():
     assert opaque_procedure != "p_report"
     with pytest.raises(OpaqueCatalogError, match="missing or has an ambiguous schema"):
         catalog.restore_sql(f"SELECT 1 FROM {opaque_procedure}")
+
+
+
+def test_module_ast_external_identifiers_are_opaque_to_model_context():
+    snapshot = {
+        "catalog": {
+            "objects": [],
+            "columns": [],
+            "database": {"name": "LocalDb"},
+        },
+        "module_analysis": {
+            "modules": [{
+                "schema": "dbo",
+                "name": "p_cross_database_report",
+                "tables": [{
+                    "schema": "external_schema",
+                    "database": "ExternalDb",
+                    "name": "ExternalLedger",
+                    "qualified_name": "ExternalDb.external_schema.ExternalLedger",
+                }],
+                "columns": [{
+                    "schema": "external_schema",
+                    "database": "ExternalDb",
+                    "table": "ExternalLedger",
+                    "name": "PrivateCustomerId",
+                }],
+                "projections": [{
+                    "alias": "PrivateAmount",
+                    "expression": "SUM([ExternalLedger].[PrivateAmount])",
+                    "source_columns": [{
+                        "schema": "external_schema",
+                        "database": "ExternalDb",
+                        "table": "ExternalLedger",
+                        "column": "PrivateAmount",
+                    }],
+                }],
+                "join_evidence": [{
+                    "target_table": "ExternalDb.external_schema.ExternalLedger",
+                    "target_alias": "ledger",
+                    "condition": "[ledger].[PrivateCustomerId] = [x].[Id]",
+                }],
+                "catalog_dependencies": [],
+            }],
+        },
+    }
+
+    catalog = OpaqueCatalog(snapshot)
+    masked = catalog.anonymize(
+        "ExternalDb external_schema ExternalLedger PrivateCustomerId PrivateAmount"
+    )
+
+    assert "ExternalDb" not in masked
+    assert "external_schema" not in masked
+    assert "ExternalLedger" not in masked
+    assert "PrivateCustomerId" not in masked
+    assert "PrivateAmount" not in masked
+    assert "ExternalDb" in catalog.restore_text(masked)
