@@ -21,6 +21,7 @@ def test_observability_exposes_low_cardinality_operational_metrics():
     assert after["sql_repairs_attempted_total"] == before["sql_repairs_attempted_total"] + 1
     assert after["sql_repairs_succeeded_total"] == before["sql_repairs_succeeded_total"] + 1
 
+
 def test_scan_job_metrics_record_outcomes_and_duration():
     from app.observability import observe_scan_job, snapshot
 
@@ -35,6 +36,7 @@ def test_scan_job_metrics_record_outcomes_and_duration():
     assert after["scan_job_cancelled_total"] == before["scan_job_cancelled_total"] + 1
     assert after["scan_job_duration_ms_total"] >= before["scan_job_duration_ms_total"] + 385
 
+
 def test_context_budget_rejections_are_counted_without_prompt_labels():
     from app.observability import observe_context_budget_rejection, snapshot
 
@@ -42,3 +44,15 @@ def test_context_budget_rejections_are_counted_without_prompt_labels():
     observe_context_budget_rejection()
     after = snapshot()["prompt_context_budget_rejections_total"]
     assert after == before + 1
+
+
+def test_unknown_http_methods_share_one_bounded_metric_label():
+    before = snapshot()
+    observe_request("CUSTOM-" + ("x" * 1000), 200, 1)
+    observe_request("ANOTHER-UNKNOWN-METHOD", 200, 1)
+    after = snapshot()
+
+    assert after["status_counts"]["OTHER 200"] == (
+        before["status_counts"].get("OTHER 200", 0) + 2
+    )
+    assert len(after["status_counts"]) <= len(before["status_counts"]) + 1
