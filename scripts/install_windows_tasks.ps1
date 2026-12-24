@@ -18,13 +18,12 @@ $Credential = Get-Credential -UserName $Account -Message "Windows account used t
 $Password = $Credential.GetNetworkCredential().Password
 
 $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-$Principal = New-ScheduledTaskPrincipal -UserId $Credential.UserName -LogonType Password -RunLevel Highest
 $Trigger = New-ScheduledTaskTrigger -AtStartup
 
 $ApiAction = New-ScheduledTaskAction -Execute $Python -Argument "-m uvicorn app.main:app --host 127.0.0.1 --port 8765" -WorkingDirectory $ProjectRoot
 $WorkerAction = New-ScheduledTaskAction -Execute $Python -Argument "-m app.worker" -WorkingDirectory $ProjectRoot
 
-Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings -User $Credential.UserName -Password $Password -Force | Out-Null
+Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -RunLevel Highest -Settings $Settings -User $Credential.UserName -Password $Password -Force | Out-Null
 Register-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings -User $Credential.UserName -Password $Password -Force | Out-Null
 
 Start-ScheduledTask -TaskName "AI-Reporter-API"
