@@ -134,6 +134,7 @@ class ScanJobService:
 
     def start_task(
         self, task_type: str, task_payload: dict[str, Any], source_key: str,
+        secret_store=None, secret: str | None = None,
     ) -> dict[str, Any]:
         """Queue a restart-safe task description instead of a process-local callable."""
         job_id = uuid.uuid4().hex
@@ -153,12 +154,27 @@ class ScanJobService:
             "attempt": 0,
             "updated": time.time(),
         }
-        active = self.store.enqueue(job, source_key)
-        return {
-            "job_id": active["job_id"],
-            "status": active["status"],
-            "reused": active["job_id"] != job_id,
-        }
+        secret_saved = False
+        try:
+            if secret_store is not None and secret:
+                secret_store.set(job_id, secret)
+                secret_saved = True
+            active = self.store.enqueue(job, source_key)
+            reused = active["job_id"] != job_id
+            if reused and secret_saved:
+                secret_store.delete(job_id)
+            return {
+                "job_id": active["job_id"],
+                "status": active["status"],
+                "reused": reused,
+            }
+        except Exception:
+            if secret_saved:
+                try:
+                    secret_store.delete(job_id)
+                except Exception:
+                    pass
+            raise
 
     def run_claimed(self, job_id: str, runner: Callable[[], Any]) -> None:
         """Execute a task claimed by the independent worker process."""
