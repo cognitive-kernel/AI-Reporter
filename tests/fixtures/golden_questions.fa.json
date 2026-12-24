@@ -883,7 +883,7 @@
       "language": "fa",
       "question": "وابستگی‌های بین اشیای دیتابیس را فهرست کن.",
       "expected_action": "catalog_query",
-      "expected_operation": "relationships",
+      "expected_operation": "list",
       "expected_catalog_collection": "dependencies"
     },
     {
@@ -891,7 +891,7 @@
       "language": "en",
       "question": "List dependencies between database objects.",
       "expected_action": "catalog_query",
-      "expected_operation": "relationships",
+      "expected_operation": "list",
       "expected_catalog_collection": "dependencies"
     }
   ]
