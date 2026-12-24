@@ -38,7 +38,7 @@ def apply_report_calculations(result, plan):
         return result
     if (
         not isinstance(plan, dict)
-        or isinstance(plan.get("version"), bool)
+        or type(plan.get("version")) is not int
         or plan.get("version") != 1
     ):
         raise ReportCalculationError("calculation_plan_version_invalid")
@@ -68,12 +68,15 @@ def apply_report_calculations(result, plan):
             raise ReportCalculationError("calculation_operation_not_allowed")
         column = _column_name(step.get("column"), columns)
         label = str(step.get("label") or output)[:100]
-        if isinstance(step.get("precision", 2), bool):
+        raw_precision = step.get("precision", 2)
+        if isinstance(raw_precision, bool):
             raise ReportCalculationError("calculation_precision_invalid")
-        try:
-            precision = int(step.get("precision", 2))
-        except (TypeError, ValueError):
-            raise ReportCalculationError("calculation_precision_invalid") from None
+        if isinstance(raw_precision, int):
+            precision = raw_precision
+        elif isinstance(raw_precision, str) and raw_precision.isdigit():
+            precision = int(raw_precision)
+        else:
+            raise ReportCalculationError("calculation_precision_invalid")
         if not 0 <= precision <= 8:
             raise ReportCalculationError("calculation_precision_out_of_range")
 
