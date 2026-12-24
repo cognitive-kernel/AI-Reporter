@@ -77,3 +77,31 @@ def test_app_modules_have_no_static_import_cycles():
     }
 
     assert _find_cycles(graph) == []
+
+
+def test_app_modules_do_not_import_private_symbols_from_other_modules():
+    violations = []
+    for path in sorted(APP_ROOT.rglob("*.py")):
+        module_name = _module_name(path)
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (OSError, SyntaxError):
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            imported_module = node.module or ""
+            if node.level:
+                package = module_name.split(".")[:-1]
+                base = package[:max(0, len(package) - node.level + 1)]
+                imported_module = ".".join([*base, imported_module]).strip(".")
+            if not imported_module.startswith("app."):
+                continue
+            for alias in node.names:
+                if alias.name.startswith("_") and not alias.name.startswith("__"):
+                    violations.append(
+                        f"{path.relative_to(APP_ROOT)} imports "
+                        f"{imported_module}.{alias.name}"
+                    )
+
+    assert violations == []
