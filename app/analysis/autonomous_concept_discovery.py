@@ -431,7 +431,7 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
     return result
 
 
-def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None, checkpoint_load=None, checkpoint_save=None):
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None, checkpoint_load=None, checkpoint_save=None, _checkpoint_prefix=""):
     """Infer free-form concepts across the complete profiled catalog.
 
     ``max_batches`` is an explicit test/operator override. Normal database scans
@@ -488,7 +488,11 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     completed_batch_durations = []
     if progress_callback:
         progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": 0, "completed_batches": 0, "status": "running"})
-    for batch_index, (batch_key, batch) in enumerate(batches, start=1):
+    for batch_index, (base_batch_key, batch) in enumerate(batches, start=1):
+        batch_key = (
+            f"{_checkpoint_prefix}/{base_batch_key}"
+            if _checkpoint_prefix else base_batch_key
+        )
         batch_started_at = time.monotonic()
         projected = _project_batch(batch, relationships, allow_value_terms)
         batch_table_ids = {str(item.get("table_id") or "") for item in batch}
@@ -520,12 +524,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 "Use only observed data shapes, distributions, SQL types, repeated category tokens, "
                 "and relationship evidence. Do not infer from identifiers. Concepts are unrestricted "
                 "free text; do not use a predefined business taxonomy. Do not force a label when "
-                "evidence is weak. Return JSON: {hypotheses:[{concept,table_id,column_ids,reason,"
-                "confidence,evidence_requirements,alternative_interpretations,validation_plan:{checks:"
-                "[{column_id,metric,operator,value}]}]}]}. Propose at most two hypotheses per table. "
-                "Only use IDs present in this batch. Statistical checks must be falsifiable and "
-                "domain-neutral. Allowed metrics: nonnull_ratio, distinct_ratio, min, max, mean, "
-                "stddev. Operators: gte, lte, eq, between (lower,upper). No raw row values."
+                "evidence is weak. Return compact JSON with at most one primary hypothesis per "
+                "table: {hypotheses:[{concept,table_id,column_ids,reason,confidence}]}. Keep concept "
+                "and reason concise; omit optional fields. Only use IDs present in this batch. "
+                "Do not include raw row values."
             ),
             "evidence": projected,
         }
@@ -605,7 +607,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 + rejection_feedback
                             ),
                         }]
-                    output_budget = 1024 if attempt == 0 else 2048
+                    output_budget = 512 if attempt == 0 else 1024
                     attempt_diagnostics = _new_inference_diagnostics()
                     try:
                         if callable(chat_with_metadata):
@@ -654,6 +656,52 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         break
                     except ValueError as exc:
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
+                            if (
+                                str(exc) == "ollama_concept_response_truncated_at_token_limit"
+                                and len(batch) > 1
+                            ):
+                                midpoint = max(1, len(batch) // 2)
+                                child_batches = (batch[:midpoint], batch[midpoint:])
+                                parsed = []
+                                child_diagnostics = _new_inference_diagnostics()
+                                for child_index, child_tables in enumerate(child_batches, start=1):
+                                    child_profile = dict(profile)
+                                    child_profile["tables"] = child_tables
+                                    child_result = discover_open_vocabulary_concepts(
+                                        child_profile, ollama, model,
+                                        progress_callback=progress_callback,
+                                        checkpoint_load=checkpoint_load,
+                                        checkpoint_save=checkpoint_save,
+                                        _checkpoint_prefix=f"{batch_key}/split-{child_index:02d}",
+                                    )
+                                    if child_result.get("status") != "completed":
+                                        raise ValueError(
+                                            "ollama_concept_response_split_child_failed"
+                                        )
+                                    parsed.extend(child_result.get("hypotheses") or [])
+                                    for field in (
+                                        "raw_hypothesis_count",
+                                        "rejected_hypothesis_count",
+                                        "truncated_response_count",
+                                        "prompt_eval_token_count",
+                                        "response_eval_token_count",
+                                    ):
+                                        child_diagnostics[field] += int(
+                                            child_result.get(field) or 0
+                                        )
+                                    for reason, count in (
+                                        child_result.get("rejection_reasons") or {}
+                                    ).items():
+                                        child_diagnostics["rejection_reasons"][reason] = (
+                                            child_diagnostics["rejection_reasons"].get(reason, 0)
+                                            + int(count or 0)
+                                        )
+                                _merge_inference_diagnostics(batch_diagnostics, child_diagnostics)
+                                response_metrics = {
+                                    "split_children": len(child_batches),
+                                    "done_reason": "split_after_truncation",
+                                }
+                                break
                             raise
                         retry_reason = _safe_inference_error(exc)
                         if progress_callback:
