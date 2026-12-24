@@ -67,20 +67,34 @@ async function loadSavedScan(){
 async function refreshHealth(){try{const h=await api('/api/health'),models=h.ollama.models||[],selected=h.selected_model||h.recommended_model;$('model').innerHTML='';if(models.length){$('model').add(new Option('مدل را انتخاب کنید',''));models.forEach(m=>{const o=document.createElement('option');o.value=m.name;o.textContent=m.name;$('model').append(o)});if(selected&&models.some(m=>m.name===selected))$('model').value=selected;else $('model').selectedIndex=0}else{$('model').add(new Option('هیچ مدلی در Ollama پیدا نشد',''))}updateState({selectedModel:$('model').value||null});renderEnvironmentStatus(h)}catch(e){$('healthResult').textContent=e.message}}
 $('health').onclick=refreshHealth;
 let registeredSources=[];
+let hasDefaultSource=false;
 async function refreshSources(){
  try{
-  const result=await api('/api/sources');
+  const [result,saved]=await Promise.all([api('/api/sources'),api('/api/settings')]);
   registeredSources=result.sources||[];
+  hasDefaultSource=!!(saved.host&&saved.database&&saved.username);
   const select=$('source_select'),previous=select.value,active=result.active_source?.source_id;
   select.innerHTML='';
-  if(!registeredSources.length)select.add(new Option('منبعی ثبت نشده است',''));
+  if(hasDefaultSource){
+   select.add(new Option(
+    'اتصال اصلی (تنظیمات ذخیره‌شونده) — '+saved.host+'/'+saved.database,
+    '__default__'
+   ));
+  }
+  if(!registeredSources.length&&!hasDefaultSource)select.add(new Option('منبعی ثبت نشده است',''));
   registeredSources.forEach(source=>{
    const option=new Option(source.display_name+' — '+source.host+'/'+source.database,source.source_id);
    if(source.is_active)option.textContent+=' (فعال)';
    select.add(option);
   });
-  select.value=registeredSources.some(x=>x.source_id===previous)?previous:(active||registeredSources[0]?.source_id||'');
+  const previousExists=previous==='__default__'?hasDefaultSource:registeredSources.some(x=>x.source_id===previous);
+  select.value=previousExists?previous:(active|| (hasDefaultSource?'__default__':registeredSources[0]?.source_id||''));
   updateState({activeSource:select.value||null});
+  const selected=selectedSource();
+  $('activateSource').disabled=!selected;
+  $('deleteSource').disabled=!selected;
+  $('scanSource').disabled=!selected&&!hasDefaultSource;
+  $('rebuildSourceIndex').disabled=!selected&&!hasDefaultSource;
   const reportSelect=$('report_sources');
   const chosen=new Set(Array.from(reportSelect.selectedOptions).map(option=>option.value));
   reportSelect.innerHTML='';
@@ -89,10 +103,18 @@ async function refreshSources(){
    option.selected=chosen.has(source.source_id);
    reportSelect.add(option);
   });
-  $('sourcesResult').textContent=registeredSources.length+' منبع ثبت‌شده؛ منبع فعال: '+(result.active_source?.display_name||'ندارد');
+  const available=registeredSources.length+(hasDefaultSource?1:0);
+  $('sourcesResult').textContent=
+   (hasDefaultSource?'اتصال اصلی آماده استفاده است؛ ':'')+
+   registeredSources.length+' منبع ثبت‌شده؛ '+available+' منبع در دسترس؛ منبع فعال: '+
+   (selected?.display_name||(hasDefaultSource?'اتصال اصلی':'ندارد'));
  }catch(e){$('sourcesResult').textContent=e.message}
 }
-function selectedSource(){return registeredSources.find(x=>x.source_id===$('source_select').value)||null}
+function selectedSource(){
+ const id=$('source_select').value;
+ if(!id||id==='__default__')return null;
+ return registeredSources.find(x=>x.source_id===id)||null;
+}
 $('registerSource').onclick=async()=>{
  try{
   const source={
@@ -315,19 +337,29 @@ $('multiSourceReport').onclick=async()=>{
  }catch(e){$('multiReportResult').textContent=e.message}
 };
 $('scanSource').onclick=async()=>{
- try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
-  await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs','sourceScanResult',{});
- }catch(e){}
+ try{
+  const source=selectedSource();
+  if(source){
+   await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs','sourceScanResult',{});
+  }else if(hasDefaultSource){
+   await runScanJob('/api/database/scan-jobs','scanResult',credentials());
+  }else throw Error('ابتدا تنظیمات اتصال اصلی را ذخیره کنید یا یک منبع ثبت کنید.');
+ }catch(e){$('sourcesResult').textContent=e.message}
 };
 $('rebuildSourceIndex').onclick=async()=>{
- try{const source=selectedSource();if(!source)throw Error('ابتدا یک منبع انتخاب کنید.');
-  if(!confirm('ایندکس این منبع با اسکن کامل و استنتاج مجدد جایگزین شود؟'))return;
-  await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs?force_rebuild=true','sourceScanResult',{});
- }catch(e){}
+ try{
+  const source=selectedSource();
+  if(!confirm('ایندکس منبع انتخاب‌شده با اسکن کامل و استنتاج مجدد جایگزین شود؟'))return;
+  if(source){
+   await runScanJob('/api/sources/'+encodeURIComponent(source.source_id)+'/scan-jobs?force_rebuild=true','sourceScanResult',{});
+  }else if(hasDefaultSource){
+   await runScanJob('/api/database/scan-jobs','scanResult',{...credentials(),force_rebuild:true});
+  }else throw Error('ابتدا تنظیمات اتصال اصلی را ذخیره کنید یا یک منبع ثبت کنید.');
+ }catch(e){$('sourcesResult').textContent=e.message}
 };
-$('loadSettings').onclick=loadSettings;
-$('saveSettings').onclick=async()=>{try{const r=await api('/api/settings',settingsPayload(),'PUT');$('password').value='';$('settingsResult').textContent=r.saved?'تنظیمات ذخیره شد؛ رمز عبور فقط در مخزن امن سیستم‌عامل نگهداری می‌شود.':''}catch(e){$('settingsResult').textContent=e.message}};
-$('deleteSettings').onclick=async()=>{if(!confirm('تمام تنظیمات ذخیره‌شده و رمز عبور حذف شود؟'))return;try{await api('/api/settings',null,'DELETE');$('password').value='';$('settingsResult').textContent='تنظیمات حذف شد.'}catch(e){$('settingsResult').textContent=e.message}};
+$('loadSettings').onclick=async()=>{await loadSettings();await refreshSources()};
+$('saveSettings').onclick=async()=>{try{const r=await api('/api/settings',settingsPayload(),'PUT');$('password').value='';$('settingsResult').textContent=r.saved?'تنظیمات ذخیره شد؛ رمز عبور فقط در مخزن امن سیستم‌عامل نگهداری می‌شود.':'';await refreshSources()}catch(e){$('settingsResult').textContent=e.message}};
+$('deleteSettings').onclick=async()=>{if(!confirm('تمام تنظیمات ذخیره‌شده و رمز عبور حذف شود؟'))return;try{await api('/api/settings',null,'DELETE');$('password').value='';$('settingsResult').textContent='تنظیمات حذف شد.';await refreshSources()}catch(e){$('settingsResult').textContent=e.message}};
 $('scan').onclick=async()=>{try{await runScanJob('/api/database/scan-jobs','scanResult',credentials())}catch(e){}};
 $('rebuildIndex').onclick=async()=>{if(!confirm('ایندکس فعلی با اسکن کامل و استنتاج مجدد جایگزین شود؟'))return;try{await runScanJob('/api/database/scan-jobs','scanResult',{...credentials(),force_rebuild:true})}catch(e){}};
 $('ask').onclick=async()=>{try{
