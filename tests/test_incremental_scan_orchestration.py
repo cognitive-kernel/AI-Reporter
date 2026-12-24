@@ -62,7 +62,7 @@ def test_incremental_profile_falls_back_to_full_without_checkpoint(monkeypatch):
         "mode": "full",
         "reason": "incremental_checkpoint_or_index_missing",
     }
-    assert cleared_stages == ["deep_profile_table", "concept_inference_batch"]
+    assert cleared_stages == ["deep_profile_table", "table_profile", "concept_inference_batch"]
 
 
 def test_incremental_profile_profiles_only_planned_tables(monkeypatch):
