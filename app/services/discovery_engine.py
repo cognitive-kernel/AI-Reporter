@@ -124,7 +124,7 @@ class DiscoveryEngine(DiscoverySupport, DiscoveryEvidenceEngine):
                         "failed_table_count": profile["failed_table_count"],
                         "truncated": profile["truncated"], "raw_values_disclosed": False},
                         "cache": "hit", "live_validation": True}, "chart": None}
-        all_tables = profile.get("tables", [])
+        all_tables = profile.get("tables", []) + profile.get("view_profiles", [])
         if not all_tables:
             dictionary_entry = self._save_unresolved_dictionary(
                 question, {"intent": "discover database entities", "operation": "schema_discovery"}
@@ -281,9 +281,13 @@ class DiscoveryEngine(DiscoverySupport, DiscoveryEvidenceEngine):
             if link.get("from_table_id") in candidate_ids
             or link.get("to_table_id") in candidate_ids
         ][:50]
+        identity_map = {
+            **(profile.get("table_identity_map") or {}),
+            **(profile.get("view_identity_map") or {}),
+        }
         id_by_identity = {
             (value["schema"].casefold(), value["table"].casefold()): key
-            for key, value in profile["table_identity_map"].items()
+            for key, value in identity_map.items()
         }
         from app.analysis.relationship_graph import build_relationship_evidence
         relationship_evidence = build_relationship_evidence(
