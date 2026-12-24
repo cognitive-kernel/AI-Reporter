@@ -13,7 +13,7 @@ def test_golden_set_has_sixty_two_bilingual_cases_and_expected_contracts():
     assert len({case["id"] for case in cases}) == 62
     assert {case["language"] for case in cases} == {"fa", "en"}
     assert sum(case["language"] == "fa" for case in cases) == 31
-    assert sum(case["language"] == "en" for case in cases) == 25
+    assert sum(case["language"] == "en" for case in cases) == 31
     for case in cases:
         assert case["question"].strip()
         assert case["expected_result_columns"]
