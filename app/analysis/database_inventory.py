@@ -65,6 +65,11 @@ def build_database_inventory(snapshot, profile=None):
             "functions": int(summary.get("function_count") or 0),
             "triggers": int(summary.get("trigger_count") or 0),
             "columns": len(columns),
+            "procedure_result_columns": len(catalog.get("procedure_result_columns") or []),
+            "procedures_with_unresolved_result_metadata": sum(
+                1 for item in (catalog.get("procedure_result_columns") or [])
+                if item.get("error_number") is not None
+            ),
             "declared_foreign_key_columns": len(relationships),
             "types": object_types,
             "catalog_object_counts": catalog.get("catalog_object_counts") or [],
