@@ -112,18 +112,24 @@ class AnswerPipeline:
                 and question_plan["catalog_request"]["operation"] != "count"
                 and (catalog_result.get("data") or {}).get("rows")
             ):
-                candidate_answer = self.answer_composer.compose_catalog(
-                    self._chat_name_blind,
-                    opaque_catalog,
-                    question,
-                    self.model,
-                    catalog_result["data"],
-                )
-                catalog_claim_validation = self.claim_validator.validate(
-                    candidate_answer, catalog_result["data"]
-                )
-                if catalog_claim_validation["valid"]:
-                    catalog_answer = candidate_answer
+                try:
+                    candidate_answer = self.answer_composer.compose_catalog(
+                        self._chat_name_blind,
+                        opaque_catalog,
+                        question,
+                        self.model,
+                        catalog_result["data"],
+                    )
+                    catalog_claim_validation = self.claim_validator.validate(
+                        candidate_answer, catalog_result["data"]
+                    )
+                    if catalog_claim_validation["valid"]:
+                        catalog_answer = candidate_answer
+                except Exception:
+                    catalog_claim_validation = {
+                        "valid": False,
+                        "reason": "catalog_explanation_unavailable",
+                    }
             return {
                 "answer": catalog_answer,
                 "sql": None,
