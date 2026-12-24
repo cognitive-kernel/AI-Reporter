@@ -154,7 +154,7 @@ def build_database_handlers(
     
     def _invalidate_concept_inference_batches(source, previous_profile, merged_profile, plan):
         """Invalidate only stable inference batches touched by changed/new/deleted tables."""
-        from app.analysis.autonomous_concept_discovery import concept_inference_batch_key
+        from app.analysis.autonomous_concept_discovery import concept_inference_checkpoint_keys
     
         def identity(schema, table):
             return str(schema or "").casefold(), str(table or "").casefold()
@@ -182,11 +182,11 @@ def build_database_handlers(
         for key in changed_keys:
             table_id = current_ids.get(key)
             if table_id:
-                affected.add(concept_inference_batch_key(table_id))
+                affected.update(concept_inference_checkpoint_keys(table_id))
         for key in deleted_keys:
             table_id = previous_ids.get(key)
             if table_id:
-                affected.add(concept_inference_batch_key(table_id))
+                affected.update(concept_inference_checkpoint_keys(table_id))
         if affected:
             store.clear_analysis_checkpoint_units(
                 source, "concept_inference_batch", sorted(affected)
