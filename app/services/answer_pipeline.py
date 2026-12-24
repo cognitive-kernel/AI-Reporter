@@ -210,7 +210,9 @@ class AnswerPipeline:
                     if self.knowledge_store and self.snapshot_id is not None else None
                 )
                 if semantic_map is None:
-                    semantic_map = build_semantic_map(profile, schema_snapshot)
+                    semantic_map = build_semantic_map(
+                        profile, schema_snapshot, defer_inference=True,
+                    )
                     if self.knowledge_store and self.snapshot_id is not None:
                         self.knowledge_store.save_cached_analysis(
                             self.snapshot_id, "semantic_map", semantic_map_version, semantic_map
