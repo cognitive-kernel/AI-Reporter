@@ -419,3 +419,53 @@ def test_analyzer_preserves_explicit_database_identity_in_join_lineage():
     pair = result["modules"][0]["join_evidence"][0]["equality_pairs"][0]
     assert pair["left"]["source_database"] == ""
     assert pair["right"]["source_database"] == "ExternalDb"
+
+
+def test_analyzer_extracts_constant_dynamic_sql_as_static_evidence_without_execution():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "p_dynamic_report",
+        "type_desc": "SQL_STORED_PROCEDURE",
+        "definition": """
+            CREATE PROCEDURE dbo.p_dynamic_report AS
+            BEGIN
+                EXEC(N'SELECT o.OrderId, o.Total
+                      FROM dbo.Orders o
+                      WHERE o.Status = ''PRIVATE-STATUS''')
+            END
+        """,
+    }])
+
+    module = result["modules"][0]
+    assert module["parse_status"] == "parsed"
+    assert len(module["dynamic_sql_literals"]) == 1
+    dynamic = module["dynamic_sql_literals"][0]
+    assert dynamic["parse_status"] == "parsed"
+    assert dynamic["is_complete"] is True
+    assert dynamic["execution_status"] == "not_executed"
+    assert dynamic["evidence_source"] == "constant_sql_literal"
+    assert dynamic["tables"][0]["qualified_name"] == "dbo.Orders"
+    assert {column["name"] for column in dynamic["columns"]} >= {"OrderId", "Total"}
+    assert "PRIVATE-STATUS" not in str(dynamic)
+    assert result["summary"]["dynamic_sql_literal_count"] == 1
+
+
+def test_analyzer_marks_concatenated_dynamic_sql_literal_as_incomplete():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "p_dynamic_partial",
+        "type_desc": "SQL_STORED_PROCEDURE",
+        "definition": """
+            CREATE PROCEDURE dbo.p_dynamic_partial AS
+            BEGIN
+                EXEC(N'SELECT o.OrderId FROM dbo.Orders o WHERE o.Status = ' + @status)
+            END
+        """,
+    }])
+
+    module = result["modules"][0]
+    assert len(module["dynamic_sql_literals"]) == 1
+    dynamic = module["dynamic_sql_literals"][0]
+    assert dynamic["is_complete"] is False
+    assert dynamic["execution_status"] == "not_executed"
+    assert result["summary"]["dynamic_sql_partial_literal_count"] == 1
