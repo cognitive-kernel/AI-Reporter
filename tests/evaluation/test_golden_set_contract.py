@@ -16,7 +16,7 @@ def test_golden_set_has_sixty_two_bilingual_cases_and_expected_contracts():
     assert sum(case["language"] == "en" for case in cases) == 31
     for case in cases:
         assert case["question"].strip()
-        if case["expected_action"] == "catalog_query":
+        if "expected_catalog_collection" in case:
             assert case["expected_catalog_collection"]
         else:
             assert case["expected_result_columns"]
