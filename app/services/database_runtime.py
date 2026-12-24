@@ -416,8 +416,40 @@ def build_database_handlers(
     
     def _build_semantic_map_with_inference(
         connection, profile, snapshot, progress_callback=None, max_batches=None,
+        defer_inference=False,
     ):
-        """Run bounded scan-time concept inference and independent SQL validation."""
+        """Build the local evidence map; optionally defer LLM inference to question time."""
+        if defer_inference:
+            from app.analysis.semantic_map import build_semantic_map
+            semantic_map = build_semantic_map(
+                profile, snapshot, defer_inference=True,
+            )
+            concept_evidence = semantic_map.get("business_concept_evidence") or {}
+            validation = {
+                "method": "question_conditioned_concept_validation_v1",
+                "candidate_count": 0,
+                "results": [],
+                "validated_concept_count": 0,
+                "status": "deferred",
+                "reason": "question_conditioned_inference",
+            }
+            if progress_callback:
+                progress_callback({
+                    "stage": "concept_inference",
+                    "event_type": "inference_deferred",
+                    "message": (
+                        "پروفایل ساختاری و آماری همه جدول‌ها ذخیره شد؛ "
+                        "استنتاج زبانی فقط هنگام پرسش و روی شواهد مرتبط اجرا می‌شود."
+                    ),
+                    "total_tables": len(profile.get("tables", [])),
+                    "total_batches": 0,
+                    "completed_tables": 0,
+                    "completed_batches": 0,
+                    "hypothesis_count": 0,
+                    "status": "completed",
+                })
+            return semantic_map, validation
+
         saved_settings = _saved()
         if saved_settings.get("ollama_base_url"):
             module.ollama = build_ollama_provider(
@@ -769,6 +801,7 @@ def build_database_handlers(
             semantic_map, concept_validation = _build_semantic_map_with_inference(
                 connection, profile, snapshot, progress_callback=_scan_progress,
                 max_batches=request.max_inference_batches,
+                defer_inference=True,
             )
             concept_evidence = semantic_map.get("business_concept_evidence") or {}
             lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -967,6 +1000,7 @@ def build_database_handlers(
             semantic_map, concept_validation = _build_semantic_map_with_inference(
                 connection, profile_data, snapshot, progress_callback=_scan_progress,
                 max_batches=max_inference_batches,
+                defer_inference=True,
             )
             from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
             concept_evidence = semantic_map.get("business_concept_evidence") or {}
