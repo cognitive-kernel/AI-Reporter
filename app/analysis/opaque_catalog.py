@@ -39,6 +39,14 @@ class OpaqueCatalog:
         identifiers = set()
         for schema, name in self._objects.values():
             identifiers.update((schema, name))
+        # Keep every visible object name opaque, including non-queryable modules.
+        for item in catalog.get("objects") or []:
+            if not isinstance(item, dict) or item.get("is_ms_shipped"):
+                continue
+            schema = str(item.get("schema_name") or "")
+            name = str(item.get("name") or item.get("table_name") or "")
+            if schema and name:
+                identifiers.update((schema, name))
         for item in self._columns:
             name = str(item.get("column_name") or "")
             if name:
