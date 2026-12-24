@@ -203,7 +203,7 @@ def search_profiled_data_for_terms(
     )
     catalog_table_metadata_available = (
         "table_details" in catalog and "table_details" not in unavailable_areas
-        and "view_details" in catalog and "view_details" not in unavailable_areas
+        and "view_details" not in unavailable_areas
     )
     catalog_coverage_complete = coverage.get("complete") is True
     identity_map = {
