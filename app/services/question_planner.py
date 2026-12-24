@@ -68,7 +68,7 @@ def build_question_plan_messages(question, context):
                 "Return only one JSON object with keys action, confidence, semantic_operation, "
                 "required_aggregates, catalog_request, search_stored_values, include_document_lifecycle, "
                 "clarifying_question, and rationale. confidence must be from 0 to 1. "
-                "semantic_operation must be one of: unknown, lookup, list, count, sum, "
+                "semantic_operation must be one of: unknown, lookup, list, count, distinct_count, sum, "
                 "average, minimum, maximum, grouped_count, grouped_sum, grouped_average, "
                 "distribution, trend, comparison, existence, scalar. "
                 "required_aggregates must list every requested aggregate function using only "
