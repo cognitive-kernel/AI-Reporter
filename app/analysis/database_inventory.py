@@ -66,6 +66,7 @@ def build_database_inventory(snapshot, profile=None):
             "triggers": int(summary.get("trigger_count") or 0),
             "columns": len(columns),
             "procedure_result_columns": len(catalog.get("procedure_result_columns") or []),
+            "function_signature_rows": len(catalog.get("function_signatures") or []),
             "procedures_with_unresolved_result_metadata": sum(
                 1 for item in (catalog.get("procedure_result_columns") or [])
                 if item.get("error_number") is not None
