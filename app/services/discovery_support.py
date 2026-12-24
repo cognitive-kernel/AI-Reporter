@@ -139,7 +139,6 @@ class DiscoverySupport:
         are mapped only when unique; ambiguous identifiers are redacted rather
         than arbitrarily associated with an object.
         """
-        import re
 
         replacements = {}
         table_names = {}
