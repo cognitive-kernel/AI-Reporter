@@ -1,9 +1,16 @@
+function toFiniteNumber(value) {
+  if (value === null || value === undefined || (typeof value === "string" && value.trim() === "")) {
+    return Number.NaN;
+  }
+  return Number(value);
+}
+
 export function prepareChartData(spec, rows) {
   if (!spec || !Array.isArray(rows) || rows.length === 0) {
     return { valid: false, reason: "no_data" };
   }
 
-  const values = rows.map((row) => Number(row?.[spec.y_key]));
+  const values = rows.map((row) => toFiniteNumber(row?.[spec.y_key]));
   if (values.some((value) => !Number.isFinite(value))) {
     return { valid: false, reason: "invalid_numeric_value" };
   }
@@ -21,7 +28,7 @@ export function prepareChartData(spec, rows) {
 
   let xValues = null;
   if (spec.type === "scatter") {
-    xValues = rows.map((row) => Number(row?.[spec.x_key]));
+    xValues = rows.map((row) => toFiniteNumber(row?.[spec.x_key]));
     if (xValues.some((value) => !Number.isFinite(value))) {
       return { valid: false, reason: "invalid_scatter_x_value" };
     }
