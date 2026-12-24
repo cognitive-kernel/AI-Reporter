@@ -39,7 +39,7 @@ async function runScanJob(startPath,targetId,body,resumeJobId=null){
    if(state.status==='failed')throw Error(state.error||'اسکن ناموفق بود.');
     if(state.status==='cancelled')throw Error(state.error||'اسکن لغو شد.');
   }
- }catch(e){updateState({scanJob:null,scanProgress:null});if(!resumeJobId||lastState?.status==='failed'||lastState?.status==='cancelled'){try{localStorage.removeItem('ai-reporter-active-scan-job')}catch{}}root.replaceChildren();const message=document.createElement('p');message.textContent='خطا در اسکن: '+e.message;root.append(message);if(!resumeJobId&&lastState?.status==='failed'){const retry=document.createElement('button');retry.textContent='تلاش دوباره';retry.onclick=()=>runScanJob(startPath,targetId,body).catch(()=>{});root.append(retry)}throw e}
+ }catch(e){updateState({scanJob:null,scanProgress:null});if(!jobId||lastState?.status==='failed'||lastState?.status==='cancelled'){try{localStorage.removeItem('ai-reporter-active-scan-job')}catch{}}root.replaceChildren();const message=document.createElement('p');message.textContent='خطا در اسکن: '+e.message;root.append(message);if(!resumeJobId&&lastState?.status==='failed'){const retry=document.createElement('button');retry.textContent='تلاش دوباره';retry.onclick=()=>runScanJob(startPath,targetId,body).catch(()=>{});root.append(retry)}throw e}
 }
 function renderScanResult(r,targetId='scanResult'){
 const root=$(targetId);root.innerHTML='';if(r.index_reused){const cached=document.createElement('p');cached.className='status';cached.textContent='ایندکس محلی ذخیره‌شده استفاده شد؛ اتصال به SQL Server و استنتاج مجدد اجرا نشد. نسل ایندکس: '+(r.index_generation||1);root.append(cached)}const wrap=document.createElement('div');wrap.className='scan-summary';
