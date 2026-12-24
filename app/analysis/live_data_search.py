@@ -188,7 +188,7 @@ def search_profiled_data_for_terms(
     snapshot_data = snapshot if isinstance(snapshot, dict) else {}
     catalog = snapshot_data.get("catalog") or {}
     catalog_columns = catalog.get("columns") or []
-    catalog_tables = catalog.get("table_details") or []
+    catalog_tables = (catalog.get("table_details") or []) + (catalog.get("view_details") or [])
     coverage = snapshot_data.get("coverage") or {}
     unavailable_areas = {
         str(item.get("area"))
@@ -203,9 +203,13 @@ def search_profiled_data_for_terms(
     )
     catalog_table_metadata_available = (
         "table_details" in catalog and "table_details" not in unavailable_areas
+        and "view_details" in catalog and "view_details" not in unavailable_areas
     )
     catalog_coverage_complete = coverage.get("complete") is True
-    identity_map = (profile or {}).get("table_identity_map", {})
+    identity_map = {
+        **((profile or {}).get("table_identity_map") or {}),
+        **((profile or {}).get("view_identity_map") or {}),
+    }
     id_by_identity = {
         (str(value.get("schema") or "").casefold(),
          str(value.get("table") or "").casefold()): str(table_id)
@@ -249,7 +253,9 @@ def search_profiled_data_for_terms(
         # Fallback is useful for unit tests/older snapshots, but cannot prove
         # complete database-wide coverage because the full catalog is absent.
         table_sources = []
-        for item in (profile or {}).get("tables", []):
+        for item in (
+            (profile or {}).get("tables", []) + (profile or {}).get("view_profiles", [])
+        ):
             if not isinstance(item, dict) or not item.get("table_id"):
                 continue
             identity = identity_map.get(str(item["table_id"])) or {}
