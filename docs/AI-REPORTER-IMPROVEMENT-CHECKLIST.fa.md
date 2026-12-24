@@ -259,19 +259,19 @@
 - [ ] افزودن LICENSE متناسب با تصمیم مالک پروژه.
 - [x] افزودن Dependabot و تنظیمات به‌روزرسانی وابستگی‌ها.
 - [x] تعریف CODEOWNERS و مالکیت روشن ماژول‌ها.
-- [ ] استخراج bounded contextهای اصلی و تعیین مسئولیت هرکدام:
-  - [ ] Ingestion / Profile
-  - [ ] Semantics / Discovery
-  - [ ] Query / Assistant
-  - [ ] Sources / Credentials
+- [x] استخراج bounded contextهای اصلی و تعیین مسئولیت هرکدام:
+  - [x] Ingestion / Profile
+  - [x] Semantics / Discovery
+  - [x] Query / Assistant
+  - [x] Sources / Credentials
 - [x] ثبت ADR کوتاه برای تصمیم‌های معماری مهم، از جمله opaque catalog، name-blind، incremental change tracking و مرزهای امنیتی.
 - [x] تعیین منبع حقیقت برای رفتار سیستم و جلوگیری از drift میان کد و مستندات.
 - [x] مشخص کردن وضعیت اعتبار هر سند مهم و بازبینی مستندات هنگام تغییر رفتار.
 - [x] افزودن قالب PR با چک‌لیست امنیت SQL، عدم افشای داده خام، تست و سازگاری.
-- [ ] تعریف Definition of Done برای تغییرات ماژول‌های analysis.
+- [x] تعریف Definition of Done برای تغییرات ماژول‌های analysis.
 - [x] الزام unit test و regression test مرتبط با hallucination یا SQL unsafe برای تغییرات مؤثر بر تحلیل و پرسش‌وپاسخ.
-- [ ] تعریف سیاست روشن برای breaking change و انتشار نسخه.
-- [ ] ساده‌سازی onboarding توسعه‌دهندگان با راهنمای معماری و مسیر اجرای تست‌ها.
+- [x] تعریف سیاست روشن برای breaking change و انتشار نسخه.
+- [x] ساده‌سازی onboarding توسعه‌دهندگان با راهنمای معماری و مسیر اجرای تست‌ها.
 
 ## P9 — انتزاع ارائه‌دهنده مدل و انتخاب کیفیت‌محور
 
