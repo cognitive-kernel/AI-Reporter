@@ -8,7 +8,7 @@ DATASET = Path(__file__).parent.parent / "fixtures" / "golden_questions.fa.json"
 def test_golden_set_has_fifty_bilingual_cases_and_expected_contracts():
     payload = json.loads(DATASET.read_text(encoding="utf-8"))
     cases = payload["cases"]
-    assert payload["version"] == "1.0"
+    assert payload["version"] == "1.1"
     assert len(cases) == 50
     assert len({case["id"] for case in cases}) == 50
     assert {case["language"] for case in cases} == {"fa", "en"}
