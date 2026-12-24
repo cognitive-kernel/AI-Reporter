@@ -129,7 +129,7 @@ def run_worker(poll_interval: float = 2.0, once: bool = False) -> int:
                 scan_jobs.run_claimed(job_id, runner)
                 finished = scan_jobs.store.get(job_id) or {}
                 if has_ephemeral_credential and finished.get("status") in {
-                    "succeeded", "cancelled",
+                    "succeeded", "failed", "cancelled",
                 }:
                     default_credentials.delete(job_id)
                 logger.info(
