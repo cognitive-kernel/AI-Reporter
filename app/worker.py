@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import signal
 import sys
@@ -68,16 +69,19 @@ class WorkerLock:
 def _build_runner(job, app, default_credentials):
     task_type = job.get("task_type")
     payload = dict(job.get("task_payload") or {})
+    resume = int(job.get("attempt") or 1) > 1
     if task_type == "database_scan":
         from app.contracts.requests import ConnectionRequest
 
         password = default_credentials.get(job["job_id"])
         if not password:
             raise RuntimeError("اعتبارنامه امن اسکن برای ادامه کار پیدا نشد.")
-        payload["password"] = password
-        request = ConnectionRequest.model_validate(payload)
-        return lambda: app.state.scan_database(request), True
+        connection_payload = dict(payload.get("connection") or payload)
+        connection_payload["password"] = password
+        request = ConnectionRequest.model_validate(connection_payload)
+        return lambda: app.state.scan_database(request, resume=resume), True
     if task_type == "registered_source_scan":
+        payload["resume"] = resume
         return lambda: app.state.scan_registered_source(**payload), False
     raise RuntimeError(f"Unknown persisted scan task type: {task_type!r}")
 
@@ -92,7 +96,10 @@ def run_worker(poll_interval: float = 2.0, once: bool = False) -> int:
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
         handlers=[
             logging.StreamHandler(),
-            logging.FileHandler(log_dir / "worker.log", encoding="utf-8"),
+            RotatingFileHandler(
+                log_dir / "worker.log", maxBytes=5 * 1024 * 1024,
+                backupCount=3, encoding="utf-8",
+            ),
         ],
     )
 
