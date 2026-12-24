@@ -471,6 +471,59 @@ class DataProfiler:
                                else {str(value).casefold() for value in excluded_types})
 
 
+    def profile_views(self, connection, snapshot, progress_callback=None):
+        """Profile SQL Server views separately from base tables.
+
+        Views are read with bounded SELECT TOP queries and stored in a separate
+        profile namespace so Change Tracking table identities remain correct.
+        """
+        catalog = (snapshot or {}).get("catalog") or {}
+        views = catalog.get("view_details") or []
+        if not views:
+            return {
+                "method": self.VERSION,
+                "object_type": "VIEW",
+                "total_view_count": 0,
+                "profiled_view_count": 0,
+                "failed_view_count": 0,
+                "truncated": False,
+                "views": [],
+                "raw_values_disclosed": False,
+            }
+        view_snapshot = {
+            "catalog": {
+                **catalog,
+                "table_details": views,
+                "foreign_keys": [],
+            }
+        }
+        result = self.profile(
+            connection, view_snapshot, progress_callback=progress_callback,
+        )
+        view_profiles = []
+        for item in result.get("tables", []):
+            copied = dict(item)
+            raw_id = str(copied.get("table_id") or "")
+            copied["table_id"] = "V" + raw_id[1:] if raw_id.startswith("T") else raw_id
+            copied["object_type"] = "VIEW"
+            view_profiles.append(copied)
+        return {
+            "method": self.VERSION,
+            "object_type": "VIEW",
+            "total_view_count": len(views),
+            "profiled_view_count": sum(
+                not item.get("profiling_error") for item in view_profiles
+            ),
+            "failed_view_count": sum(
+                bool(item.get("profiling_error")) for item in view_profiles
+            ),
+            "truncated": bool(result.get("truncated")),
+            "truncation_reasons": list(result.get("truncation_reasons") or []),
+            "views": view_profiles,
+            "raw_values_disclosed": False,
+            "sampling_policy": result.get("sampling_policy", {}),
+        }
+
     def resume_deep_profiles(
         self, connection, profile, checkpoint_load=None, checkpoint_save=None,
         queue_callback=None, fingerprint_context=None, progress_callback=None,
