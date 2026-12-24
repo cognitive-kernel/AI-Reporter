@@ -69,7 +69,7 @@ def build_database_inventory(snapshot, profile=None):
             "function_signature_rows": len(catalog.get("function_signatures") or []),
             "procedures_with_unresolved_result_metadata": sum(
                 1 for item in (catalog.get("procedure_result_columns") or [])
-                if item.get("error_number") is not None
+                if isinstance(item, dict) and item.get("error_number") is not None
             ),
             "declared_foreign_key_columns": len(relationships),
             "types": object_types,
