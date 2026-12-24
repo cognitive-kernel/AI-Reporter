@@ -167,6 +167,48 @@ python scripts/evaluate_question_planner.py --model qwen3:4b --quality-profile-o
 
 محتوای فایل خروجی را در متغیر `LLM_MODEL_QUALITY_PROFILES_JSON` قرار دهید. انتخاب مدل فقط بین مدل‌های نصب‌شده و سازگار با RAM آزاد انجام می‌شود؛ در نبود پروفایل معتبر، انتخاب سخت‌افزاری فعلی fallback باقی می‌ماند.
 
+## قرارداد توسعه، مرز ماژول‌ها و تغییرات ناسازگار
+
+### Bounded contexts
+
+- **HTTP و composition root:** `app/main.py` و `app/routes/`؛ فقط ساخت برنامه، middleware و اتصال routerها.
+- **اسکن و پردازش پایدار:** `app/jobs/`، `app/services/scan_jobs.py`، `app/worker.py` و `app/worker_supervisor.py`.
+- **کاتالوگ و پروفایل SQL Server:** `app/sqlserver/` و `app/analysis/data_profiler.py`.
+- **دانش و نمایه محلی:** `app/knowledge/`، `app/analysis/semantic_map.py` و بازیابی شواهد.
+- **کشف معنایی و برنامه‌ریزی سؤال:** `app/analysis/` و `app/services/question_planning_engine.py` و اجزای discovery.
+- **طراحی، ایمنی و اجرای SQL:** `app/services/sql_planner.py`، `app/security/sql_guard.py` و `app/services/sql_execution_engine.py`.
+- **محاسبات و گزارش:** `app/analysis/report_calculations.py` و `app/services/answer_composer.py`.
+- **ارائه‌دهنده مدل:** قراردادها در `app/llm/` و adapter فعلی در `app/ollama/`.
+- **رابط کاربری:** HTML/CSS/ES Modules مستقل در `app/static/`.
+- **امنیت و مشاهده‌پذیری:** CredentialStore، `app/security/` و `app/observability.py`.
+
+وابستگی مجاز از لایه HTTP به سرویس‌ها و از سرویس‌ها به قراردادهای دامنه/adapterهاست؛ لایه‌های تحلیل و دامنه نباید به FastAPI یا routerها وابسته شوند. import خصوصی بین ماژول‌ها و چرخه import ممنوع است.
+
+### Definition of Done
+
+هر تغییر فقط زمانی آماده ادغام است که:
+
+1. مسئولیت و قرارداد ورودی/خروجی ماژول تغییرکرده روشن باشد.
+2. شواهد و provenance برای نتیجه‌های تحلیلی حفظ شود؛ هیچ مفهوم تجاری صرفاً از روی نام یا حدس تأیید نشود.
+3. queryهای تولیدشده قبل از اجرا از SQL Guard و اعتبارسنجی reference عبور کنند و ادعاهای پاسخ با نتیجه اجرا تطبیق داده شوند.
+4. برای رفتار جدید، unit test و در صورت اثر بر pipeline، integration/golden regression test اضافه شود.
+5. رمز عبور، مقادیر خام حساس و داده محرمانه وارد log، telemetry یا payload پایدار نشوند.
+6. migration و نسخه‌بندی برای تغییر schema ذخیره‌سازی محلی ارائه شود.
+7. lint، architecture، security audit و تست‌های Ubuntu/Windows سبز باشند.
+8. مستندات و چک‌لیست همین قابلیت به‌روزرسانی شوند.
+
+### سیاست سازگاری و breaking change
+
+- تغییرات API و contractها تا حد امکان additive هستند؛ حذف یا تغییر معنای فیلد عمومی بدون نسخه جدید مجاز نیست.
+- تغییر ناسازگار در API عمومی باید با افزایش نسخه API، توضیح migration و بازه deprecation همراه باشد.
+- تغییر ناسازگار در snapshot، semantic map یا checkpoint باید version آن را افزایش دهد و مسیر invalidation/rebuild امن داشته باشد.
+- تغییر schema دیتابیس محلی فقط از مسیر migration انجام می‌شود؛ migration باید قابل تکرار، قابل تشخیص و دارای تست باشد.
+- نسخه نرم‌افزار از `pyproject.toml` مرجع می‌گیرد و release notes باید رفتارهای قابل مشاهده کاربر را ثبت کنند.
+
+### مسیر onboarding توسعه‌دهنده
+
+پیش‌نیاز و راه‌اندازی Windows، اتصال SQL Server، تنظیم Ollama، اجرای محلی، استقرار سرویس و اجرای تست‌ها در همین README مستند شده‌اند. مسیر پایه کنترل کیفیت: نصب `.[dev]`، اجرای `pytest`، `ruff check .` و `pip-audit` است.
+
 ## APIهای فعلی
 
 - `GET /api/health`: وضعیت Ollama، مدل‌ها، سخت‌افزار و درایورهای ODBC.
