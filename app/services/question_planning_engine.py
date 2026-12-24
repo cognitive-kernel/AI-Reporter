@@ -70,7 +70,10 @@ class QuestionPlanningEngine:
             except Exception:
                 semantic_map_context = {}
 
+        from app.analysis.database_inventory import build_database_inventory
+
         context = {
+            "database_inventory": build_database_inventory(snapshot, profile),
             "semantic_map_evidence": semantic_map_context,
             "catalog_summary": (snapshot or {}).get("catalog_summary") or {},
             "catalog_area_counts": {
