@@ -102,7 +102,7 @@ class LLMChatEngine:
 
     @classmethod
     def _restore_opaque_payload(cls, payload, opaque_catalog):
-        for key in ("explanation", "semantic_dictionary", "chart"):
+        for key in ("explanation", "semantic_dictionary", "chart", "post_query_calculations"):
             if key in payload:
                 payload[key] = cls._restore_opaque_text(
                     payload[key], opaque_catalog
