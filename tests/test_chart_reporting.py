@@ -116,3 +116,36 @@ def test_chart_validator_accepts_date_line_and_numeric_scatter():
     )
     assert line["type"] == "line"
     assert scatter["type"] == "scatter"
+
+
+def test_catalog_composer_preserves_upstream_truncation_and_limits_prompt_rows():
+    from app.services.answer_composer import AnswerComposer
+
+    captured = {}
+
+    class FakeOpaqueCatalog:
+        @staticmethod
+        def restore_text(value):
+            return value
+
+    def fake_chat(_catalog, _question, _model, messages, max_output_tokens):
+        captured["content"] = messages[-1]["content"]
+        captured["max_output_tokens"] = max_output_tokens
+        return "خلاصه کاتالوگ"
+
+    result = {
+        "columns": ["object_id"],
+        "rows": [{"object_id": index} for index in range(30)],
+        "prompt_rows_included": 30,
+        "prompt_rows_truncated": True,
+    }
+    answer = AnswerComposer().compose_catalog(
+        fake_chat, FakeOpaqueCatalog(), "فهرست اشیا", "test-model", result,
+    )
+
+    payload_text = captured["content"].split("Saved catalog result JSON: ", 1)[1]
+    payload = json.loads(payload_text)
+    assert answer == "خلاصه کاتالوگ"
+    assert len(payload["rows"]) == 30
+    assert payload["prompt_rows_included"] == 30
+    assert payload["prompt_rows_truncated"] is True
