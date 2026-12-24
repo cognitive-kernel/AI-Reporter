@@ -464,6 +464,7 @@ class AnswerPipeline:
             raw = self._chat_name_blind(opaque_catalog, question, self.model, messages, response_format="json", max_output_tokens=768)
             try:
                 payload = self._restore_opaque_payload(self._parse(raw), opaque_catalog)
+                requested_calculations = payload.get("post_query_calculations")
             except AssistantError:
                 self._save_unresolved_dictionary(
                     question,
@@ -522,7 +523,7 @@ class AnswerPipeline:
                         "COUNT_BIG check. Declared foreign keys and validated read-only joins "
                         "are distinguished from probable sample overlaps. Use only these "
                         "objects and the supplied database catalog. Return ONLY JSON with "
-                        "sql, explanation, chart, parameters, semantic_dictionary, and business_rule_ids. "
+                        "sql, explanation, chart, parameters, semantic_dictionary, business_rule_ids, and post_query_calculations. "
                         "Generate exactly one read-only T-SQL SELECT. Never use DML, DDL, "
                         "EXEC, dynamic SQL, linked servers, or side effects. Do not invent "
                         "joins, measures, units, statuses, or business formulas. A role or "
@@ -864,7 +865,11 @@ class AnswerPipeline:
             )
             try:
                 result = apply_report_calculations(
-                    result, payload.get("post_query_calculations")
+                    result, (
+                        payload.get("post_query_calculations")
+                        if payload.get("post_query_calculations") is not None
+                        else requested_calculations
+                    )
                 )
             except ReportCalculationError as exc:
                 return {
