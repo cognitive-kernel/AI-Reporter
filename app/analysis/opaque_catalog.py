@@ -18,7 +18,15 @@ class OpaqueCatalog:
             item for item in (catalog.get("columns") or []) if isinstance(item, dict)
         ]
         self._objects = {}
-        for item in (catalog.get("table_details") or []) + (catalog.get("objects") or []):
+        queryable_objects = (
+            (catalog.get("table_details") or [])
+            + (catalog.get("view_details") or [])
+            + [
+                item for item in (catalog.get("objects") or [])
+                if str(item.get("type") or "").strip().upper() in {"U", "V"}
+            ]
+        )
+        for item in queryable_objects:
             if not isinstance(item, dict) or item.get("is_ms_shipped"):
                 continue
             schema = str(item.get("schema_name") or "")
