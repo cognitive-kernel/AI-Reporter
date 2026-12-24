@@ -23,7 +23,6 @@ class ScanJobService:
     def __init__(self, database_path: str | Path, max_workers: int = 2, timeout_seconds: int = 14400):
         self.store = ScanJobStore(database_path)
         self.timeout_seconds = max(60, int(timeout_seconds))
-        self.store.recover_interrupted()
         self._executor = ThreadPoolExecutor(
             max_workers=max_workers, thread_name_prefix="ai-reporter-scan"
         )
@@ -133,6 +132,38 @@ class ScanJobService:
             created_at = float(job.get("created_at") or finished_at)
             observe_scan_job(status, (finished_at - created_at) * 1000)
 
+    def start_task(
+        self, task_type: str, task_payload: dict[str, Any], source_key: str,
+    ) -> dict[str, Any]:
+        """Queue a restart-safe task description instead of a process-local callable."""
+        job_id = uuid.uuid4().hex
+        job = {
+            "job_id": job_id,
+            "source_key": source_key,
+            "task_type": str(task_type),
+            "task_payload": dict(task_payload),
+            "status": "queued",
+            "stage": "queued",
+            "checked_tables": [],
+            "remaining_tables": [],
+            "checked_table_count": 0,
+            "remaining_table_count": 0,
+            "total_tables": 0,
+            "events": [],
+            "attempt": 0,
+            "updated": time.time(),
+        }
+        active = self.store.enqueue(job, source_key)
+        return {
+            "job_id": active["job_id"],
+            "status": active["status"],
+            "reused": active["job_id"] != job_id,
+        }
+
+    def run_claimed(self, job_id: str, runner: Callable[[], Any]) -> None:
+        """Execute a task claimed by the independent worker process."""
+        self._run(job_id, runner)
+
     def start(self, runner: Callable[[], Any], source_key: str) -> dict[str, Any]:
         job_id = uuid.uuid4().hex
         job = {
@@ -151,7 +182,6 @@ class ScanJobService:
         return {"job_id": job_id, "status": "queued"}
 
     def cancel(self, job_id: str) -> bool:
-        self.store.recover_job_if_stale(job_id)
         if not self.store.request_cancel(job_id):
             return False
         event = self._cancel_events.get(job_id)
@@ -160,7 +190,6 @@ class ScanJobService:
         return True
 
     def get(self, job_id: str) -> dict[str, Any] | None:
-        self.store.recover_job_if_stale(job_id)
         job = self.store.get(job_id)
         if job is None:
             return None
