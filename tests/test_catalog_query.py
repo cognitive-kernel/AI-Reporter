@@ -85,3 +85,25 @@ def test_catalog_lists_views_from_the_persisted_inventory():
     assert result["data"]["rows"] == [
         {"schema_name": "reporting", "table_name": "v_summary", "object_id": 99}
     ]
+
+
+
+def test_catalog_lists_stored_procedure_result_columns():
+    snapshot = {
+        "catalog": {
+            "procedure_result_columns": [{
+                "schema_name": "dbo", "object_name": "p_summary",
+                "column_ordinal": 1, "column_name": "metric",
+                "data_type": "decimal(18,2)", "is_nullable": True,
+                "error_number": None,
+            }],
+        },
+        "unavailable": [],
+    }
+    result = execute_catalog_query(
+        {"collection": "procedure_result_columns", "operation": "list",
+         "filters": {"name": "p_summary"}, "limit": 10},
+        snapshot,
+    )
+    assert result["data"]["rows"][0]["column_name"] == "metric"
+    assert result["data"]["rows"][0]["data_type"] == "decimal(18,2)"
