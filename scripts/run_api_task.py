@@ -59,7 +59,7 @@ def main() -> int:
                         flush=True,
                     )
         time.sleep(restart_delay)
-    
+
 
 if __name__ == "__main__":
     raise SystemExit(main())
