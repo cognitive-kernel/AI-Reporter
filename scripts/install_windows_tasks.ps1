@@ -1,6 +1,5 @@
-# Run from the repository root in PowerShell as the Windows user who owns the SQL credentials.
-# API and scan Worker are independent Scheduled Tasks; no PowerShell window is required.
-
+# Register API and scan Worker as independent, restartable Windows tasks.
+# Run from the repository root as the Windows user that owns the SQL credentials.
 $ErrorActionPreference = "Stop"
 $ProjectRoot = (Get-Location).Path
 if (-not (Test-Path (Join-Path $ProjectRoot "app\main.py"))) {
@@ -9,14 +8,11 @@ if (-not (Test-Path (Join-Path $ProjectRoot "app\main.py"))) {
 
 $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
-    $PythonCommand = Get-Command python.exe -ErrorAction Stop
-    $Python = $PythonCommand.Source
+    throw "The project virtual environment is missing. Create .venv and install project dependencies before registering tasks."
 }
-
-$PowerShell = (Get-Command powershell.exe -ErrorAction Stop).Source
-$ApiTaskScript = Join-Path $ProjectRoot "scripts\run_api_task.ps1"
-if (-not (Test-Path $ApiTaskScript)) {
-    throw "API task entrypoint was not found: $ApiTaskScript"
+& $Python -c "import uvicorn, app.main"
+if ($LASTEXITCODE -ne 0) {
+    throw "The project virtual environment cannot import AI-Reporter dependencies. Repair .venv before registering tasks."
 }
 
 $Account = if ($env:USERDOMAIN) {
@@ -30,8 +26,7 @@ $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $Account
 $Principal = New-ScheduledTaskPrincipal -UserId $Account -LogonType Interactive -RunLevel Limited
 
 $WorkerAction = New-ScheduledTaskAction -Execute $Python -Argument "-m app.worker" -WorkingDirectory $ProjectRoot
-$ApiArguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $ApiTaskScript + '"'
-$ApiAction = New-ScheduledTaskAction -Execute $PowerShell -Argument $ApiArguments -WorkingDirectory $ProjectRoot
+$ApiAction = New-ScheduledTaskAction -Execute $Python -Argument "-m scripts.run_api_task" -WorkingDirectory $ProjectRoot
 
 foreach ($TaskName in @("AI-Reporter-Scan-Worker", "AI-Reporter-API")) {
     $Existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -49,4 +44,5 @@ Start-ScheduledTask -TaskName "AI-Reporter-API"
 
 Write-Host "AI-Reporter API and independent scan Worker tasks were registered for $Account."
 Write-Host "API: http://127.0.0.1:8765"
+Write-Host "API log: $ProjectRoot\data\logs\api.log"
 Write-Host "Worker log: $ProjectRoot\data\logs\worker.log"
