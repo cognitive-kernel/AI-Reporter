@@ -115,7 +115,10 @@
 - [x] اتصال خودکار مرورگر پس از بازشدن دوباره با شناسه Job ذخیره‌شده؛ در صورت پاک‌شدن storage، درخواست همان منبع به Job فعال موجود متصل می‌شود و اسکن موازی جدید ایجاد نمی‌کند.
 - [x] افزایش مهلت پیش‌فرض Job به هفت روز برای عملیات دیتابیس‌های بزرگ.
 - [x] افزودن نصب‌کننده Windows برای ثبت دو Scheduled Task مستقل API و Worker هنگام ورود کاربر؛ هر دو با حساب مالک credential اجرا می‌شوند.
+- [x] افزودن launcher یک‌مرحله‌ای `scripts/start_windows.ps1` برای نصب/راه‌اندازی Taskها و انتظار تا سلامت API؛ بستن PowerShell پس از راه‌اندازی نباید API را متوقف کند.
+- [x] ثبت stdout/stderr فرایند API در `data/logs/api.log` و افزودن تست قرارداد اسکریپت‌های استقرار Windows.
 - [x] ثبت گزارش مستقل Worker در `data/logs/worker.log` با چرخش فایل log؛ خروجی راه‌اندازی در `data/scan-worker.log` ثبت می‌شود.
+- [x] ثبت گزارش مستقل API در `data/logs/api.log` برای عیب‌یابی توقف یا crash فرایند.
 - [x] اجرای CI و تست‌های recovery، جداسازی credential، لغو بین processها، claim اتمیک و بازیابی checkpointهای هر جدول.
 - [ ] تست عملی Windows Task Scheduler پس از بستن PowerShell و مرورگر و پس از restart ویندوز.
 - [ ] تست زنده روی دیتابیس SQL Server بزرگ و بررسی ادامه واقعی از checkpointهای ذخیره‌شده.
