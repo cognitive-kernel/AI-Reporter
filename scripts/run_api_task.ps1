@@ -9,6 +9,13 @@ if (-not (Test-Path $Python)) {
     $Python = $PythonCommand.Source
 }
 
+$LogDirectory = Join-Path $ProjectRoot "data\logs"
+New-Item -ItemType Directory -Path $LogDirectory -Force | Out-Null
+$ApiLog = Join-Path $LogDirectory "api.log"
+
 $env:AI_REPORTER_DISABLE_SCAN_WORKER = "1"
-& $Python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
-exit $LASTEXITCODE
+"[$(Get-Date -Format o)] Starting AI-Reporter API." | Out-File -FilePath $ApiLog -Append -Encoding utf8
+& $Python -m uvicorn app.main:app --host 127.0.0.1 --port 8765 *>> $ApiLog
+$ExitCode = $LASTEXITCODE
+"[$(Get-Date -Format o)] AI-Reporter API exited with code $ExitCode." | Out-File -FilePath $ApiLog -Append -Encoding utf8
+exit $ExitCode
