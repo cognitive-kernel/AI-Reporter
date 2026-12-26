@@ -12,6 +12,9 @@ def test_windows_launcher_installs_and_verifies_persistent_tasks():
     assert "install_windows_tasks.ps1" in launcher
     assert "http://127.0.0.1:8765/health/live" in launcher
     assert "AI-Reporter-API" in launcher
+    assert '.State' in launcher
+    assert '$ApiState -ne "Running"' in launcher
+    assert '$WorkerState -ne "Running"' in launcher
     assert "AI-Reporter-Scan-Worker" in installer
     assert "RestartCount 999" in installer
     assert "ExecutionTimeLimit ([TimeSpan]::Zero)" in installer
