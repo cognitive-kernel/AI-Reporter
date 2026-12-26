@@ -25,6 +25,7 @@ def test_windows_launcher_installs_and_verifies_persistent_tasks():
     assert "AI-Reporter-Scan-Worker" in installer
     assert "RestartCount 999" in installer
     assert "ExecutionTimeLimit ([TimeSpan]::Zero)" in installer
+    assert "-DontStopOnIdleEnd" in installer
     assert '-m scripts.run_api_task' in installer
     assert '-m scripts.run_worker_task' in installer
     assert "The project virtual environment is missing" in installer
