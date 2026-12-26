@@ -8,8 +8,8 @@ GLOBAL_CATEGORIES = (
     "partition_schemes", "fulltext_indexes", "database_triggers"
 )
 TABLE_CATEGORIES = (
-    "columns", "table_details", "primary_keys", "unique_constraints", "check_constraints",
-    "default_constraints", "indexes", "modules", "triggers", "synonyms",
+    "columns", "table_details", "view_details", "primary_keys", "unique_constraints", "check_constraints",
+    "default_constraints", "indexes", "modules", "procedure_result_columns", "function_signatures", "triggers", "synonyms",
     "extended_properties", "external_tables"
 )
 

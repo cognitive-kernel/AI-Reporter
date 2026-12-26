@@ -1535,7 +1535,6 @@ def test_assistant_executes_exact_user_confirmed_formula_for_current_database(tm
 
 
 def test_value_location_question_scans_live_data_instead_of_table_names(monkeypatch):
-    from app.services import assistant as assistant_module
     from app.analysis import live_data_search
 
     profile = {
@@ -1587,7 +1586,6 @@ def test_value_location_question_scans_live_data_instead_of_table_names(monkeypa
         ),
         json.dumps({"terms": ["لوله", "pipe"]}),
     ])
-    monkeypatch.setattr(assistant_module, "OllamaClient", FakeOllama)
 
     def fake_execute_select(connection, sql, max_rows, timeout, parameters):
         assert "[dbo].[OpaqueData]" in sql
@@ -1841,7 +1839,7 @@ def test_assistant_enforces_selected_approved_business_rule_before_query_executi
             "row_count": 1, "truncated": False,
         }
 
-    monkeypatch.setattr(assistant_module, "execute_select", fake_execute)
+    monkeypatch.setattr(assistant_module.SqlExecutor, "execute", lambda self, connection, sql, *, max_rows, timeout, parameters=None: fake_execute(connection, sql, max_rows, timeout, parameters))
     sql = (
         "SELECT SUM(UnitPrice * Quantity) AS Total "
         "FROM dbo.OrderLine WHERE Status = ?"
@@ -1984,8 +1982,8 @@ def test_assistant_blocks_missing_required_filter_after_semantic_rule_preflight(
 
     executed = []
     monkeypatch.setattr(
-        assistant_module, "execute_select",
-        lambda *args, **kwargs: executed.append((args, kwargs)),
+        assistant_module.SqlExecutor, "execute",
+        lambda self, connection, sql, **kwargs: executed.append(((connection, sql), kwargs)),
     )
     intent = json.dumps({
         "rules": [{
@@ -2169,3 +2167,18 @@ def test_parse_ignores_auxiliary_model_fields():
 def test_parse_rejects_json_without_supported_planner_fields():
     with pytest.raises(AssistantError, match="invalid structure"):
         DatabaseAssistant._parse(json.dumps({"reasoning": "not a planner response"}))
+
+
+
+def test_distinct_count_requires_count_distinct_not_count_star():
+    plan = {"semantic_operation": "distinct_count", "required_aggregates": ["COUNT"]}
+    with pytest.raises(AssistantError, match="COUNT\\(DISTINCT column\\)"):
+        DatabaseAssistant._validate_report_semantics(
+            plan, {"operation": "distinct_count"},
+            "SELECT COUNT(*) AS Total FROM dbo.T1",
+        )
+
+    DatabaseAssistant._validate_report_semantics(
+        plan, {"operation": "distinct_count"},
+        "SELECT COUNT(DISTINCT CustomerRef) AS UniqueCustomers FROM dbo.T1",
+    )

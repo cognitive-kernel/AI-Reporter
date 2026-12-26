@@ -1,11 +1,12 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v11_inference_rejection_diagnostics"
+VERSION = "semantic_map_v12_question_conditioned_inference"
 
 
 def build_semantic_map(
     profile, snapshot=None, ollama=None, model=None, progress_callback=None,
     checkpoint_load=None, checkpoint_save=None, max_batches=None,
+    defer_inference=False,
 ):
     """Build a reusable evidence index without retaining raw sampled cell values."""
     profile = profile if isinstance(profile, dict) else {}
@@ -52,8 +53,30 @@ def build_semantic_map(
     from app.analysis.structural_roles import discover_structural_roles
     from app.analysis.data_shape_roles import discover_data_shape_roles
 
-    concepts = discover_business_concepts(profile, snapshot, ollama=ollama, model=model, progress_callback=progress_callback, checkpoint_load=checkpoint_load, checkpoint_save=checkpoint_save,
-        max_batches=max_batches)
+    concepts = discover_business_concepts(
+        profile, snapshot,
+        ollama=None if defer_inference else ollama,
+        model=None if defer_inference else model,
+        progress_callback=progress_callback,
+        checkpoint_load=checkpoint_load,
+        checkpoint_save=checkpoint_save,
+        max_batches=max_batches,
+    )
+    if defer_inference:
+        concepts.update({
+            "status": "deferred",
+            "inference_status": "deferred",
+            "reason": "question_conditioned_inference",
+            "candidate_table_count": 0,
+            "available_batch_count": 0,
+            "processed_batch_count": 0,
+            "attempted_batch_count": 0,
+            "successful_batch_count": 0,
+            "hypothesis_count": 0,
+            "limitations": list(concepts.get("limitations") or []) + [
+                "Global language-model inference is deferred to question time; the complete structural and statistical profile remains indexed locally."
+            ],
+        })
     structural = discover_structural_roles(profile, snapshot)
     data_shapes = discover_data_shape_roles(profile)
     from app.analysis.document_lifecycle import discover_document_lifecycle

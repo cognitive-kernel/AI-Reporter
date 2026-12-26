@@ -4,9 +4,64 @@ This module never executes or evaluates SQL. It extracts bounded structural evid
 from visible definitions and keeps catalog dependencies separate.
 """
 from collections import Counter
+import re
 
 import sqlglot
 from sqlglot import exp
+
+
+_DYNAMIC_SQL_LITERAL = re.compile(
+    r"\b(?:EXEC(?:UTE)?\s*(?:\(\s*)?|sp_executesql\s+)"
+    r"(?:N)?'((?:''|[^'])*)'",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _extract_dynamic_sql_literals(definition):
+    """Extract only literal SQL passed directly to EXEC/sp_executesql."""
+    extracted = []
+    source = definition if isinstance(definition, str) else ""
+    for match in _DYNAMIC_SQL_LITERAL.finditer(source):
+        sql_text = match.group(1).replace("''", "'")
+        before = source[max(0, match.start() - 24):match.start()]
+        after = source[match.end():match.end() + 24]
+        is_partial = bool(
+            re.search(r"\+\s*$", before)
+            or re.match(r"\s*\+", after)
+        )
+        extracted.append((sql_text, not is_partial))
+    return extracted
+
+
+def _dynamic_sql_evidence(schema, name, definition, foreign_keys):
+    evidence = []
+    for ordinal, (dynamic_sql, is_complete) in enumerate(
+        _extract_dynamic_sql_literals(definition), start=1,
+    ):
+        nested = analyze_module_definitions(
+            [{
+                "schema_name": schema,
+                "name": f"{name}__dynamic_sql_{ordinal}",
+                "type_desc": "DYNAMIC_SQL_LITERAL",
+                "definition": dynamic_sql,
+            }],
+            foreign_keys=foreign_keys,
+            analyze_dynamic_sql=False,
+        )["modules"][0]
+        evidence.append({
+            "ordinal": ordinal,
+            "parse_status": nested["parse_status"],
+            "parse_error": nested["parse_error"],
+            "is_complete": is_complete,
+            "execution_status": "not_executed",
+            "evidence_source": "constant_sql_literal",
+            "tables": nested["tables"],
+            "columns": nested["columns"],
+            "functions": nested["functions"],
+            "projections": nested["projections"],
+            "join_evidence": nested["join_evidence"],
+        })
+    return evidence
 
 
 def _identifier(value):
@@ -373,7 +428,9 @@ def _declared_fk_evidence(join_evidence, foreign_keys):
         )
 
 
-def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
+def analyze_module_definitions(
+    modules, dependencies=None, foreign_keys=None, *, analyze_dynamic_sql=True,
+):
     """Return bounded AST evidence for each visible SQL module definition."""
     dependency_index = _dependency_index(dependencies)
     analyzed = []
@@ -400,9 +457,22 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
             "join_evidence": [],
             "catalog_dependencies": dependency_index.get(_object_key(schema, name), []),
             "parse_error": None,
+            "dynamic_sql_literals": [],
         }
+        if analyze_dynamic_sql:
+            item["dynamic_sql_literals"] = _dynamic_sql_evidence(
+                schema, name, definition, foreign_keys,
+            )
         totals["modules"] += 1
         totals["catalog_dependencies"] += len(item["catalog_dependencies"])
+        totals["dynamic_sql_literals"] += len(item["dynamic_sql_literals"])
+        totals["dynamic_sql_parse_failures"] += sum(
+            entry["parse_status"] == "failed"
+            for entry in item["dynamic_sql_literals"]
+        )
+        totals["dynamic_sql_partial_literals"] += sum(
+            not entry["is_complete"] for entry in item["dynamic_sql_literals"]
+        )
 
         if not isinstance(definition, str) or not definition.strip():
             totals["definitions_hidden_or_empty"] += 1
@@ -414,7 +484,12 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
                 statement for statement in sqlglot.parse(definition, read="tsql")
                 if statement
             ]
-        except (sqlglot.errors.ParseError, ValueError) as exc:
+        except Exception as exc:
+            # SQL Server frequently stores incomplete or dynamically assembled SQL
+            # literals in module definitions. sqlglot tokenizer exceptions are not
+            # consistently exposed through SqlglotError across supported versions;
+            # isolate every parser failure to this module so one malformed literal
+            # cannot abort the entire database catalog scan. Never expose SQL text.
             item["parse_status"] = "failed"
             item["parse_error"] = type(exc).__name__
             totals["parse_failures"] += 1
@@ -528,6 +603,7 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
         item["projections"] = projections[:200]
         _declared_fk_evidence(join_evidence, foreign_keys)
         item["join_evidence"] = join_evidence[:200]
+
         totals["parsed_modules"] += 1
         totals["tables_referenced"] += len(item["tables"])
         totals["columns_referenced"] += len(item["columns"])
@@ -546,11 +622,14 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
             "column_reference_count": totals["columns_referenced"],
             "select_statement_count": totals["select_statements"],
             "join_count": totals["joins"],
+            "dynamic_sql_literal_count": totals["dynamic_sql_literals"],
+            "dynamic_sql_parse_failure_count": totals["dynamic_sql_parse_failures"],
+            "dynamic_sql_partial_literal_count": totals["dynamic_sql_partial_literals"],
         },
         "modules": analyzed,
         "limitations": [
             "Static AST references are evidence from visible SQL text, not proof that a query returns business data.",
-            "Dynamic SQL, runtime-generated object names, encrypted definitions and unresolved synonyms may not be fully discoverable.",
+            "Only constant SQL literals passed directly to EXEC/sp_executesql are parsed; concatenated fragments are marked incomplete, runtime-generated SQL and unresolved object names remain limited. Dynamic SQL is never executed.",
             "Catalog dependencies are reported separately from AST references; neither is treated as a foreign-key relationship.",
             "Join equality pairs are syntactic evidence only. A complete match to SQL Server FK catalog rows is reported separately; even a trusted declared FK does not prove business meaning or global data cardinality.",
             "Unqualified columns in multi-source SELECT scopes remain unresolved; no table ownership is guessed.",

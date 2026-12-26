@@ -33,6 +33,31 @@ class Evidence(BaseModel):
         return value
 
 
+class ScanJobState(BaseModel):
+    """Versioned public state returned by scan-job status endpoints."""
+
+    model_config = ConfigDict(extra="allow")
+
+    contract_version: str = "1.0"
+    job_id: str = Field(min_length=1, max_length=128)
+    source_key: str = Field(min_length=1, max_length=512)
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled", "completed"]
+    stage: str = Field(default="queued", max_length=128)
+    created_at: float | None = None
+    updated_at: float | None = None
+    checked_tables: list[str] = Field(default_factory=list)
+    remaining_tables: list[str] = Field(default_factory=list)
+    checked_table_count: int = Field(default=0, ge=0)
+    remaining_table_count: int = Field(default=0, ge=0)
+    total_tables: int = Field(default=0, ge=0)
+    current_table: str | None = None
+    events: list[dict[str, Any]] = Field(default_factory=list)
+    result: dict[str, Any] | None = None
+    error: str | None = Field(default=None, max_length=4000)
+    error_type: str | None = Field(default=None, max_length=128)
+    cancel_requested: bool = False
+
+
 class ModuleRequest(BaseModel):
     """Common request envelope for a module boundary."""
 
@@ -82,3 +107,42 @@ def validate_result(data: dict[str, Any]) -> ModuleResult:
         return ModuleResult.model_validate(data)
     except ValidationError as exc:
         raise ContractError(str(exc)) from exc
+
+
+class ScanJobAccepted(BaseModel):
+    """Stable response when a scan job is accepted or an active job is reused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(min_length=1, max_length=128)
+    status: Literal["queued", "running", "succeeded", "failed", "cancelled", "completed"]
+    reused: bool = False
+
+
+class ScanJobCancellation(BaseModel):
+    """Stable response for an accepted cooperative cancellation request."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: str = Field(min_length=1, max_length=128)
+    status: Literal["cancel_requested"]
+
+
+class SourceListResponse(BaseModel):
+    """Public list of configured SQL Server sources without credential fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sources: list[dict[str, Any]] = Field(default_factory=list)
+    active_source: dict[str, Any] | None = None
+
+
+class ApiError(BaseModel):
+    """Structured, secret-free error contract for API boundaries."""
+
+    model_config = ConfigDict(extra="allow")
+
+    detail: Any
+    code: str | None = Field(default=None, max_length=128)
+    error_type: str | None = Field(default=None, max_length=128)
+    request_id: str | None = Field(default=None, max_length=128)

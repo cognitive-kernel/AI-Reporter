@@ -56,9 +56,10 @@ def validate_numeric_claims(summary, query_result):
                 allowed.update(_numbers_in_text(value))
 
     if isinstance(query_result, dict):
-        row_count = _decimal(query_result.get("row_count"))
-        if row_count is not None:
-            allowed.add(row_count)
+        for key in ("row_count", "total_count", "returned_count", "count"):
+            count_value = _decimal(query_result.get(key))
+            if count_value is not None:
+                allowed.add(count_value)
 
     claims = _numbers_in_text(summary)
     unsupported = sorted(claims - allowed)

@@ -181,6 +181,17 @@ class KnowledgeStore:
             ).fetchone()
         return self._decode_payload(row[0]) if row else None
 
+    def get_latest_cached_analysis(self, snapshot_id, cache_type):
+        """Read the newest cached payload for a type regardless of its old version key."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT payload FROM analysis_cache "
+                "WHERE snapshot_id=? AND cache_type=? "
+                "ORDER BY created_at DESC, rowid DESC LIMIT 1",
+                (snapshot_id, cache_type),
+            ).fetchone()
+        return self._decode_payload(row[0]) if row else None
+
     def save_cached_analysis(self, snapshot_id, cache_type, key, payload):
         digest = self._cache_key(key)
         serialized = self._json(payload)

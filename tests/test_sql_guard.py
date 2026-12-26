@@ -24,3 +24,10 @@ def test_rejects_non_select(sql):
 def test_rejects_empty():
     with pytest.raises(ReadOnlySqlError):
         validate_read_only_query("")
+
+
+def test_rejects_schema_qualified_user_defined_scalar_function():
+    with pytest.raises(ReadOnlySqlError, match="schema-qualified SQL functions"):
+        validate_read_only_query(
+            "SELECT dbo.CalculateMargin(o.total) FROM dbo.Orders AS o"
+        )

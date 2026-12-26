@@ -75,6 +75,7 @@ def build_answer_provenance(
             "truncated": bool(result.get("truncated", False)),
             "returned_columns": list(result.get("columns") or []),
             "parameter_count": parameter_count,
+            "post_query_calculations": result.get("calculation_metadata"),
         },
         "sql": sql,
         "tables": sorted(tables.values(), key=lambda item: (

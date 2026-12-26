@@ -130,3 +130,19 @@ def test_query_reference_validator_allows_order_by_projection_alias():
     sql = "SELECT id AS display_id FROM dbo.Orders ORDER BY display_id"
 
     assert validate_query_references(sql, _snapshot()) == sql
+
+
+def test_query_reference_validator_rejects_unqualified_catalogued_scalar_function():
+    snapshot = _snapshot()
+    snapshot["catalog"]["objects"].append({
+        "schema_name": "dbo",
+        "name": "CalculateMargin",
+        "type": "FN",
+        "type_desc": "SQL_SCALAR_FUNCTION",
+    })
+
+    with pytest.raises(UnknownDatabaseReference, match="user-defined SQL functions"):
+        validate_query_references(
+            "SELECT CalculateMargin(total) AS margin FROM dbo.Orders",
+            snapshot,
+        )

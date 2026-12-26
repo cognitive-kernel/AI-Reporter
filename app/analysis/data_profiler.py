@@ -44,6 +44,16 @@ def _quote(identifier):
     return "[" + str(identifier).replace("]", "]]") + "]"
 
 
+def _sample_signature(value, family):
+    from app.analysis.value_relationships import canonicalize_sample_value
+    canonical = canonicalize_sample_value(value, family)
+    if canonical is None:
+        return None
+    return hashlib.sha256(
+        (str(family) + "\\0" + str(canonical)).encode("utf-8")
+    ).hexdigest()
+
+
 def _value_kind(value):
     if value is None:
         return "null"
@@ -295,7 +305,7 @@ def _deep_profile_candidate_tables(
         else:
             _clear_deep_profile_result(table)
             pending.append(table)
-    selected = pending[:max(1, int(max_tables))]
+    selected = pending[:max(0, int(max_tables))]
     summary = {
         "method": "bounded_second_pass_data_shape_sample_v2_resumable",
         "candidate_table_count": len(candidates),
@@ -444,7 +454,7 @@ def _deep_profile_candidate_tables(
 class DataProfiler:
     """Read-only profiling; raw samples are transient and never returned or persisted."""
 
-    VERSION = "database_wide_profile_v17_resumable_deep_queue"
+    VERSION = "database_wide_profile_v19_resumable_table_checkpoints_hash_only_samples"
 
     def __init__(self, sample_rows=SAMPLE_ROWS_PER_TABLE,
                  max_columns=200, max_tables=MAX_TABLES_PER_ANALYSIS,
@@ -460,16 +470,85 @@ class DataProfiler:
         self.max_tables = max(1, int(max_tables))
         self.query_timeout_seconds = max(1, int(query_timeout_seconds))
         self.max_elapsed_seconds = max(1, int(max_elapsed_seconds))
-        self.deep_profile_max_tables = max(1, int(deep_profile_max_tables))
+        self.deep_profile_max_tables = max(0, int(deep_profile_max_tables))
         self.deep_profile_max_columns = max(1, int(deep_profile_max_columns))
         self.deep_sample_rows = max(1, int(deep_sample_rows))
         self.deep_profile_max_elapsed_seconds = max(1, int(deep_profile_max_elapsed_seconds))
         patterns = (DEFAULT_SENSITIVE_NAME_PATTERNS if sensitive_name_patterns is None
                     else tuple(sensitive_name_patterns))
+        self.sensitive_name_patterns = tuple(patterns)
         self.sensitive_name = re.compile("|".join(patterns), re.IGNORECASE) if patterns else None
         self.excluded_types = (set(EXCLUDED_TYPES) if excluded_types is None
                                else {str(value).casefold() for value in excluded_types})
 
+
+    def profile_views(
+        self, connection, snapshot, progress_callback=None, checkpoint_load=None,
+        checkpoint_save=None, queue_callback=None, fingerprint_context=None,
+        table_checkpoint_load=None, table_checkpoint_save=None,
+    ):
+        """Profile SQL Server views separately from base tables.
+
+        Views are read with bounded SELECT TOP queries and stored in a separate
+        profile namespace so Change Tracking table identities remain correct.
+        """
+        catalog = (snapshot or {}).get("catalog") or {}
+        views = catalog.get("view_details") or []
+        if not views:
+            return {
+                "method": self.VERSION,
+                "object_type": "VIEW",
+                "total_view_count": 0,
+                "profiled_view_count": 0,
+                "failed_view_count": 0,
+                "truncated": False,
+                "views": [],
+                "raw_values_disclosed": False,
+            }
+        view_snapshot = {
+            "catalog": {
+                **catalog,
+                "table_details": views,
+                "foreign_keys": [],
+            }
+        }
+        result = self.profile(
+            connection, view_snapshot,
+            progress_callback=progress_callback,
+            checkpoint_load=checkpoint_load,
+            checkpoint_save=checkpoint_save,
+            queue_callback=queue_callback,
+            fingerprint_context=fingerprint_context,
+            table_checkpoint_load=table_checkpoint_load,
+            table_checkpoint_save=table_checkpoint_save,
+        )
+        view_profiles = []
+        for item in result.get("tables", []):
+            copied = dict(item)
+            raw_id = str(copied.get("table_id") or "")
+            copied["table_id"] = "V" + raw_id[1:] if raw_id.startswith("T") else raw_id
+            copied["object_type"] = "VIEW"
+            view_profiles.append(copied)
+        return {
+            "method": self.VERSION,
+            "object_type": "VIEW",
+            "total_view_count": len(views),
+            "profiled_view_count": sum(
+                not item.get("profiling_error") for item in view_profiles
+            ),
+            "failed_view_count": sum(
+                bool(item.get("profiling_error")) for item in view_profiles
+            ),
+            "truncated": bool(result.get("truncated")),
+            "truncation_reasons": list(result.get("truncation_reasons") or []),
+            "views": view_profiles,
+            "view_identity_map": {
+                item["table_id"]: {"schema": item["schema"], "table": item["table"]}
+                for item in view_profiles
+            },
+            "raw_values_disclosed": False,
+            "sampling_policy": result.get("sampling_policy", {}),
+        }
 
     def resume_deep_profiles(
         self, connection, profile, checkpoint_load=None, checkpoint_save=None,
@@ -516,7 +595,8 @@ class DataProfiler:
     def profile(
         self, connection, snapshot, progress_callback=None, table_keys=None,
         checkpoint_load=None, checkpoint_save=None, queue_callback=None,
-        fingerprint_context=None,
+        fingerprint_context=None, table_checkpoint_load=None,
+        table_checkpoint_save=None,
     ):
         """Profile the full catalog or exact schema/table identities.
 
@@ -590,6 +670,64 @@ class DataProfiler:
                 processed_table_count = table_index
                 schema = str(table.get("schema_name") or "")
                 name = str(table.get("table_name") or "")
+                table_columns = by_table.get((schema.casefold(), name.casefold()), [])
+                if not schema or not name:
+                    continue
+
+                checkpoint_key = json.dumps(
+                    [schema.casefold(), name.casefold()], ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+                checkpoint_fingerprint = hashlib.sha256(json.dumps({
+                    "profiler_version": self.VERSION,
+                    "schema": schema.casefold(),
+                    "table": name.casefold(),
+                    "columns": [
+                        {
+                            "name": item.get("column_name"),
+                            "type": item.get("data_type"),
+                            "nullable": item.get("is_nullable"),
+                            "identity": item.get("is_identity"),
+                        }
+                        for item in table_columns
+                    ],
+                    "sample_rows": self.sample_rows,
+                    "max_columns": self.max_columns,
+                    "sensitive_name_patterns": list(self.sensitive_name_patterns),
+                    "excluded_types": sorted(self.excluded_types),
+                    "object_type": table.get("type_desc") or "USER_TABLE",
+                }, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")).hexdigest()
+                cached = (
+                    table_checkpoint_load(checkpoint_key, checkpoint_fingerprint)
+                    if table_checkpoint_load else None
+                )
+                if isinstance(cached, dict) and isinstance(cached.get("profile"), dict):
+                    cached_profile = dict(cached["profile"])
+                    cached_profile["table_id"] = f"T{table_index:05d}"
+                    profiles.append(cached_profile)
+                    for sample_set in cached.get("sample_value_sets") or []:
+                        if isinstance(sample_set, dict):
+                            restored_sample = dict(sample_set)
+                            restored_sample["table_id"] = f"T{table_index:05d}"
+                            restored_sample["values"] = set(
+                                restored_sample.get("values") or []
+                            )
+                            restored_sample["raw_values"] = {}
+                            sample_value_sets.append(restored_sample)
+                    failures.extend(
+                        item for item in (cached.get("failures") or [])
+                        if isinstance(item, dict)
+                    )
+                    if progress_callback:
+                        progress_callback({
+                            "stage": "data_profiling",
+                            "completed_table": f"{schema}.{name}",
+                            "processed_tables": processed_index,
+                            "total_tables": len(selected),
+                            "event_type": "checkpoint_reused",
+                        })
+                    continue
+
                 if progress_callback:
                     progress_callback({
                         "stage": "data_profiling",
@@ -597,10 +735,8 @@ class DataProfiler:
                         "processed_tables": processed_index,
                         "total_tables": len(selected),
                     })
-                table_columns = by_table.get((schema.casefold(), name.casefold()), [])
-                if not schema or not name:
-                    continue
-
+                table_sample_value_sets = []
+                table_failures = []
                 eligible = [
                     col for col in table_columns
                     if str(col.get("data_type") or "").casefold() not in self.excluded_types
@@ -629,29 +765,31 @@ class DataProfiler:
                             kinds = Counter(_value_kind(value) for value in non_null)
                             data_type = str(col.get("data_type") or "").casefold()
                             from app.analysis.value_relationships import (
-                                canonicalize_sample_value, value_type_family,
+                                value_type_family,
                             )
                             family = value_type_family(data_type)
                             raw_values = {}
                             signatures = set()
                             for value in non_null:
-                                signature = canonicalize_sample_value(value, family)
+                                signature = _sample_signature(value, family)
                                 if signature is not None:
                                     signatures.add(signature)
                                     raw_values.setdefault(signature, value)
                             if family and len(signatures) >= 3:
                                 if len(sample_value_sets) < MAX_RELATIONSHIP_COLUMNS:
-                                    sample_value_sets.append({
-                                    "table_id": f"T{table_index:05d}",
-                                    "schema": schema, "table": name,
-                                    "column": str(col["column_name"]),
-                                    "data_type": data_type, "type_family": family,
-                                    "values": signatures,
-                                    "raw_values": raw_values,
-                                    "distinct_ratio": (
-                                        len(signatures) / len(non_null) if non_null else 0
-                                    ),
-                                    })
+                                    sample_set = {
+                                        "table_id": f"T{table_index:05d}",
+                                        "schema": schema, "table": name,
+                                        "column": str(col["column_name"]),
+                                        "data_type": data_type, "type_family": family,
+                                        "values": signatures,
+                                        "raw_values": raw_values,
+                                        "distinct_ratio": (
+                                            len(signatures) / len(non_null) if non_null else 0
+                                        ),
+                                    }
+                                    sample_value_sets.append(sample_set)
+                                    table_sample_value_sets.append(sample_set)
                                 else:
                                     relationship_sampling_truncated = True
                             from app.analysis.semantic_columns import classify_column
@@ -674,17 +812,18 @@ class DataProfiler:
                                 ),
                             })
                     except Exception as exc:
-                        failures.append({
+                        failure = {
                             "schema": schema, "table": name,
                             "error": type(exc).__name__,
-                        })
+                        }
+                        failures.append(failure)
+                        table_failures.append(failure)
 
-                if progress_callback:
-                    progress_callback({"stage": "data_profiling", "completed_table": f"{schema}.{name}", "processed_tables": processed_index, "total_tables": len(selected)})
                 relationship_count = links[(schema.casefold(), name.casefold())]
                 row_estimate = table.get("approximate_row_count")
-                profiles.append({
+                profile_item = {
                     "table_id": f"T{table_index:05d}",
+                    "object_type": "USER_TABLE",
                     "schema": schema,
                     "table": name,
                     "column_count": len(table_columns),
@@ -693,12 +832,29 @@ class DataProfiler:
                     "approximate_row_count": row_estimate,
                     "relationship_count": relationship_count,
                     "columns": value_profiles,
-                    "profiling_error": any(
-                        item["schema"] == schema and item["table"] == name
-                        for item in failures
-                    ),
+                    "profiling_error": bool(table_failures),
                     "column_profile_truncated": total_eligible_columns > len(eligible),
-                })
+                }
+                profiles.append(profile_item)
+                if table_checkpoint_save and not table_failures:
+                    table_checkpoint_save(checkpoint_key, checkpoint_fingerprint, {
+                        "profile": profile_item,
+                        "sample_value_sets": [
+                            {
+                                **{key: value for key, value in item.items() if key != "raw_values"},
+                                "values": sorted(item.get("values") or []),
+                            }
+                            for item in table_sample_value_sets
+                        ],
+                        "failures": [],
+                    })
+                if progress_callback:
+                    progress_callback({
+                        "stage": "data_profiling",
+                        "completed_table": f"{schema}.{name}",
+                        "processed_tables": processed_index,
+                        "total_tables": len(selected),
+                    })
         finally:
             if cursor is not None:
                 cursor.close()
@@ -762,6 +918,45 @@ class DataProfiler:
         data_relationships["relationships"] = (
             selected_data_links + selected_static_links + discovered_links[10:]
         )
+
+        # Checkpoints persist only one-way sample signatures, never sampled cell values.
+        # Re-fetch raw values only for the small set of candidate columns being validated.
+        sample_lookup = {
+            (str(item.get("table_id")), str(item.get("column"))): item
+            for item in sample_value_sets
+        }
+        validation_columns = {}
+        for link in data_relationships["relationships"][:20]:
+            for table_id_key, table_key, column_key in (
+                ("from_table_id", "from_table", "column"),
+                ("to_table_id", "to_table", "column"),
+            ):
+                table_id = str(link.get(table_id_key) or "")
+                column = str((link.get(table_key) or {}).get(column_key) or "")
+                sampled = sample_lookup.get((table_id, column))
+                if sampled and not sampled.get("raw_values"):
+                    validation_columns[(table_id, column)] = sampled
+        if validation_columns:
+            hydration_cursor = connection.cursor()
+            try:
+                for sampled in validation_columns.values():
+                    sql = (
+                        f"SELECT TOP ({self.sample_rows}) {_quote(sampled['column'])} "
+                        f"FROM {_quote(sampled['schema'])}.{_quote(sampled['table'])}"
+                    )
+                    try:
+                        hydration_cursor.execute(sql)
+                        for row in hydration_cursor.fetchmany(self.sample_rows):
+                            signature = _sample_signature(row[0], sampled["type_family"])
+                            if signature in set(sampled.get("values") or []):
+                                sampled.setdefault("raw_values", {}).setdefault(
+                                    signature, row[0]
+                                )
+                    except Exception:
+                        continue
+            finally:
+                hydration_cursor.close()
+
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
             timeout=self.query_timeout_seconds, max_relationships=20,

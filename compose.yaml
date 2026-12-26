@@ -1,0 +1,72 @@
+services:
+  ai-reporter:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_AUTH_REQUIRED: "true"
+      APP_REQUIRE_HTTPS: ${APP_REQUIRE_HTTPS:-false}
+      APP_TRUSTED_PROXY_IPS: ${APP_TRUSTED_PROXY_IPS:-127.0.0.1}
+      APP_PORT: "8765"
+      APP_API_TOKEN: ${APP_API_TOKEN:?Set a strong APP_API_TOKEN of at least 32 characters}
+      APP_CREDENTIALS_MASTER_KEY: ${APP_CREDENTIALS_MASTER_KEY:?Set a URL-safe base64 key that decodes to 32 bytes}
+      APP_RATE_LIMIT_PER_MINUTE: ${APP_RATE_LIMIT_PER_MINUTE:-120}
+      SCAN_JOB_TIMEOUT_SECONDS: ${SCAN_JOB_TIMEOUT_SECONDS:-14400}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_FALLBACK_BASE_URL: ${OLLAMA_FALLBACK_BASE_URL:-}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-120}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+      ASSISTANT_PROMPT_BUDGET_TOKENS: ${ASSISTANT_PROMPT_BUDGET_TOKENS:-6144}
+      LLM_RETRY_ATTEMPTS: ${LLM_RETRY_ATTEMPTS:-2}
+      LLM_MODEL_QUALITY_PROFILES_JSON: "${LLM_MODEL_QUALITY_PROFILES_JSON:-}"
+      SQL_REPAIR_MAX_ATTEMPTS: ${SQL_REPAIR_MAX_ATTEMPTS:-1}
+      SQL_QUERY_TIMEOUT_SECONDS: ${SQL_QUERY_TIMEOUT_SECONDS:-30}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-500}
+      KNOWLEDGE_DB_PATH: /app/data/knowledge.sqlite3
+      CREDENTIAL_VAULT_PATH: /app/data/credentials.vault
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ai_reporter_data:/app/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/health/live', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+
+  ai-reporter-worker:
+    build: .
+    restart: unless-stopped
+    command: ["python", "-m", "app.worker"]
+    environment:
+      APP_HOST: "0.0.0.0"
+      APP_AUTH_REQUIRED: "true"
+      APP_REQUIRE_HTTPS: ${APP_REQUIRE_HTTPS:-false}
+      APP_TRUSTED_PROXY_IPS: ${APP_TRUSTED_PROXY_IPS:-127.0.0.1}
+      APP_PORT: "8765"
+      APP_API_TOKEN: ${APP_API_TOKEN:?Set a strong APP_API_TOKEN of at least 32 characters}
+      APP_CREDENTIALS_MASTER_KEY: ${APP_CREDENTIALS_MASTER_KEY:?Set a URL-safe base64 key that decodes to 32 bytes}
+      APP_RATE_LIMIT_PER_MINUTE: ${APP_RATE_LIMIT_PER_MINUTE:-120}
+      SCAN_JOB_TIMEOUT_SECONDS: ${SCAN_JOB_TIMEOUT_SECONDS:-14400}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_FALLBACK_BASE_URL: ${OLLAMA_FALLBACK_BASE_URL:-}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-120}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+      ASSISTANT_PROMPT_BUDGET_TOKENS: ${ASSISTANT_PROMPT_BUDGET_TOKENS:-6144}
+      LLM_RETRY_ATTEMPTS: ${LLM_RETRY_ATTEMPTS:-2}
+      LLM_MODEL_QUALITY_PROFILES_JSON: "${LLM_MODEL_QUALITY_PROFILES_JSON:-}"
+      SQL_REPAIR_MAX_ATTEMPTS: ${SQL_REPAIR_MAX_ATTEMPTS:-1}
+      SQL_QUERY_TIMEOUT_SECONDS: ${SQL_QUERY_TIMEOUT_SECONDS:-30}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-500}
+      KNOWLEDGE_DB_PATH: /app/data/knowledge.sqlite3
+      CREDENTIAL_VAULT_PATH: /app/data/credentials.vault
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ai_reporter_data:/app/data
+
+volumes:
+  ai_reporter_data:

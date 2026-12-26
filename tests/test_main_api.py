@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app.knowledge import KnowledgeStore
 from app.settings_store import SettingsStore
+from app.credentials import CredentialStoreError
 
 
 @pytest.fixture
@@ -20,8 +21,8 @@ def test_home_serves_local_ui(client):
     assert "saveSemanticCorrection" in response.text
     assert "loadBusinessRuleCandidates" in response.text
     assert "بررسی فرضیه‌های قواعد تجاری" in response.text
-    assert "پروفایل و شناخت معنایی" in response.text
-    assert "/api/database/profile" in response.text
+    assert "بارگذاری ایندکس محلی / اسکن اولیه" in response.text
+    assert '/static/js/app.js' in response.text
 
 
 def test_knowledge_requires_a_completed_scan(client):
@@ -44,7 +45,7 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     monkeypatch.setattr(main, "validate_database_constraints", lambda connection, snapshot, timeout: {
         "method": "test", "results": [], "raw_values_disclosed": False
     })
-    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot: {
+    monkeypatch.setattr(main.DataProfiler, "profile", lambda self, connection, snapshot, **kwargs: {
         "method": main.DataProfiler.VERSION, "indexed_table_count": 0,
         "profiled_table_count": 0, "failed_table_count": 0,
         "truncated": False, "raw_values_disclosed": False, "tables": [],
@@ -66,7 +67,8 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
         "max_inference_batches": 2,
     })
     assert response.status_code == 200
-    assert inference_options["max_batches"] == 2
+    assert inference_options["defer_inference"] is True
+    assert "max_batches" not in inference_options
     snapshot = main.store.latest_snapshot()
     assert snapshot["source"] == {"host": "sql01", "port": 1433, "database": "Reporting"}
     assert "password" not in snapshot
@@ -139,6 +141,8 @@ def test_scan_reports_stage_for_unexpected_failure_and_logs_traceback(client, mo
         "error_type": "RuntimeError",
     }
     assert "internal detail" in caplog.text
+    assert "test-password" not in response.text
+    assert "test-password" not in caplog.text
     assert connection.closed is True
 
 
@@ -158,19 +162,25 @@ def test_scan_returns_bad_request_when_sql_connection_fails(client, monkeypatch)
 def test_saved_preferences_keep_password_only_in_os_credential_vault(
     client, tmp_path, monkeypatch,
 ):
-    class FakeVault:
+    class FakeCredentialStore:
         password = None
 
-        def set_password(self, service, username, password):
+        def set(self, source_id, password):
             self.password = password
 
-        def get_password(self, service, username):
+        def get(self, source_id):
             return self.password
 
-    vault = FakeVault()
-    monkeypatch.setattr(main, "preferences", SettingsStore(tmp_path / "prefs.sqlite3"))
-    monkeypatch.setattr(main, "_vault", lambda: vault)
-    monkeypatch.setattr(main, "ollama", object())
+        def delete(self, source_id):
+            self.password = None
+            return True
+
+    credentials = FakeCredentialStore()
+    preferences = SettingsStore(tmp_path / "prefs.sqlite3")
+    monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main.app.state, "preferences", preferences)
+    monkeypatch.setattr(main.app.state, "default_credentials", credentials)
+    monkeypatch.setattr(main.app.state, "update_ollama", lambda *args: None)
 
     response = client.put("/api/settings", json={
         "host": "sql01",
@@ -181,7 +191,8 @@ def test_saved_preferences_keep_password_only_in_os_credential_vault(
 
     assert response.status_code == 200
     assert response.json()["has_password"] is True
-    assert vault.password == "do-not-store-in-sqlite"
+    assert "do-not-store-in-sqlite" not in response.text
+    assert credentials.password == "do-not-store-in-sqlite"
     saved = main.preferences.load()
     assert "password" not in saved
     assert "do-not-store-in-sqlite" not in repr(saved)
@@ -604,3 +615,152 @@ def test_limited_concept_inference_rejects_missing_saved_profile(client):
     })
 
     assert response.status_code == 409
+
+
+def test_static_assets_are_separate_and_served(client):
+    page = client.get("/")
+    css = client.get("/static/css/app.css")
+    js = client.get("/static/js/app.js")
+    api_js = client.get("/static/js/api.js")
+    scan_js = client.get("/static/js/scan_jobs.js")
+    state_js = client.get("/static/js/state.js")
+    assert page.status_code == 200
+    assert '/static/css/app.css' in page.text
+    assert '/static/js/app.js' in page.text
+    assert 'type="module"' in page.text
+    assert '<style>' not in page.text
+    assert '<script>' not in page.text
+    assert css.status_code == 200
+    assert js.status_code == 200
+    assert api_js.status_code == 200
+    assert scan_js.status_code == 200
+    assert state_js.status_code == 200
+    assert "export { $, api, credentials, settingsPayload, loadSettings }" in api_js.text
+
+
+def test_remote_api_requires_bearer_token(client, monkeypatch):
+    monkeypatch.setattr(main.settings, "app_host", "0.0.0.0")
+    monkeypatch.setattr(main.settings, "app_api_token", "x" * 32)
+    assert client.get("/api/metrics").status_code == 401
+    assert client.get("/api/metrics", headers={"Authorization": "Bearer invalid"}).status_code == 401
+    accepted = client.get(
+        "/api/metrics", headers={"Authorization": "Bearer " + "x" * 32}
+    )
+    assert accepted.status_code == 200
+
+
+def test_service_mode_requires_auth_even_behind_loopback_proxy(client, monkeypatch):
+    monkeypatch.setattr(main.settings, "app_host", "127.0.0.1")
+    monkeypatch.setattr(main.settings, "app_auth_required", True)
+    monkeypatch.setattr(main.settings, "app_api_token", "p" * 32)
+    assert client.get("/api/metrics").status_code == 401
+    assert client.get(
+        "/api/metrics", headers={"Authorization": "Bearer " + "p" * 32}
+    ).status_code == 200
+
+
+def test_https_mode_rejects_plaintext_api_requests(client, monkeypatch):
+    monkeypatch.setattr(main.settings, "app_host", "127.0.0.1")
+    monkeypatch.setattr(main.settings, "app_auth_required", True)
+    monkeypatch.setattr(main.settings, "app_require_https", True)
+    monkeypatch.setattr(main.settings, "app_api_token", "t" * 32)
+    response = client.get(
+        "/api/metrics", headers={"Authorization": "Bearer " + "t" * 32}
+    )
+    assert response.status_code == 403
+    assert client.get("/").status_code == 403
+
+
+def test_api_requires_valid_bearer_token_in_service_mode(client, monkeypatch):
+    monkeypatch.setattr(main.settings, "app_auth_required", True)
+    monkeypatch.setattr(main.settings, "app_api_token", "a" * 40)
+
+    missing = client.get("/api/metrics")
+    invalid = client.get("/api/metrics", headers={"Authorization": "Bearer wrong-token"})
+    valid = client.get("/api/metrics", headers={"Authorization": "Bearer " + "a" * 40})
+
+    assert missing.status_code == 401
+    assert invalid.status_code == 401
+    assert valid.status_code == 200
+    assert missing.headers["www-authenticate"] == "Bearer"
+    assert missing.json()["request_id"]
+
+
+def test_api_rate_limit_applies_before_endpoint_execution(client, monkeypatch):
+    main._api_rate_windows.clear()
+    monkeypatch.setattr(main.settings, "app_rate_limit_per_minute", 10)
+    responses = [client.get("/api/metrics") for _ in range(11)]
+    assert all(response.status_code == 200 for response in responses[:10])
+    assert responses[10].status_code == 429
+    assert responses[10].headers["retry-after"] == "60"
+
+def test_domain_errors_are_mapped_at_http_boundary(client):
+    response = client.get("/api/sources/not-registered/knowledge")
+    assert response.status_code == 404
+    assert response.json()["error_type"] == "DomainError"
+    assert response.json()["request_id"]
+
+
+def test_modular_ui_entrypoint_and_required_assets_are_served(client):
+    response = client.get("/")
+    assert response.status_code == 200
+    assert '/static/css/app.css' in response.text
+    assert '/static/js/app.js' in response.text
+
+    for asset in (
+        "/static/css/app.css",
+        "/static/js/app.js",
+        "/static/js/api.js",
+        "/static/js/scan_jobs.js",
+        "/static/js/state.js",
+    ):
+        asset_response = client.get(asset)
+        assert asset_response.status_code == 200
+        assert asset_response.content
+
+def test_get_settings_keeps_saved_connection_visible_when_credential_vault_is_unavailable(
+    client, tmp_path, monkeypatch,
+):
+    preferences = SettingsStore(tmp_path / "saved.sqlite3")
+    preferences.save({
+        "host": "sql01",
+        "port": 1433,
+        "database": "Reporting",
+        "username": "reader",
+        "driver": "ODBC Driver 18 for SQL Server",
+        "encrypt": True,
+        "trust_server_certificate": False,
+    })
+
+    class UnavailableCredentialStore:
+        def get(self, _account):
+            raise CredentialStoreError("credential backend unavailable")
+
+    monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main.app.state, "preferences", preferences, raising=False)
+    monkeypatch.setattr(
+        main.app.state, "default_credentials", UnavailableCredentialStore(), raising=False
+    )
+
+    response = client.get("/api/settings")
+
+    assert response.status_code == 200
+    assert response.json()["host"] == "sql01"
+    assert response.json()["database"] == "Reporting"
+    assert response.json()["username"] == "reader"
+    assert response.json()["has_password"] is None
+    assert response.json()["credential_store_available"] is False
+    assert "password" not in response.json() or response.json()["password"] == ""
+
+    monkeypatch.setattr(main.app.state, "update_ollama", lambda *args: None, raising=False)
+    saved_response = client.put("/api/settings", json={
+        "host": "sql02",
+        "database": "ReportingNext",
+        "username": "reader",
+        "password": None,
+    })
+    assert saved_response.status_code == 200
+    assert saved_response.json()["saved"] is True
+    assert saved_response.json()["has_password"] is None
+    assert saved_response.json()["credential_store_available"] is False
+    assert preferences.load()["host"] == "sql02"

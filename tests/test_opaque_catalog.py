@@ -78,3 +78,103 @@ def test_restore_sql_rejects_real_schema_name(snapshot):
     table_id = catalog.table_to_id[("secret_schema", "x9")]
     with pytest.raises(OpaqueCatalogError, match="Schema reference is not an opaque identifier"):
         catalog.restore_sql(f"SELECT 1 FROM secret_schema.{table_id}")
+
+
+
+def test_only_base_tables_and_views_are_queryable_opaque_objects():
+    snapshot = {
+        "catalog": {
+            "objects": [
+                {"schema_name": "dbo", "name": "p_report", "type": "P",
+                 "type_desc": "SQL_STORED_PROCEDURE"},
+                {"schema_name": "dbo", "name": "f_metric", "type": "FN",
+                 "type_desc": "SQL_SCALAR_FUNCTION"},
+            ],
+            "table_details": [{"schema_name": "dbo", "table_name": "t_data"}],
+            "view_details": [{"schema_name": "reporting", "table_name": "v_data"}],
+            "columns": [
+                {"schema_name": "dbo", "object_name": "t_data", "column_name": "id"},
+                {"schema_name": "reporting", "object_name": "v_data", "column_name": "amount"},
+                {"schema_name": "dbo", "object_name": "p_report", "column_name": "output"},
+            ],
+            "procedure_result_columns": [{
+                "schema_name": "dbo", "object_name": "p_report", "column_name": "result_value",
+            }],
+            "function_signatures": [{
+                "schema_name": "dbo", "object_name": "f_metric", "parameter_name": "@private_arg",
+            }],
+        }
+    }
+
+    catalog = OpaqueCatalog(snapshot)
+
+    assert ("dbo", "t_data") in catalog.table_to_id
+    assert ("reporting", "v_data") in catalog.table_to_id
+    assert ("dbo", "p_report") not in catalog.table_to_id
+    assert ("dbo", "f_metric") not in catalog.table_to_id
+    assert ("dbo", "p_report", "output") not in catalog.column_to_id
+    opaque_metadata = catalog.anonymize("p_report result_value @private_arg")
+    assert "p_report" not in opaque_metadata
+    assert "result_value" not in opaque_metadata
+    assert "@private_arg" not in opaque_metadata
+    opaque_procedure = catalog.anonymize("p_report")
+    assert opaque_procedure != "p_report"
+    with pytest.raises(OpaqueCatalogError, match="missing or has an ambiguous schema"):
+        catalog.restore_sql(f"SELECT 1 FROM {opaque_procedure}")
+
+
+
+def test_module_ast_external_identifiers_are_opaque_to_model_context():
+    snapshot = {
+        "catalog": {
+            "objects": [],
+            "columns": [],
+            "database": {"name": "LocalDb"},
+        },
+        "module_analysis": {
+            "modules": [{
+                "schema": "dbo",
+                "name": "p_cross_database_report",
+                "tables": [{
+                    "schema": "external_schema",
+                    "database": "ExternalDb",
+                    "name": "ExternalLedger",
+                    "qualified_name": "ExternalDb.external_schema.ExternalLedger",
+                }],
+                "columns": [{
+                    "schema": "external_schema",
+                    "database": "ExternalDb",
+                    "table": "ExternalLedger",
+                    "name": "PrivateCustomerId",
+                }],
+                "projections": [{
+                    "alias": "PrivateAmount",
+                    "expression": "SUM([ExternalLedger].[PrivateAmount])",
+                    "source_columns": [{
+                        "schema": "external_schema",
+                        "database": "ExternalDb",
+                        "table": "ExternalLedger",
+                        "column": "PrivateAmount",
+                    }],
+                }],
+                "join_evidence": [{
+                    "target_table": "ExternalDb.external_schema.ExternalLedger",
+                    "target_alias": "ledger",
+                    "condition": "[ledger].[PrivateCustomerId] = [x].[Id]",
+                }],
+                "catalog_dependencies": [],
+            }],
+        },
+    }
+
+    catalog = OpaqueCatalog(snapshot)
+    masked = catalog.anonymize(
+        "ExternalDb external_schema ExternalLedger PrivateCustomerId PrivateAmount"
+    )
+
+    assert "ExternalDb" not in masked
+    assert "external_schema" not in masked
+    assert "ExternalLedger" not in masked
+    assert "PrivateCustomerId" not in masked
+    assert "PrivateAmount" not in masked
+    assert "ExternalDb" in catalog.restore_text(masked)

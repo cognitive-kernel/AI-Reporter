@@ -2,6 +2,7 @@ import pytest
 
 from app.services.question_planner import (
     QuestionPlanError,
+    build_question_plan_messages,
     parse_question_plan,
 )
 
@@ -111,3 +112,63 @@ def test_clarify_requires_a_user_facing_question():
 def test_confidence_out_of_range_is_rejected():
     with pytest.raises(QuestionPlanError, match="confidence_out_of_range"):
         parse_question_plan(_plan(confidence=2))
+
+
+
+def test_catalog_plan_can_target_views_as_database_objects():
+    parsed = parse_question_plan(_plan(catalog_request={
+        "collection": "views",
+        "operation": "list",
+        "filters": {"schema": "reporting"},
+        "limit": 25,
+    }))
+    assert parsed["catalog_request"]["collection"] == "views"
+
+
+
+def test_question_planner_receives_object_inventory_and_incomplete_scan_coverage():
+    context = {
+        "database_inventory": {
+            "object_inventory": {
+                "total_objects": 900,
+                "tables": 120,
+                "views": 30,
+                "procedures": 40,
+                "functions": 20,
+            },
+            "catalog_coverage": {
+                "complete": False,
+                "unavailable_areas": ["procedure_result_columns"],
+            },
+            "profile_coverage": {"truncated": True},
+        },
+        "available_catalog_collections": [
+            "objects", "views", "procedure_result_columns", "function_signatures",
+        ],
+    }
+    messages = build_question_plan_messages(
+        "ساختار و خروجی آبجکت‌های گزارش‌گیری را تحلیل کن", context
+    )
+
+    assert "Do not classify by fixed keywords" in messages[0]["content"]
+    assert "unavailable or unprofiled object is unknown, not absent" in messages[0]["content"]
+    assert '"views": 30' in messages[1]["content"]
+    assert '"procedure_result_columns"' in messages[1]["content"]
+
+
+
+def test_distinct_count_is_an_allowed_semantic_operation():
+    parsed = parse_question_plan({
+        "action": "data_report",
+        "confidence": 0.9,
+        "semantic_operation": "distinct_count",
+        "required_aggregates": ["COUNT"],
+    })
+    assert parsed["semantic_operation"] == "distinct_count"
+    assert parsed["required_aggregates"] == ["COUNT"]
+
+
+def test_question_planner_prompt_advertises_distinct_count_operation():
+    messages = build_question_plan_messages("تعداد مشتریان یکتا را محاسبه کن", {})
+    assert "distinct_count" in messages[0]["content"]
+    assert "COUNT(DISTINCT column)" in messages[0]["content"]

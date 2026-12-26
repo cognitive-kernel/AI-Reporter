@@ -93,7 +93,7 @@ def table_metadata_fingerprints(snapshot):
     return fingerprints
 
 
-def _tracking_state(snapshot):
+def tracking_state(snapshot):
     if _is_unavailable(snapshot, "change_tracking"):
         return None
     rows = _rows(snapshot, "change_tracking")
@@ -111,7 +111,7 @@ def _tracking_state(snapshot):
     return state
 
 
-def _tracking_tables(snapshot):
+def tracking_tables(snapshot):
     if _is_unavailable(snapshot, "change_tracking_tables"):
         return None
     result = {}
@@ -133,6 +133,11 @@ def _tracking_tables(snapshot):
             "min_valid_version": minimum,
         }
     return result
+
+
+# Backward-compatible aliases for existing callers; new code must use the public API.
+_tracking_state = tracking_state
+_tracking_tables = tracking_tables
 
 
 def detect_changed_table_ids(connection, tracked_tables, previous_version,

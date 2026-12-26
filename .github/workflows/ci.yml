@@ -1,14 +1,59 @@
 name: CI
 on:
   push:
-    branches: [main, "feature/**"]
+    branches: [main]
   pull_request:
     branches: [main]
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 jobs:
-  test:
-    timeout-minutes: 5
+  lint:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: ruff check .
+      - run: node --check --input-type=module < app/static/js/app.js
+      - run: node --check --input-type=module < app/static/js/api.js
+      - run: node --check --input-type=module < app/static/js/scan_jobs.js
+      - run: node --check app/static/js/scan_progress.mjs
+      - run: node --check --input-type=module < app/static/js/state.js
+      - run: node --test tests/ui/chart_data.test.mjs tests/ui/scan_progress.test.mjs
+      - run: python -m compileall -q app scripts
+  security:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m pip uninstall -y ai-reporter
+      - run: pip-audit --strict --timeout 60
+  architecture:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: python -m pip install -e ".[dev]"
+      - run: pytest -q tests/test_architecture_boundaries.py tests/evaluation/test_golden_set_contract.py
+  tests:
+    timeout-minutes: 20
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -22,5 +67,4 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install -e ".[dev]"
-      - run: ruff check .
       - run: pytest --cov=app --cov-report=term-missing --cov-fail-under=75

@@ -8,9 +8,10 @@ class QuestionPlanError(ValueError):
 
 
 CATALOG_COLLECTIONS = {
-    "tables", "objects", "columns", "primary_keys", "unique_constraints",
+    "tables", "views", "objects", "columns", "primary_keys", "unique_constraints",
     "check_constraints", "default_constraints", "foreign_keys", "indexes",
-    "modules", "triggers", "database_triggers", "schemas", "synonyms",
+    "modules", "module_analysis", "module_projections", "module_joins", "module_references",
+    "procedure_result_columns", "function_signatures", "triggers", "database_triggers", "schemas", "synonyms",
     "dependencies", "sequences", "types", "table_types",
     "xml_schema_collections", "principals", "role_memberships", "permissions",
     "extended_properties", "external_tables", "partition_schemes",
@@ -22,7 +23,7 @@ QUESTION_ACTIONS = {
     "document_lifecycle", "data_report", "clarify",
 }
 SEMANTIC_OPERATIONS = {
-    "unknown", "lookup", "list", "count", "sum", "average", "minimum",
+    "unknown", "lookup", "list", "count", "distinct_count", "sum", "average", "minimum",
     "maximum", "grouped_count", "grouped_sum", "grouped_average",
     "distribution", "trend", "comparison", "existence", "scalar",
 }
@@ -43,7 +44,8 @@ def build_question_plan_messages(question, context):
                 "catalog_query, semantic_discovery, stored_value_search, document_lifecycle, "
                 "data_report, or clarify. "
                 "catalog_query is for persisted database metadata such as schemas, objects, "
-                "tables, columns, keys, constraints, indexes, modules, triggers, dependencies "
+                "tables, columns, keys, constraints, indexes, modules, module analysis, module AST projections, "
+                "module joins, module references, triggers, dependencies "
                 "and permissions; return a catalog_request with a collection, operation, "
                 "filters and limit. Use only a collection from available_catalog_collections. "
                 "semantic_discovery is for identifying which objects, tables, columns or "
@@ -57,16 +59,22 @@ def build_question_plan_messages(question, context):
                 "Do not invent table names, columns, business definitions, units, joins, "
                 "statuses, or formulas. Distinguish declared relationships from inferred "
                 "sample relationships and respect relationship_coverage. "
-                "Use the supplied catalog evidence to decide whether a question is answerable "
-                "from the local index or needs live data. "
+                "Use database_inventory as the authoritative coverage summary for all SQL Server "
+                "object families, including tables, views, procedures, functions and triggers. "
+                "Use catalog_coverage and profile_coverage to disclose incomplete scans; an "
+                "unavailable or unprofiled object is unknown, not absent. Use the supplied "
+                "catalog evidence to decide whether a question is answerable from the local "
+                "index or needs live data. "
                 "Return only one JSON object with keys action, confidence, semantic_operation, "
                 "required_aggregates, catalog_request, search_stored_values, include_document_lifecycle, "
                 "clarifying_question, and rationale. confidence must be from 0 to 1. "
-                "semantic_operation must be one of: unknown, lookup, list, count, sum, "
+                "semantic_operation must be one of: unknown, lookup, list, count, distinct_count, sum, "
                 "average, minimum, maximum, grouped_count, grouped_sum, grouped_average, "
                 "distribution, trend, comparison, existence, scalar. "
                 "required_aggregates must list every requested aggregate function using only "
                 "COUNT, SUM, AVG, MIN or MAX; use an empty array when none is requested. "
+                "For distinct-value counts, select semantic_operation distinct_count and require COUNT; "
+                "the SQL must use COUNT(DISTINCT column), never COUNT(*). "
                 "catalog_request must contain collection, operation, filters and limit. "
                 "For operation relationships, collection must be relationships or foreign_keys. "
                 "filters may contain only schema, name, table, column, type and contains. "

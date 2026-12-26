@@ -82,3 +82,47 @@ def test_registry_rejects_invalid_connection_metadata(tmp_path):
 
     with pytest.raises(ValueError, match="port"):
         registry.add(profile(port=70000))
+
+
+def test_legacy_connection_profiles_are_restored_without_modifying_old_database(tmp_path):
+    legacy_path = tmp_path / "knowledge.sqlite3"
+    source_id = "legacy-source-id"
+    columns = (
+        "source_id, display_name, host, port, database_name, username, driver, "
+        "encrypt, trust_server_certificate, is_active, created_at, updated_at"
+    )
+    values = (
+        source_id, "Legacy SQL", "legacy-sql", 1433, "LegacyDb", "reader",
+        "ODBC Driver 18 for SQL Server", 1, 0, 1,
+        "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00",
+    )
+    with sqlite3.connect(legacy_path) as db:
+        db.execute(
+            "CREATE TABLE connection_profiles ("
+            "source_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, "
+            "host TEXT NOT NULL, port INTEGER NOT NULL, database_name TEXT NOT NULL, "
+            "username TEXT NOT NULL, driver TEXT NOT NULL, encrypt INTEGER NOT NULL, "
+            "trust_server_certificate INTEGER NOT NULL, is_active INTEGER NOT NULL DEFAULT 0, "
+            "created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        db.execute(
+            f"INSERT INTO connection_profiles ({columns}) VALUES ({', '.join('?' for _ in values)})",
+            values,
+        )
+        db.execute(
+            "CREATE UNIQUE INDEX one_active_connection_profile "
+            "ON connection_profiles(is_active) WHERE is_active = 1"
+        )
+
+    registry = SourceRegistry(legacy_path)
+
+    restored = registry.get(source_id)
+    assert restored["host"] == "legacy-sql"
+    assert restored["database"] == "LegacyDb"
+    assert restored["is_active"] is True
+    assert len(registry.list()) == 1
+
+    with sqlite3.connect(legacy_path) as db:
+        assert db.execute(
+            "SELECT source_id FROM connection_profiles"
+        ).fetchone()[0] == source_id

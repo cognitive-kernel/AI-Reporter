@@ -18,7 +18,17 @@ class OpaqueCatalog:
             item for item in (catalog.get("columns") or []) if isinstance(item, dict)
         ]
         self._objects = {}
-        for item in (catalog.get("table_details") or []) + (catalog.get("objects") or []):
+        queryable_objects = (
+            (catalog.get("table_details") or [])
+            + (catalog.get("view_details") or [])
+            + [
+                item for item in (catalog.get("objects") or [])
+                if isinstance(item, dict)
+                and str(item.get("type") or item.get("type_desc") or "").strip().upper()
+                in {"U", "V", "USER_TABLE", "VIEW"}
+            ]
+        )
+        for item in queryable_objects:
             if not isinstance(item, dict) or item.get("is_ms_shipped"):
                 continue
             schema = str(item.get("schema_name") or "")
@@ -29,10 +39,65 @@ class OpaqueCatalog:
         identifiers = set()
         for schema, name in self._objects.values():
             identifiers.update((schema, name))
+        # Keep every visible object name opaque, including non-queryable modules.
+        for item in catalog.get("objects") or []:
+            if not isinstance(item, dict) or item.get("is_ms_shipped"):
+                continue
+            schema = str(item.get("schema_name") or "")
+            name = str(item.get("name") or item.get("table_name") or "")
+            if schema and name:
+                identifiers.update((schema, name))
         for item in self._columns:
             name = str(item.get("column_name") or "")
             if name:
                 identifiers.add(name)
+        for collection, fields in (
+            ("procedure_result_columns", ("schema_name", "object_name", "column_name")),
+            ("function_signatures", ("schema_name", "object_name", "parameter_name")),
+        ):
+            for item in catalog.get(collection) or []:
+                if not isinstance(item, dict):
+                    continue
+                identifiers.update(
+                    str(item[field]) for field in fields if item.get(field)
+                )
+        # Module AST analysis may reference cross-database objects that are not
+        # present in the current database catalog; keep those names opaque too.
+        module_analysis = (snapshot or {}).get("module_analysis") or {}
+        for module in module_analysis.get("modules") or []:
+            if not isinstance(module, dict):
+                continue
+            for field in ("schema", "name"):
+                if module.get(field):
+                    identifiers.add(str(module[field]))
+            for collection in ("tables", "columns", "catalog_dependencies"):
+                for reference in module.get(collection) or []:
+                    if not isinstance(reference, dict):
+                        continue
+                    for field in (
+                        "schema", "database", "name", "table", "column",
+                        "qualified_name", "referenced_schema", "referenced_name",
+                    ):
+                        if reference.get(field):
+                            identifiers.add(str(reference[field]))
+            for projection in module.get("projections") or []:
+                if not isinstance(projection, dict):
+                    continue
+                alias = str(projection.get("alias") or "")
+                if len(alias) >= 3:
+                    identifiers.add(alias)
+                for reference in projection.get("source_columns") or []:
+                    if isinstance(reference, dict):
+                        for field in ("schema", "database", "table", "column", "name"):
+                            if reference.get(field):
+                                identifiers.add(str(reference[field]))
+            for join in module.get("join_evidence") or []:
+                if not isinstance(join, dict):
+                    continue
+                for field in ("target_table", "source_table"):
+                    if join.get(field):
+                        identifiers.add(str(join[field]))
+
         database_metadata = catalog.get("database")
         database = (
             database_metadata.get("name")

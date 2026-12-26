@@ -53,6 +53,8 @@ def setup_registered_source_api(monkeypatch, tmp_path):
     monkeypatch.setattr(main, "sources", registry)
     monkeypatch.setattr(main, "source_credentials", vault)
     monkeypatch.setattr(main, "store", store)
+    monkeypatch.setattr(main.app.state, "sources", registry, raising=False)
+    monkeypatch.setattr(main.app.state, "source_credentials", vault, raising=False)
     client = TestClient(main.app)
     response = client.post("/api/sources", json=source_payload())
     assert response.status_code == 201
@@ -82,7 +84,10 @@ def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity
     class FakeProfiler:
         VERSION = "test-profile-v1"
 
-        def profile(self, conn, snapshot):
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def profile(self, conn, snapshot, **kwargs):
             return {
                 "indexed_table_count": 0,
                 "profiled_table_count": 0,
@@ -90,6 +95,14 @@ def test_registered_source_scan_uses_vault_credentials_and_persists_its_identity
                 "truncated": False,
                 "raw_values_disclosed": False,
                 "method": "test",
+            }
+
+        def profile_views(self, connection, snapshot, **kwargs):
+            return {
+                "views": [],
+                "view_identity_map": {},
+                "profiled_view_count": 0,
+                "failed_view_count": 0,
             }
 
     monkeypatch.setattr(main, "DataProfiler", FakeProfiler)

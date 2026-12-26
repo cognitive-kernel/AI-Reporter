@@ -81,14 +81,17 @@ def test_catalog_scan_uses_select_only_and_reports_unavailable_areas():
     assert len(result["catalog"]) == len(CATALOG_QUERIES) - 1
     columns_query = CATALOG_QUERIES["columns"]
     assert "FROM sys.objects o" in columns_query
-    assert "o.type IN ('U','V')" in columns_query
+    assert "o.type IN" not in columns_query
     assert "o.is_ms_shipped=0" in columns_query
+    assert "sys.columns" in columns_query
     assert "ORDER BY" not in columns_query
     assert "CONVERT(nvarchar(100),current_value)" in CATALOG_QUERIES["sequences"]
     assert "CONVERT(nvarchar(max),value)" in CATALOG_QUERIES["extended_properties"]
     assert "module_analysis" in result
     assert "coverage" in result
     assert "server_info" in CATALOG_QUERIES
+    assert "sys.dm_exec_describe_first_result_set_for_object" in CATALOG_QUERIES["procedure_result_columns"]
+    assert "sys.parameters" in CATALOG_QUERIES["function_signatures"]
     assert "metadata_permissions" in CATALOG_QUERIES
     assert result["catalog"]["change_tracking_tables"] == [{
         "schema_name": "dbo",
