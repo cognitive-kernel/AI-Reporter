@@ -5,14 +5,53 @@ from pathlib import Path
 
 class SettingsStore:
     """Persists non-secret preferences locally; passwords belong in the OS credential vault."""
+
     def __init__(self, path):
-        self.path = Path(path).with_name("settings.sqlite3")
+        legacy_path = Path(path)
+        self.path = legacy_path.with_name("settings.sqlite3")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self._connect() as db:
-            db.execute("CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)")
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS preferences "
+                "(id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL)"
+            )
+        self._restore_legacy_preferences(legacy_path)
 
     def _connect(self):
         return sqlite3.connect(self.path)
+
+    def _restore_legacy_preferences(self, legacy_path):
+        """Copy the pre-split preferences row without modifying the legacy database."""
+        if not legacy_path.is_file() or legacy_path.resolve() == self.path.resolve():
+            return
+        try:
+            with sqlite3.connect(legacy_path) as legacy:
+                legacy.execute("PRAGMA query_only = ON")
+                exists = legacy.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='preferences'"
+                ).fetchone()
+                if not exists:
+                    return
+                row = legacy.execute(
+                    "SELECT payload FROM preferences WHERE id=1"
+                ).fetchone()
+        except sqlite3.Error:
+            return
+        if not row:
+            return
+        try:
+            json.loads(row[0])
+        except (TypeError, ValueError):
+            return
+        with self._connect() as db:
+            current = db.execute(
+                "SELECT 1 FROM preferences WHERE id=1"
+            ).fetchone()
+            if current is None:
+                db.execute(
+                    "INSERT INTO preferences(id, payload) VALUES(1, ?)",
+                    (row[0],),
+                )
 
     def load(self):
         with self._connect() as db:
@@ -22,7 +61,11 @@ class SettingsStore:
     def save(self, values):
         payload = json.dumps(values, ensure_ascii=False)
         with self._connect() as db:
-            db.execute("INSERT INTO preferences(id,payload) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload", (payload,))
+            db.execute(
+                "INSERT INTO preferences(id,payload) VALUES(1,?) "
+                "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+                (payload,),
+            )
 
     def clear(self):
         with self._connect() as db:
