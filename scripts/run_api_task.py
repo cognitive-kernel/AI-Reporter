@@ -7,6 +7,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime
 from pathlib import Path
 import os
+import time
 
 import uvicorn
 
@@ -20,31 +21,45 @@ def main() -> int:
     os.chdir(project_root)
     os.environ["AI_REPORTER_DISABLE_SCAN_WORKER"] = "1"
 
-    with log_path.open("a", encoding="utf-8", buffering=1) as log:
-        with redirect_stdout(log), redirect_stderr(log):
-            print(f"[{datetime.now().astimezone().isoformat()}] Starting AI-Reporter API.", flush=True)
-            try:
-                uvicorn.run(
-                    "app.main:app",
-                    host="127.0.0.1",
-                    port=8765,
-                    log_level="info",
-                )
-            except BaseException as exc:
+    while True:
+        restart_delay = 5
+        with log_path.open("a", encoding="utf-8", buffering=1) as log:
+            with redirect_stdout(log), redirect_stderr(log):
                 print(
                     f"[{datetime.now().astimezone().isoformat()}] "
-                    f"AI-Reporter API stopped: {type(exc).__name__}.",
+                    "Starting AI-Reporter API.",
                     flush=True,
                 )
-                raise
-            else:
-                print(
-                    f"[{datetime.now().astimezone().isoformat()}] "
-                    "AI-Reporter API stopped normally.",
-                    flush=True,
-                )
-    return 0
-
+                try:
+                    uvicorn.run(
+                        "app.main:app",
+                        host="127.0.0.1",
+                        port=8765,
+                        log_level="info",
+                    )
+                except KeyboardInterrupt:
+                    print(
+                        f"[{datetime.now().astimezone().isoformat()}] "
+                        "API supervisor received an interactive stop request.",
+                        flush=True,
+                    )
+                    return 0
+                except Exception as exc:
+                    restart_delay = 30
+                    print(
+                        f"[{datetime.now().astimezone().isoformat()}] "
+                        f"AI-Reporter API crashed: {type(exc).__name__}; "
+                        f"restarting in {restart_delay}s.",
+                        flush=True,
+                    )
+                else:
+                    print(
+                        f"[{datetime.now().astimezone().isoformat()}] "
+                        f"AI-Reporter API exited; restarting in {restart_delay}s.",
+                        flush=True,
+                    )
+        time.sleep(restart_delay)
+    
 
 if __name__ == "__main__":
     raise SystemExit(main())
