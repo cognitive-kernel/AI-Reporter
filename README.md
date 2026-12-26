@@ -252,7 +252,7 @@ python scripts/evaluate_question_planner.py --model qwen3:4b --quality-profile-o
 برای اینکه خود API نیز پس از بسته‌شدن PowerShell فعال بماند، یک‌بار از ریشه مخزن و با همان حساب ویندوزی که رمز SQL Server در Credential Manager آن ذخیره شده است اجرا کنید:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install_windows_tasks.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_windows.ps1
 ```
 
 این دستور نصب Taskها را انجام می‌دهد، هر دو را راه‌اندازی می‌کند و تا پاسخ سالم API روی `/health/live` منتظر می‌ماند. دو Scheduled Task مستقل برای API و Worker هنگام ورود کاربر به ویندوز ثبت می‌شوند و با همان حساب ویندوز اجرا می‌شوند تا به Credential Manager دسترسی داشته باشند. پس از موفقیت، پنجره PowerShell را می‌توانید ببندید. اجرای مستقیم `python -m uvicorn ...` را برای اجرای شبانه استفاده نکنید؛ آن روش به عمر همان نشست ترمینال وابسته است. اگر Uvicorn را قبلاً دستی اجرا کرده‌اید، ابتدا با `Ctrl+C` متوقفش کنید و سپس launcher را اجرا کنید.
@@ -265,4 +265,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install_windows_ta
 - وضعیت Job و checkpointها در SQLite محلی و رمز اتصال Jobهای مستقیم در مخزن امن سیستم‌عامل ذخیره می‌شود؛ رمز عبور در SQLite یا payload صف قرار نمی‌گیرد.
 - گزارش API در `data/logs/api.log`، گزارش Worker در `data/logs/worker.log` و خروجی راه‌اندازی Worker در `data/scan-worker.log` نگهداری می‌شود. در صورت توقف API، ابتدا `data/logs/api.log` و سپس History تسک `AI-Reporter-API` را بررسی کنید.
 - اگر فایل `.env` قدیمی مقدار `SCAN_JOB_TIMEOUT_SECONDS=14400` دارد، آن را به `604800` تغییر دهید تا محدودیت چهار ساعته قبلی باقی نماند.
-- برای حذف اجرای خودکار، `scripts\uninstall_windows_tasks.ps1` را اجرا کنید. این کار Jobها و ایندکس محلی را حذف نمی‌کند.
+- برای حذف اجرای خودکار، `scripts\unstart_windows.ps1` را اجرا کنید. این کار Jobها و ایندکس محلی را حذف نمی‌کند.
