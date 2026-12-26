@@ -111,6 +111,49 @@ def test_default_sqlserver_credential_store_reads_existing_keyring_entry(monkeyp
     assert ("AI-Reporter/SQLServer", "password") in fake.values
 
 
+def test_default_sqlserver_credential_store_reads_recent_account_alias(monkeypatch):
+    import app.credentials as module
+
+    fake = FakeKeyring()
+    fake.values[("AI-Reporter/SQLServer", "sqlserver-password")] = "recently-saved-secret"
+    monkeypatch.setattr(module, "keyring", fake)
+
+    store = CredentialStore(
+        service_prefix="AI-Reporter",
+        account_name="password",
+        fallback_account_names=("sqlserver-password",),
+    )
+
+    assert store.get("SQLServer") == "recently-saved-secret"
+    assert store.delete("SQLServer") is True
+    assert not fake.values
+
+
+def test_encrypted_vault_reads_previous_account_alias(tmp_path):
+    import base64
+    import os
+
+    key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    path = tmp_path / "credentials.vault"
+    previous = CredentialStore(
+        service_prefix="AI-Reporter",
+        account_name="sqlserver-password",
+        master_key=key,
+        vault_path=path,
+    )
+    previous.set("SQLServer", "previous-account-secret")
+
+    current = CredentialStore(
+        service_prefix="AI-Reporter",
+        account_name="password",
+        fallback_account_names=("sqlserver-password",),
+        master_key=key,
+        vault_path=path,
+    )
+
+    assert current.get("SQLServer") == "previous-account-secret"
+
+
 def test_encrypted_credential_vault_round_trip_and_ciphertext_at_rest(tmp_path):
     import base64
     import os
