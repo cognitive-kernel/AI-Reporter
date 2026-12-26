@@ -28,19 +28,26 @@ $Principal = New-ScheduledTaskPrincipal -UserId $Account -LogonType Interactive 
 $WorkerAction = New-ScheduledTaskAction -Execute $Python -Argument "-m app.worker" -WorkingDirectory $ProjectRoot
 $ApiAction = New-ScheduledTaskAction -Execute $Python -Argument "-m scripts.run_api_task" -WorkingDirectory $ProjectRoot
 
-foreach ($TaskName in @("AI-Reporter-Scan-Worker", "AI-Reporter-API")) {
-    $Existing = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-    if ($Existing) {
-        Stop-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
-    }
+# Never stop or unregister an existing task during an install/update.
+# In particular, replacing the Worker task can interrupt an active scan.
+$WorkerTask = Get-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -ErrorAction SilentlyContinue
+$ApiTask = Get-ScheduledTask -TaskName "AI-Reporter-API" -ErrorAction SilentlyContinue
+
+if (-not $WorkerTask) {
+    Register-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter independent resumable SQL Server scan worker." | Out-Null
+}
+if (-not $ApiTask) {
+    Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter local API; scan worker runs in a separate task." | Out-Null
 }
 
-Register-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter independent resumable SQL Server scan worker." -Force | Out-Null
-Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter local API; scan worker runs in a separate task." -Force | Out-Null
-
-Start-ScheduledTask -TaskName "AI-Reporter-Scan-Worker"
-Start-ScheduledTask -TaskName "AI-Reporter-API"
+$WorkerTask = Get-ScheduledTask -TaskName "AI-Reporter-Scan-Worker"
+$ApiTask = Get-ScheduledTask -TaskName "AI-Reporter-API"
+if ($WorkerTask.State -ne "Running") {
+    Start-ScheduledTask -TaskName "AI-Reporter-Scan-Worker"
+}
+if ($ApiTask.State -ne "Running") {
+    Start-ScheduledTask -TaskName "AI-Reporter-API"
+}
 
 Write-Host "AI-Reporter API and independent scan Worker tasks were registered for $Account."
 Write-Host "API: http://127.0.0.1:8765"
