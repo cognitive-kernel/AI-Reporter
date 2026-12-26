@@ -51,3 +51,26 @@ if ($ApiState -ne "Running" -or $WorkerState -ne "Running") {
 Write-Host "AI-Reporter is running independently of this PowerShell window."
 Write-Host "Web UI: $HealthUrl (open http://127.0.0.1:8765)"
 Write-Host "Tasks: AI-Reporter-API and AI-Reporter-Scan-Worker"
+Write-Host "This PowerShell window is only a monitor. Closing it does not stop API or scans."
+Write-Host "Press Ctrl+C to close the monitor; scheduled tasks will continue."
+
+while ($true) {
+    Start-Sleep -Seconds 30
+    foreach ($TaskName in @("AI-Reporter-API", "AI-Reporter-Scan-Worker")) {
+        $Task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        if ($Task -and $Task.State -ne "Running") {
+            Write-Warning "$TaskName is $($Task.State); requesting Task Scheduler restart."
+            Start-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+        }
+    }
+
+    try {
+        $Response = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 3
+        if ($Response.StatusCode -eq 200) {
+            Write-Host "[$(Get-Date -Format T)] API healthy; scan Worker is monitored independently."
+        }
+    }
+    catch {
+        Write-Warning "[$(Get-Date -Format T)] API health check failed. Task Scheduler restart policy remains active."
+    }
+}
