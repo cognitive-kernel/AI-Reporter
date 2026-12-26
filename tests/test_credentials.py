@@ -95,17 +95,20 @@ def test_credential_store_fails_closed_without_os_vault(monkeypatch):
         CredentialStore().get("source-a")
 
 
-def test_credential_store_preserves_legacy_account_name(monkeypatch):
+def test_default_sqlserver_credential_store_reads_existing_keyring_entry(monkeypatch):
     import app.credentials as module
 
     fake = FakeKeyring()
+    fake.values[("AI-Reporter/SQLServer", "password")] = "previously-saved-secret"
     monkeypatch.setattr(module, "keyring", fake)
+
+    # Match the default connection store configured by app.main.
     store = CredentialStore(
-        service_prefix="AI-Reporter", account_name="sqlserver-password"
+        service_prefix="AI-Reporter", account_name="password"
     )
-    store.set("SQLServer", "legacy-secret")
-    assert store.get("SQLServer") == "legacy-secret"
-    assert ("AI-Reporter/SQLServer", "sqlserver-password") in fake.values
+
+    assert store.get("SQLServer") == "previously-saved-secret"
+    assert ("AI-Reporter/SQLServer", "password") in fake.values
 
 
 def test_encrypted_credential_vault_round_trip_and_ciphertext_at_rest(tmp_path):
