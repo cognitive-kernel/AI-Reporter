@@ -30,6 +30,7 @@ def test_windows_launcher_installs_and_verifies_persistent_tasks():
     assert "The project virtual environment is missing" in installer
     assert "Never stop or unregister an existing task" in installer
     assert installer.count("Set-ScheduledTask -TaskName") == 2
+    assert "-Force" not in installer
     assert "-Action $WorkerAction" in installer
     assert "-Action $ApiAction" in installer
     assert "Stop-ScheduledTask" not in installer
