@@ -99,6 +99,41 @@ def test_scan_promotes_legacy_snapshot_cache_before_reuse(monkeypatch, tmp_path)
     assert store.get_database_index(source)["snapshot_id"] == snapshot_id
 
 
+def test_scan_promotes_legacy_profile_when_profiler_version_key_changed(monkeypatch, tmp_path):
+    source = {"host": "sql01", "port": 1433, "database": "Finance"}
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot(_snapshot(source))
+    old_profile = {**_profile(), "method": "legacy-profiler-v1"}
+    old_semantic_map = {**_semantic_map(), "method": "legacy-semantic-v1"}
+    store.save_cached_analysis(snapshot_id, "table_profile", "legacy-profiler-v1", old_profile)
+    store.save_cached_analysis(snapshot_id, "semantic_map", "legacy-semantic-v1", old_semantic_map)
+    monkeypatch.setattr(main, "store", store)
+
+    result = main._cached_scan_response(source)
+
+    assert result is not None
+    assert result["snapshot_id"] == snapshot_id
+    assert result["index_reused"] is True
+    assert result["profile_summary"]["profiled_table_count"] == 1
+    assert store.get_database_index(source)["profile"]["method"] == "legacy-profiler-v1"
+
+
+def test_scan_snapshot_load_does_not_require_legacy_semantic_map(monkeypatch, tmp_path):
+    source = {"host": "sql01", "port": 1433, "database": "Finance"}
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot(_snapshot(source))
+    old_profile = {**_profile(), "method": "legacy-profiler-v1"}
+    store.save_cached_analysis(snapshot_id, "table_profile", "legacy-profiler-v1", old_profile)
+    monkeypatch.setattr(main, "store", store)
+
+    result = main._cached_scan_response(source)
+
+    assert result is not None
+    assert result["snapshot_id"] == snapshot_id
+    assert result["profile_summary"]["profiled_table_count"] == 1
+    assert store.get_database_index(source)["semantic_map"] == {}
+
+
 def test_catalog_cache_reuse_requires_change_tracking_for_every_user_table():
     assert main._has_complete_change_tracking(_snapshot({"host": "sql01"})) is True
 
