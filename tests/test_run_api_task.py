@@ -1,5 +1,3 @@
-from pathlib import Path
-
 import scripts.run_api_task as api_task
 
 
