@@ -751,3 +751,16 @@ def test_get_settings_keeps_saved_connection_visible_when_credential_vault_is_un
     assert response.json()["has_password"] is None
     assert response.json()["credential_store_available"] is False
     assert "password" not in response.json() or response.json()["password"] == ""
+
+    monkeypatch.setattr(main.app.state, "update_ollama", lambda *args: None)
+    saved_response = client.put("/api/settings", json={
+        "host": "sql02",
+        "database": "ReportingNext",
+        "username": "reader",
+        "password": None,
+    })
+    assert saved_response.status_code == 200
+    assert saved_response.json()["saved"] is True
+    assert saved_response.json()["has_password"] is None
+    assert saved_response.json()["credential_store_available"] is False
+    assert preferences.load()["host"] == "sql02"
