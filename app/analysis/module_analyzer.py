@@ -484,7 +484,7 @@ def analyze_module_definitions(
                 statement for statement in sqlglot.parse(definition, read="tsql")
                 if statement
             ]
-        except (sqlglot.errors.ParseError, ValueError) as exc:
+        except (sqlglot.errors.SqlglotError, ValueError) as exc:
             item["parse_status"] = "failed"
             item["parse_error"] = type(exc).__name__
             totals["parse_failures"] += 1
