@@ -22,6 +22,19 @@ def test_analysis_cache_round_trip_and_key_isolation(tmp_path):
     assert store.get_cached_analysis(snapshot_id, "semantic_discovery", "all_tables") is None
 
 
+def test_latest_cached_analysis_reads_payload_across_version_keys(tmp_path):
+    store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
+    snapshot_id = store.save_snapshot({"source": {"host": "db", "database": "sales"}})
+    older = {"method": "profile-v1", "profiled_table_count": 4}
+    newer = {"method": "profile-v2", "profiled_table_count": 7}
+
+    store.save_cached_analysis(snapshot_id, "table_profile", "profile-v1", older)
+    store.save_cached_analysis(snapshot_id, "table_profile", "profile-v2", newer)
+
+    assert store.get_latest_cached_analysis(snapshot_id, "table_profile") == newer
+    assert store.get_latest_cached_analysis(snapshot_id, "semantic_map") is None
+
+
 def test_new_scan_preserves_previous_snapshot_and_its_cache(tmp_path):
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     source = {"host": "db", "port": 1433, "database": "sales"}
