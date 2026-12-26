@@ -19,6 +19,9 @@ def test_windows_launcher_installs_and_verifies_persistent_tasks():
     assert "while ($true)" in launcher
     assert "Closing it does not stop API or scans" in launcher
     assert "Start-ScheduledTask -TaskName $TaskName" in launcher
+    assert "function Test-WorkerLockHeld" in launcher
+    assert "app.jobs.worker_lock import WorkerLock" in launcher
+    assert "if (Test-WorkerLockHeld)" in launcher
     assert "AI-Reporter-Scan-Worker" in installer
     assert "RestartCount 999" in installer
     assert "ExecutionTimeLimit ([TimeSpan]::Zero)" in installer
