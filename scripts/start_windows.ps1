@@ -42,6 +42,12 @@ if (-not $Healthy) {
     throw "AI-Reporter API did not become healthy. Task last result: $LastResult. Check Task Scheduler history and data\logs\api.log."
 }
 
+$ApiState = (Get-ScheduledTask -TaskName "AI-Reporter-API").State
+$WorkerState = (Get-ScheduledTask -TaskName "AI-Reporter-Scan-Worker").State
+if ($ApiState -ne "Running" -or $WorkerState -ne "Running") {
+    throw "Scheduled task state is invalid. API=$ApiState; Worker=$WorkerState. Check Task Scheduler history and data\logs\api.log."
+}
+
 Write-Host "AI-Reporter is running independently of this PowerShell window."
 Write-Host "Web UI: $HealthUrl (open http://127.0.0.1:8765)"
 Write-Host "Tasks: AI-Reporter-API and AI-Reporter-Scan-Worker"
