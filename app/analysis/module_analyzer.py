@@ -484,7 +484,12 @@ def analyze_module_definitions(
                 statement for statement in sqlglot.parse(definition, read="tsql")
                 if statement
             ]
-        except (sqlglot.errors.SqlglotError, ValueError) as exc:
+        except Exception as exc:
+            # SQL Server frequently stores incomplete or dynamically assembled SQL
+            # literals in module definitions. sqlglot tokenizer exceptions are not
+            # consistently exposed through SqlglotError across supported versions;
+            # isolate every parser failure to this module so one malformed literal
+            # cannot abort the entire database catalog scan. Never expose SQL text.
             item["parse_status"] = "failed"
             item["parse_error"] = type(exc).__name__
             totals["parse_failures"] += 1
