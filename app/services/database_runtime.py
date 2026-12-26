@@ -589,39 +589,54 @@ def build_database_handlers(
     
     
     def _cached_scan_response(source):
-        """Return the last complete local index without touching SQL Server or Ollama.
-    
-        On upgrade, promote a complete legacy per-snapshot cache into the new
-        database-scoped index so existing users do not need an expensive first rebuild.
-        """
+        """Return the last saved scan/index, including caches created by older versions."""
         index = store.get_database_index(source)
+        record = store.get_snapshot_record(index["snapshot_id"]) if index else None
+
+        # A stale index pointer must not hide snapshots that are still present.
+        if index and record is None:
+            index = None
+
         if not index:
             legacy = store.latest_snapshot_record_for_source(source)
             if legacy:
                 from app.analysis.data_profiler import DataProfiler
                 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+
                 legacy_profile = store.get_cached_analysis(
                     legacy["id"], "table_profile", DataProfiler.VERSION
                 )
-                if legacy_profile is not None:
-                    legacy_semantic_version = (
-                        f"{SEMANTIC_MAP_VERSION}:{legacy_profile.get('method')}"
+                if legacy_profile is None:
+                    legacy_profile = store.get_latest_cached_analysis(
+                        legacy["id"], "table_profile"
                     )
-                    legacy_semantic_map = store.get_cached_analysis(
-                        legacy["id"], "semantic_map", legacy_semantic_version
+                if legacy_profile is None:
+                    legacy_profile = {}
+
+                legacy_semantic_version = (
+                    f"{SEMANTIC_MAP_VERSION}:{legacy_profile.get('method') or DataProfiler.VERSION}"
+                )
+                legacy_semantic_map = store.get_cached_analysis(
+                    legacy["id"], "semantic_map", legacy_semantic_version
+                )
+                if legacy_semantic_map is None:
+                    legacy_semantic_map = store.get_latest_cached_analysis(
+                        legacy["id"], "semantic_map"
                     )
-                    if legacy_semantic_map is not None:
-                        store.save_database_index(
-                            source, legacy["id"], legacy_profile, legacy_semantic_map,
-                            _catalog_fingerprint(legacy["snapshot"]),
-                            str(legacy_profile.get("method") or DataProfiler.VERSION),
-                            legacy_semantic_version,
-                        )
-                        index = store.get_database_index(source)
-        if not index:
-            return None
-        record = store.get_snapshot_record(index["snapshot_id"])
-        if not record:
+                if legacy_semantic_map is None:
+                    legacy_semantic_map = {}
+
+                # Promotion is non-destructive: snapshots and old cache rows remain intact.
+                store.save_database_index(
+                    source, legacy["id"], legacy_profile, legacy_semantic_map,
+                    _catalog_fingerprint(legacy["snapshot"]),
+                    str(legacy_profile.get("method") or DataProfiler.VERSION),
+                    legacy_semantic_version,
+                )
+                index = store.get_database_index(source)
+                record = store.get_snapshot_record(index["snapshot_id"]) if index else None
+
+        if not index or not record:
             return None
         snapshot = record["snapshot"]
         profile = index.get("profile") or {}
@@ -674,7 +689,7 @@ def build_database_handlers(
             },
             "unavailable": snapshot.get("unavailable", []),
         }
-    
+
     def _discover_and_persist_business_rule_candidates(source, snapshot, profile):
         """Run bounded candidate discovery after a complete scan; never block scan publication."""
         try:
@@ -1326,12 +1341,17 @@ def build_database_handlers(
             record["id"], "table_profile", DataProfiler.VERSION
         )
         if profile is None:
+            profile = store.get_latest_cached_analysis(record["id"], "table_profile")
+        if profile is None:
             raise DomainError(status_code=404, detail="No data profile exists for the latest scan")
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
         semantic_map = store.get_cached_analysis(
             record["id"], "semantic_map", semantic_map_version
-        ) or {}
+        )
+        if semantic_map is None:
+            semantic_map = store.get_latest_cached_analysis(record["id"], "semantic_map")
+        semantic_map = semantic_map or {}
         return {
             "snapshot_id": record["id"],
             "business_concept_evidence": _public_business_concept_evidence(semantic_map.get("business_concept_evidence")),
