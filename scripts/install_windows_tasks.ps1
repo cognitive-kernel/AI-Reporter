@@ -34,10 +34,10 @@ $WorkerTask = Get-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -ErrorAction
 $ApiTask = Get-ScheduledTask -TaskName "AI-Reporter-API" -ErrorAction SilentlyContinue
 
 if (-not $WorkerTask) {
-    Register-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter independent resumable SQL Server scan worker." | Out-Null
+    Register-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings | Out-Null
 }
 if (-not $ApiTask) {
-    Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter local API; scan worker runs in a separate task." | Out-Null
+    Register-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings | Out-Null
 }
 
 # Existing registrations may contain obsolete executable paths or entrypoints.
