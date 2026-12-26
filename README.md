@@ -265,4 +265,4 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\start_windows.ps1
 - وضعیت Job و checkpointها در SQLite محلی و رمز اتصال Jobهای مستقیم در مخزن امن سیستم‌عامل ذخیره می‌شود؛ رمز عبور در SQLite یا payload صف قرار نمی‌گیرد.
 - گزارش API در `data/logs/api.log`، گزارش Worker در `data/logs/worker.log` و خروجی راه‌اندازی Worker در `data/scan-worker.log` نگهداری می‌شود. در صورت توقف API، ابتدا `data/logs/api.log` و سپس History تسک `AI-Reporter-API` را بررسی کنید.
 - اگر فایل `.env` قدیمی مقدار `SCAN_JOB_TIMEOUT_SECONDS=14400` دارد، آن را به `604800` تغییر دهید تا محدودیت چهار ساعته قبلی باقی نماند.
-- برای حذف اجرای خودکار، `scripts\unstart_windows.ps1` را اجرا کنید. این کار Jobها و ایندکس محلی را حذف نمی‌کند.
+- برای حذف اجرای خودکار، `scripts\uninstall_windows_tasks.ps1` را اجرا کنید. این کار Jobها و ایندکس محلی را حذف نمی‌کند.
