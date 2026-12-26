@@ -10,7 +10,7 @@ $Python = Join-Path $ProjectRoot ".venv\Scripts\python.exe"
 if (-not (Test-Path $Python)) {
     throw "The project virtual environment is missing. Create .venv and install project dependencies before registering tasks."
 }
-& $Python -c "import uvicorn, app.main"
+& $Python -c "import uvicorn, app.main, scripts.run_api_task, scripts.run_worker_task"
 if ($LASTEXITCODE -ne 0) {
     throw "The project virtual environment cannot import AI-Reporter dependencies. Repair .venv before registering tasks."
 }
