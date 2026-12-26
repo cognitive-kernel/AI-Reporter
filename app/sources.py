@@ -44,6 +44,52 @@ class SourceRegistry:
                 "CREATE UNIQUE INDEX IF NOT EXISTS one_active_connection_profile "
                 "ON connection_profiles(is_active) WHERE is_active = 1"
             )
+        self._restore_legacy_profiles(Path(path))
+
+    def _restore_legacy_profiles(self, legacy_path):
+        """Copy pre-split connection profiles while leaving the old database intact."""
+        if not legacy_path.is_file() or legacy_path.resolve() == self.path.resolve():
+            return
+        columns = (
+            "source_id", "display_name", "host", "port", "database_name",
+            "username", "driver", "encrypt", "trust_server_certificate",
+            "is_active", "created_at", "updated_at",
+        )
+        try:
+            with sqlite3.connect(legacy_path) as legacy:
+                legacy.execute("PRAGMA query_only = ON")
+                exists = legacy.execute(
+                    "SELECT 1 FROM sqlite_master "
+                    "WHERE type='table' AND name='connection_profiles'"
+                ).fetchone()
+                if not exists:
+                    return
+                available = {
+                    row[1] for row in legacy.execute(
+                        "PRAGMA table_info(connection_profiles)"
+                    ).fetchall()
+                }
+                if not set(columns).issubset(available):
+                    return
+                rows = legacy.execute(
+                    "SELECT " + ", ".join(columns) + " FROM connection_profiles "
+                    "ORDER BY created_at, source_id"
+                ).fetchall()
+        except sqlite3.Error:
+            return
+        if not rows:
+            return
+        placeholders = ", ".join("?" for _ in columns)
+        with self._connect() as db:
+            count = db.execute(
+                "SELECT COUNT(*) FROM connection_profiles"
+            ).fetchone()[0]
+            if count == 0:
+                db.executemany(
+                    "INSERT OR IGNORE INTO connection_profiles ("
+                    + ", ".join(columns) + ") VALUES (" + placeholders + ")",
+                    rows,
+                )
 
     def _connect(self):
         db = sqlite3.connect(self.path)
