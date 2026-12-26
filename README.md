@@ -255,7 +255,7 @@ python scripts/evaluate_question_planner.py --model qwen3:4b --quality-profile-o
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install_windows_tasks.ps1
 ```
 
-این دستور دو Scheduled Task مستقل برای API و Worker هنگام ورود کاربر به ویندوز ثبت می‌کند. هر دو با همان حساب ویندوز اجرا می‌شوند تا به Credential Manager دسترسی داشته باشند. پس از نصب، اجرای دستی Uvicorn را متوقف کنید تا دو نمونه از API روی پورت 8765 اجرا نشوند.
+این دستور نصب Taskها را انجام می‌دهد، هر دو را راه‌اندازی می‌کند و تا پاسخ سالم API روی `/health/live` منتظر می‌ماند. دو Scheduled Task مستقل برای API و Worker هنگام ورود کاربر به ویندوز ثبت می‌شوند و با همان حساب ویندوز اجرا می‌شوند تا به Credential Manager دسترسی داشته باشند. پس از موفقیت، پنجره PowerShell را می‌توانید ببندید. اجرای مستقیم `python -m uvicorn ...` را برای اجرای شبانه استفاده نکنید؛ آن روش به عمر همان نشست ترمینال وابسته است. اگر Uvicorn را قبلاً دستی اجرا کرده‌اید، ابتدا با `Ctrl+C` متوقفش کنید و سپس launcher را اجرا کنید.
 
 - بستن PowerShell یا مرورگر، اسکن را متوقف نمی‌کند. در نصب Windows، Task Scheduler در صورت خروج غیرمنتظره Worker آن را دوباره راه‌اندازی می‌کند؛ در اجرای دستی، supervisor داخل API این کار را انجام می‌دهد.
 - قفل‌کردن صفحه ویندوز، اجرای Worker را متوقف نمی‌کند. در Sleep/Hibernate پردازش موقتاً متوقف و پس از بیدارشدن ادامه پیدا می‌کند.
@@ -263,6 +263,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install_windows_ta
 - با بازشدن دوباره صفحه، شناسه Job ذخیره‌شده در مرورگر به‌صورت خودکار بازیابی و progress نمایش داده می‌شود. اگر داده مرورگر پاک شده باشد، انتخاب همان منبع و زدن دکمه اسکن/بازسازی به Job فعال موجود متصل می‌شود و اسکن تکراری ایجاد نمی‌کند.
 - پروفایل پایه هر جدول، پروفایل عمیق، Viewها و بسته‌های استنتاج با checkpoint محلی ذخیره می‌شوند. فقط ستون‌های لازم برای اعتبارسنجی روابط، در صورت نیاز دوباره از SQL Server خوانده می‌شوند؛ مقدار خام نمونه‌ها در checkpoint ذخیره نمی‌شود.
 - وضعیت Job و checkpointها در SQLite محلی و رمز اتصال Jobهای مستقیم در مخزن امن سیستم‌عامل ذخیره می‌شود؛ رمز عبور در SQLite یا payload صف قرار نمی‌گیرد.
-- گزارش Worker در `data/logs/worker.log` نگهداری می‌شود؛ خروجی راه‌اندازی Worker در `data/scan-worker.log` قرار می‌گیرد.
+- گزارش API در `data/logs/api.log`، گزارش Worker در `data/logs/worker.log` و خروجی راه‌اندازی Worker در `data/scan-worker.log` نگهداری می‌شود. در صورت توقف API، ابتدا `data/logs/api.log` و سپس History تسک `AI-Reporter-API` را بررسی کنید.
 - اگر فایل `.env` قدیمی مقدار `SCAN_JOB_TIMEOUT_SECONDS=14400` دارد، آن را به `604800` تغییر دهید تا محدودیت چهار ساعته قبلی باقی نماند.
 - برای حذف اجرای خودکار، `scripts\uninstall_windows_tasks.ps1` را اجرا کنید. این کار Jobها و ایندکس محلی را حذف نمی‌کند.
