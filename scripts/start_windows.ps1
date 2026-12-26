@@ -14,9 +14,6 @@ if (-not (Test-Path $Installer)) {
 Push-Location $ProjectRoot
 try {
     & $Installer
-    if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
-        throw "Windows task installation failed with exit code $LASTEXITCODE."
-    }
 }
 finally {
     Pop-Location
