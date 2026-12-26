@@ -25,7 +25,7 @@ $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RestartCount 999 -
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $Account
 $Principal = New-ScheduledTaskPrincipal -UserId $Account -LogonType Interactive -RunLevel Limited
 
-$WorkerAction = New-ScheduledTaskAction -Execute $Python -Argument "-m app.worker" -WorkingDirectory $ProjectRoot
+$WorkerAction = New-ScheduledTaskAction -Execute $Python -Argument "-m scripts.run_worker_task" -WorkingDirectory $ProjectRoot
 $ApiAction = New-ScheduledTaskAction -Execute $Python -Argument "-m scripts.run_api_task" -WorkingDirectory $ProjectRoot
 
 # Never stop or unregister an existing task during an install/update.
