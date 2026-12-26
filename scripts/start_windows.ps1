@@ -1,0 +1,50 @@
+# Start AI-Reporter as persistent Windows Scheduled Tasks.
+# Run from any PowerShell directory; tasks continue after this window is closed.
+$ErrorActionPreference = "Stop"
+$ProjectRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$Installer = Join-Path $PSScriptRoot "install_windows_tasks.ps1"
+
+if (-not (Test-Path (Join-Path $ProjectRoot "app\main.py"))) {
+    throw "AI-Reporter project files were not found under: $ProjectRoot"
+}
+if (-not (Test-Path $Installer)) {
+    throw "Windows task installer was not found: $Installer"
+}
+
+Push-Location $ProjectRoot
+try {
+    & $Installer
+    if ($LASTEXITCODE -and $LASTEXITCODE -ne 0) {
+        throw "Windows task installation failed with exit code $LASTEXITCODE."
+    }
+}
+finally {
+    Pop-Location
+}
+
+$HealthUrl = "http://127.0.0.1:8765/health/live"
+$Deadline = (Get-Date).AddSeconds(45)
+$Healthy = $false
+while ((Get-Date) -lt $Deadline) {
+    try {
+        $Response = Invoke-WebRequest -Uri $HealthUrl -UseBasicParsing -TimeoutSec 3
+        if ($Response.StatusCode -eq 200) {
+            $Healthy = $true
+            break
+        }
+    }
+    catch {
+        Start-Sleep -Seconds 2
+    }
+}
+
+if (-not $Healthy) {
+    $ApiTask = Get-ScheduledTask -TaskName "AI-Reporter-API" -ErrorAction SilentlyContinue
+    $ApiInfo = if ($ApiTask) { Get-ScheduledTaskInfo -TaskName "AI-Reporter-API" } else { $null }
+    $LastResult = if ($ApiInfo) { $ApiInfo.LastTaskResult } else { "task-not-found" }
+    throw "AI-Reporter API did not become healthy. Task last result: $LastResult. Check Task Scheduler history and data\logs\api.log."
+}
+
+Write-Host "AI-Reporter is running independently of this PowerShell window."
+Write-Host "Web UI: $HealthUrl (open http://127.0.0.1:8765)"
+Write-Host "Tasks: AI-Reporter-API and AI-Reporter-Scan-Worker"
