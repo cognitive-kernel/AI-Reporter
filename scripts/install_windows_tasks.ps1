@@ -43,8 +43,8 @@ if (-not $ApiTask) {
 # Existing registrations may contain obsolete executable paths or entrypoints.
 # Update their definitions in place; do not stop, unregister, or replace a running
 # task, so an active scan keeps its current process and checkpoint state.
-Set-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter independent resumable SQL Server scan worker." | Out-Null
-Set-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "AI-Reporter local API; scan worker runs in a separate task." | Out-Null
+Set-ScheduledTask -TaskName "AI-Reporter-Scan-Worker" -Action $WorkerAction -Trigger $Trigger -Principal $Principal -Settings $Settings | Out-Null
+Set-ScheduledTask -TaskName "AI-Reporter-API" -Action $ApiAction -Trigger $Trigger -Principal $Principal -Settings $Settings | Out-Null
 
 $WorkerTask = Get-ScheduledTask -TaskName "AI-Reporter-Scan-Worker"
 $ApiTask = Get-ScheduledTask -TaskName "AI-Reporter-API"
