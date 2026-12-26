@@ -25,7 +25,8 @@ class SettingsStore:
         if not legacy_path.is_file() or legacy_path.resolve() == self.path.resolve():
             return
         try:
-            with sqlite3.connect(legacy_path) as legacy:
+            legacy = sqlite3.connect(legacy_path)
+            try:
                 legacy.execute("PRAGMA query_only = ON")
                 exists = legacy.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='preferences'"
@@ -35,6 +36,8 @@ class SettingsStore:
                 row = legacy.execute(
                     "SELECT payload FROM preferences WHERE id=1"
                 ).fetchone()
+            finally:
+                legacy.close()
         except sqlite3.Error:
             return
         if not row:
