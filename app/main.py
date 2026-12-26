@@ -259,6 +259,7 @@ source_credentials = CredentialStore(
 )
 default_credentials = CredentialStore(
     service_prefix="AI-Reporter", account_name="password",
+    fallback_account_names=("sqlserver-password",),
     master_key=settings.app_credentials_master_key,
     vault_path=settings.credential_vault_path,
 )
