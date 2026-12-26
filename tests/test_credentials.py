@@ -129,6 +129,38 @@ def test_default_sqlserver_credential_store_reads_recent_account_alias(monkeypat
     assert not fake.values
 
 
+def test_encrypted_vault_falls_back_to_existing_windows_keyring(monkeypatch, tmp_path):
+    import base64
+    import os
+    import app.credentials as module
+
+    fake = FakeKeyring()
+    fake.values[("AI-Reporter/SQLServer/source-legacy", "password")] = "legacy-source-secret"
+    fake.values[("AI-Reporter/SQLServer", "sqlserver-password")] = "legacy-default-secret"
+    monkeypatch.setattr(module, "keyring", fake)
+
+    key = base64.urlsafe_b64encode(os.urandom(32)).decode("ascii")
+    source_store = CredentialStore(
+        service_prefix="AI-Reporter/SQLServer",
+        master_key=key,
+        vault_path=tmp_path / "source.vault",
+    )
+    default_store = CredentialStore(
+        service_prefix="AI-Reporter",
+        account_name="password",
+        fallback_account_names=("sqlserver-password",),
+        master_key=key,
+        vault_path=tmp_path / "default.vault",
+    )
+
+    assert source_store.get("source-legacy") == "legacy-source-secret"
+    assert default_store.get("SQLServer") == "legacy-default-secret"
+
+    assert source_store.delete("source-legacy") is True
+    assert default_store.delete("SQLServer") is True
+    assert not fake.values
+
+
 def test_encrypted_vault_reads_previous_account_alias(tmp_path):
     import base64
     import os
