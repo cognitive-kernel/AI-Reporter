@@ -28,6 +28,9 @@ def test_windows_launcher_installs_and_verifies_persistent_tasks():
     assert '-m scripts.run_api_task' in installer
     assert '-m app.worker' in installer
     assert "The project virtual environment is missing" in installer
+    assert "Never stop or unregister an existing task" in installer
+    assert "Stop-ScheduledTask" not in installer
+    assert "Unregister-ScheduledTask" not in installer
 
 
 def test_windows_api_task_runs_in_python_process_and_captures_logs():
