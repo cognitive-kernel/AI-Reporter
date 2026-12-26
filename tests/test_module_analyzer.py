@@ -469,3 +469,25 @@ def test_analyzer_marks_concatenated_dynamic_sql_literal_as_incomplete():
     assert dynamic["is_complete"] is False
     assert dynamic["execution_status"] == "not_executed"
     assert result["summary"]["dynamic_sql_partial_literal_count"] == 1
+
+def test_analyzer_records_dynamic_sql_token_error_without_aborting_catalog_scan():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "p_runtime_sql",
+        "type_desc": "SQL_STORED_PROCEDURE",
+        "definition": """
+            CREATE PROCEDURE dbo.p_runtime_sql AS
+            BEGIN
+                EXEC(N'IF EXISTS(SELECT TOP 1 * FROM ')
+            END
+        """,
+    }])
+
+    module = result["modules"][0]
+    assert module["name"] == "p_runtime_sql"
+    assert len(module["dynamic_sql_literals"]) == 1
+    dynamic = module["dynamic_sql_literals"][0]
+    assert dynamic["parse_status"] == "failed"
+    assert dynamic["execution_status"] == "not_executed"
+    assert dynamic["tables"] == []
+    assert result["summary"]["dynamic_sql_parse_failure_count"] == 1
