@@ -737,9 +737,9 @@ def test_get_settings_keeps_saved_connection_visible_when_credential_vault_is_un
             raise CredentialStoreError("credential backend unavailable")
 
     monkeypatch.setattr(main, "preferences", preferences)
-    monkeypatch.setattr(main.app.state, "preferences", preferences)
+    monkeypatch.setattr(main.app.state, "preferences", preferences, raising=False)
     monkeypatch.setattr(
-        main.app.state, "default_credentials", UnavailableCredentialStore()
+        main.app.state, "default_credentials", UnavailableCredentialStore(), raising=False
     )
 
     response = client.get("/api/settings")
