@@ -116,6 +116,7 @@
 - [x] افزایش مهلت پیش‌فرض Job به هفت روز برای عملیات دیتابیس‌های بزرگ.
 - [x] افزودن نصب‌کننده Windows برای ثبت دو Scheduled Task مستقل API و Worker هنگام ورود کاربر؛ هر دو با حساب مالک credential اجرا می‌شوند.
 - [x] افزودن launcher یک‌مرحله‌ای `scripts/start_windows.ps1` برای نصب/راه‌اندازی Taskها و انتظار تا سلامت API؛ بستن PowerShell پس از راه‌اندازی نباید API را متوقف کند.
+- [x] اجرای API Task مستقیماً در فرایند Python با `scripts.run_api_task` و ثبت stdout/stderr در `data/logs/api.log`؛ حذف وابستگی اجرای سرویس به PowerShell wrapper و نگه‌داشتن launcher به‌صورت monitor تا بسته‌شدن دستی پنجره.
 - [x] ثبت stdout/stderr فرایند API در `data/logs/api.log` و افزودن تست قرارداد اسکریپت‌های استقرار Windows.
 - [x] ثبت گزارش مستقل Worker در `data/logs/worker.log` با چرخش فایل log؛ خروجی راه‌اندازی در `data/scan-worker.log` ثبت می‌شود.
 - [x] ثبت گزارش مستقل API در `data/logs/api.log` برای عیب‌یابی توقف یا crash فرایند.
@@ -475,6 +476,7 @@
 - [x] واردکردن پروفایل Viewها در بازیابی معنایی candidateها بر اساس شکل داده، نه شباهت نام.
 - [x] قابل‌تنظیم‌کردن تعداد نمونه‌ها و بودجه زمانی پروفایل عادی، پروفایل عمیق و پروفایل Viewها با سقف‌های ایمن.
 - [x] استخراج ایستای SQL literal ثابت در EXEC/sp_executesql و ثبت جدول/ستون/Projection بدون اجرای query.
+- [x] تبدیل خطاهای tokenizer/parser در fragmentهای dynamic SQL (از جمله `TokenError`) به evidence با وضعیت failed، بدون متوقف‌کردن تحلیل catalog و بدون اجرای SQL.
 - [ ] تحلیل تکمیلی fragmentهای concatenate شده، dynamic object names و result-setهای غیرقابل‌تشخیص Procedure/Function؛ اجرای خودکار کد اجرایی آن‌ها همچنان ممنوع است.
 - [x] پروفایل عمیق جدول‌ها دارای صف checkpoint پایدار، بازیابی و بودجه زمانی/نمونه قابل تنظیم است؛ پروفایل View نیز بودجه محدود و گزارش truncation دارد.
 - [ ] افزودن checkpoint و ادامه‌دادن پروفایل پایه Viewها و batchهای ناقص برای دیتابیس‌های بسیار بزرگ.
