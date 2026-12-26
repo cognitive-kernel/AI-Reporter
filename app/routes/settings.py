@@ -12,9 +12,18 @@ def get_preferences(request: Request):
     saved = request.app.state.preferences.load()
     try:
         has_password = bool(request.app.state.default_credentials.get("SQLServer"))
-    except CredentialStoreError as exc:
-        raise HTTPException(status_code=503, detail="مخزن امن رمز عبور سیستم‌عامل در دسترس نیست.") from exc
-    return {**saved, "password": "", "has_password": has_password}
+        credential_store_available = True
+    except CredentialStoreError:
+        # Non-secret preferences remain useful even when the OS vault is temporarily
+        # unavailable. Do not turn a vault outage into an empty connection form.
+        has_password = None
+        credential_store_available = False
+    return {
+        **saved,
+        "password": "",
+        "has_password": has_password,
+        "credential_store_available": credential_store_available,
+    }
 
 
 @router.put("/api/settings")
