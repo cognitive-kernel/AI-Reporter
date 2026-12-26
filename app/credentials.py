@@ -27,11 +27,21 @@ class CredentialStore:
         account_name="password",
         master_key="",
         vault_path=None,
+        fallback_account_names=(),
     ):
         self.service_prefix = service_prefix.rstrip("/")
         self.account_name = str(account_name or "").strip()
         if not self.account_name:
             raise ValueError("account_name is required")
+        aliases = tuple(
+            dict.fromkeys(
+                str(name or "").strip()
+                for name in fallback_account_names
+                if str(name or "").strip() and str(name or "").strip() != self.account_name
+            )
+        )
+        self.fallback_account_names = aliases
+        self.account_names = (self.account_name, *aliases)
         self.vault_path = Path(vault_path).expanduser() if vault_path else None
         self._aes = None
         key = str(master_key or "").strip()
@@ -131,11 +141,11 @@ class CredentialStore:
             raise ValueError("A valid source_id is required")
         return f"{self.service_prefix}/{value}"
 
-    def _entry_key(self, service):
-        return f"{service}\x00{self.account_name}"
+    def _entry_key(self, service, account_name=None):
+        return f"{service}\x00{account_name or self.account_name}"
 
-    def _aad(self, service):
-        return self._entry_key(service).encode("utf-8")
+    def _aad(self, service, account_name=None):
+        return self._entry_key(service, account_name).encode("utf-8")
 
     @staticmethod
     def _vault():
@@ -198,17 +208,26 @@ class CredentialStore:
     def get(self, source_id):
         service = self._service_name(source_id)
         if self._aes is not None:
-            entry = self._read_vault().get(self._entry_key(service))
-            if entry is None:
-                return None
-            try:
-                return self._decrypt_entry(self._entry_key(service), entry)
-            except (InvalidTag, UnicodeDecodeError, KeyError, ValueError, TypeError) as exc:
-                raise CredentialStoreError(
-                    "Credential vault authentication failed; check the master key."
-                ) from exc
+            entries = self._read_vault()
+            for account_name in self.account_names:
+                entry_key = self._entry_key(service, account_name)
+                entry = entries.get(entry_key)
+                if entry is None:
+                    continue
+                try:
+                    return self._decrypt_entry(entry_key, entry)
+                except (InvalidTag, UnicodeDecodeError, KeyError, ValueError, TypeError) as exc:
+                    raise CredentialStoreError(
+                        "Credential vault authentication failed; check the master key."
+                    ) from exc
+            return None
         try:
-            return self._vault().get_password(service, self.account_name)
+            vault = self._vault()
+            for account_name in self.account_names:
+                password = vault.get_password(service, account_name)
+                if password is not None:
+                    return password
+            return None
         except CredentialStoreError:
             raise
         except Exception as exc:
@@ -221,17 +240,24 @@ class CredentialStore:
         if self._aes is not None:
             with _VAULT_LOCK:
                 entries = self._read_vault()
-                removed = entries.pop(self._entry_key(service), None) is not None
+                removed = False
+                for account_name in self.account_names:
+                    removed = entries.pop(
+                        self._entry_key(service, account_name), None
+                    ) is not None or removed
                 if removed:
                     self._write_vault(entries)
                 return removed
         try:
             vault = self._vault()
-            try:
-                vault.delete_password(service, self.account_name)
-                return True
-            except keyring.errors.PasswordDeleteError:
-                return False
+            removed = False
+            for account_name in self.account_names:
+                try:
+                    vault.delete_password(service, account_name)
+                    removed = True
+                except keyring.errors.PasswordDeleteError:
+                    continue
+            return removed
         except CredentialStoreError:
             raise
         except Exception as exc:
