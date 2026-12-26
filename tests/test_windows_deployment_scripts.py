@@ -31,6 +31,7 @@ def test_windows_launcher_installs_and_verifies_persistent_tasks():
     assert "Never stop or unregister an existing task" in installer
     assert installer.count("Set-ScheduledTask -TaskName") == 2
     assert "-Force" not in installer
+    assert all("-Description" not in line for line in installer.splitlines() if line.startswith("Set-ScheduledTask"))
     assert "-Action $WorkerAction" in installer
     assert "-Action $ApiAction" in installer
     assert "Stop-ScheduledTask" not in installer
