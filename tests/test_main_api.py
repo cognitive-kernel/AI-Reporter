@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app.knowledge import KnowledgeStore
 from app.settings_store import SettingsStore
+from app.credentials import CredentialStoreError
 
 
 @pytest.fixture
@@ -716,3 +717,37 @@ def test_modular_ui_entrypoint_and_required_assets_are_served(client):
         asset_response = client.get(asset)
         assert asset_response.status_code == 200
         assert asset_response.content
+
+def test_get_settings_keeps_saved_connection_visible_when_credential_vault_is_unavailable(
+    client, tmp_path, monkeypatch,
+):
+    preferences = SettingsStore(tmp_path / "saved.sqlite3")
+    preferences.save({
+        "host": "sql01",
+        "port": 1433,
+        "database": "Reporting",
+        "username": "reader",
+        "driver": "ODBC Driver 18 for SQL Server",
+        "encrypt": True,
+        "trust_server_certificate": False,
+    })
+
+    class UnavailableCredentialStore:
+        def get(self, _account):
+            raise CredentialStoreError("credential backend unavailable")
+
+    monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main.app.state, "preferences", preferences)
+    monkeypatch.setattr(
+        main.app.state, "default_credentials", UnavailableCredentialStore()
+    )
+
+    response = client.get("/api/settings")
+
+    assert response.status_code == 200
+    assert response.json()["host"] == "sql01"
+    assert response.json()["database"] == "Reporting"
+    assert response.json()["username"] == "reader"
+    assert response.json()["has_password"] is None
+    assert response.json()["credential_store_available"] is False
+    assert "password" not in response.json() or response.json()["password"] == ""
