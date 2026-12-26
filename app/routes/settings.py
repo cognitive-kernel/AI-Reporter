@@ -43,12 +43,17 @@ def save_preferences(payload: PreferencesRequest, request: Request):
     )
     try:
         has_password = bool(request.app.state.default_credentials.get("SQLServer"))
-    except CredentialStoreError as exc:
-        raise HTTPException(
-            status_code=503,
-            detail="تنظیمات ذخیره شد اما وضعیت مخزن امن قابل بررسی نیست.",
-        ) from exc
-    return {"saved": True, "has_password": has_password}
+        credential_store_available = True
+    except CredentialStoreError:
+        # Preferences have been committed successfully. Report vault status
+        # separately instead of returning an error that suggests the save failed.
+        has_password = None
+        credential_store_available = False
+    return {
+        "saved": True,
+        "has_password": has_password,
+        "credential_store_available": credential_store_available,
+    }
 
 
 @router.delete("/api/settings")
