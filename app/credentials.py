@@ -220,7 +220,11 @@ class CredentialStore:
                     raise CredentialStoreError(
                         "Credential vault authentication failed; check the master key."
                     ) from exc
-            return None
+
+        # Older releases stored credentials in the OS keyring. Keep this as a
+        # read-only fallback even when the encrypted file vault is now enabled.
+        # This restores existing Windows credentials without requiring users to
+        # re-enter passwords or modifying/deleting the legacy keyring entries.
         try:
             vault = self._vault()
             for account_name in self.account_names:
@@ -237,20 +241,18 @@ class CredentialStore:
 
     def delete(self, source_id):
         service = self._service_name(source_id)
+        removed = False
         if self._aes is not None:
             with _VAULT_LOCK:
                 entries = self._read_vault()
-                removed = False
                 for account_name in self.account_names:
                     removed = entries.pop(
                         self._entry_key(service, account_name), None
                     ) is not None or removed
                 if removed:
                     self._write_vault(entries)
-                return removed
         try:
             vault = self._vault()
-            removed = False
             for account_name in self.account_names:
                 try:
                     vault.delete_password(service, account_name)
@@ -259,8 +261,12 @@ class CredentialStore:
                     continue
             return removed
         except CredentialStoreError:
+            if removed:
+                return True
             raise
         except Exception as exc:
+            if removed:
+                return True
             raise CredentialStoreError(
                 f"Unable to delete the source credential ({type(exc).__name__})"
             ) from exc
