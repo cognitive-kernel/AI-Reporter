@@ -56,7 +56,8 @@ class SourceRegistry:
             "is_active", "created_at", "updated_at",
         )
         try:
-            with sqlite3.connect(legacy_path) as legacy:
+            legacy = sqlite3.connect(legacy_path)
+            try:
                 legacy.execute("PRAGMA query_only = ON")
                 exists = legacy.execute(
                     "SELECT 1 FROM sqlite_master "
@@ -75,6 +76,8 @@ class SourceRegistry:
                     "SELECT " + ", ".join(columns) + " FROM connection_profiles "
                     "ORDER BY created_at, source_id"
                 ).fetchall()
+            finally:
+                legacy.close()
         except sqlite3.Error:
             return
         if not rows:
