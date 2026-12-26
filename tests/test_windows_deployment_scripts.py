@@ -46,6 +46,7 @@ def test_windows_api_task_runs_in_python_process_and_captures_logs():
     assert 'os.environ["AI_REPORTER_DISABLE_SCAN_WORKER"] = "1"' in api_task
     assert "scripts.run_api_task" in compatibility_task
 
+
 def test_windows_worker_task_restarts_after_worker_process_exit():
     supervisor = (SCRIPTS / "run_worker_task.py").read_text(encoding="utf-8")
 
