@@ -44,6 +44,17 @@ def main() -> int:
                         flush=True,
                     )
                     return 0
+                except SystemExit as exc:
+                    # Uvicorn uses SystemExit for some startup failures, including
+                    # an address/port bind conflict. Keep the supervisor alive so
+                    # it can start the API after the existing listener exits.
+                    restart_delay = 30
+                    print(
+                        f"[{datetime.now().astimezone().isoformat()}] "
+                        f"AI-Reporter API exited with code {exc.code!r}; "
+                        f"restarting in {restart_delay}s.",
+                        flush=True,
+                    )
                 except Exception as exc:
                     restart_delay = 30
                     print(
