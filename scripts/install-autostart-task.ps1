@@ -28,11 +28,19 @@ $Existing = if ($ExistingPid -gt 0) {
     Get-CimInstance Win32_Process -Filter "ProcessId = $ExistingPid" -ErrorAction SilentlyContinue
 } else { $null }
 
-if (-not ($Existing -and $Existing.CommandLine -match "run-server-supervisor\.ps1")) {
+$ApiAlreadyRunning = $false
+try {
+    $Health = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
+    $ApiAlreadyRunning = $Health.PSObject.Properties.Name -contains "ollama"
+} catch {}
+
+if (-not ($Existing -and $Existing.CommandLine -match "run-server-supervisor\.ps1") -and -not $ApiAlreadyRunning) {
     Start-ScheduledTask -TaskName $TaskName
     Write-Output "Scheduled task $TaskName installed and started for $UserId."
+} elseif ($ApiAlreadyRunning -and -not ($Existing -and $Existing.CommandLine -match "run-server-supervisor\.ps1")) {
+    Write-Output "Scheduled task $TaskName installed. An existing AI-Reporter process is responding; the task will start the supervisor at the next logon."
 } else {
-    Write-Output "Scheduled task $TaskName installed. The existing supervisor is already running; the task will start it at the next logon."
+    Write-Output "Scheduled task $TaskName installed. The existing supervisor is already running."
 }
 Write-Output "It starts at user logon and restarts the server process after unexpected exits."
 Write-Output "Remove with: Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false"
