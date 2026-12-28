@@ -233,6 +233,10 @@ class CredentialStore:
                     return password
             return None
         except CredentialStoreError:
+            # An initialized encrypted file vault remains usable when this host
+            # has no OS keyring backend (for example, headless Linux CI).
+            if self._aes is not None:
+                return None
             raise
         except Exception as exc:
             raise CredentialStoreError(
