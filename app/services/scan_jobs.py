@@ -19,8 +19,8 @@ class ScanJobTimeout(RuntimeError):
 
 
 class ScanJobService:
-    def __init__(self, database_path: str | Path, max_workers: int = 2, timeout_seconds: int = 604800):
-        self.store = ScanJobStore(database_path)
+    def __init__(self, database_path: str | Path, max_workers: int = 2, timeout_seconds: int = 604800, legacy_path: str | Path | None = None):
+        self.store = ScanJobStore(database_path, legacy_path=legacy_path)
         self.timeout_seconds = max(60, int(timeout_seconds))
         self._context = threading.local()
         self._lock = threading.RLock()
