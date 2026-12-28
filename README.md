@@ -82,8 +82,30 @@ py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
-uvicorn app.main:app --host 127.0.0.1 --port 8765
+# اجرای پایدار در Windows
+.\scripts\start-server.ps1
+
+# بررسی وضعیت
+.\scripts\status-server.ps1
+
+# توقف کنترل‌شده
+.\scripts\stop-server.ps1
 ```
+
+اسکریپت شروع، سرور را مستقل از پنجره PowerShell اجرا می‌کند و supervisor در صورت خروج غیرمنتظره Uvicorn، پس از ۵ ثانیه آن را دوباره راه‌اندازی می‌کند. برای شروع خودکار پس از ورود کاربر به Windows و بازیابی Task Scheduler، یک‌بار در PowerShell اجرا کنید:
+
+```powershell
+.\scripts\install-autostart-task.ps1
+```
+
+وظیفه زمان‌بندی‌شده با حساب کاربر جاری اجرا می‌شود تا به تنظیمات امن و Credential Vault همان کاربر دسترسی داشته باشد. برای حذف آن:
+```powershell
+Unregister-ScheduledTask -TaskName "AI-Reporter-8765" -Confirm:$false
+```
+
+گزارش اجرا در پوشه `logs` ذخیره می‌شود. برای بررسی علت توقف، فایل `logs/server-8765.log` و گزارش‌های خطای supervisor را بررسی کنید. اگر Windows وارد Sleep یا Hibernate شود، اجرای محلی برنامه نیز متوقف/معلق می‌شود؛ برای تست شبانه باید حالت Sleep دستگاه را متناسب با سیاست برق سیستم غیرفعال کنید.
+
+مسیر نسبی `KNOWLEDGE_DB_PATH` نسبت به ریشه پروژه حل می‌شود، نه پوشه‌ای که PowerShell از آن اجرا شده است؛ اگر دیتابیس موجود در پوشه کاری قبلی پیدا شود، برای جلوگیری از ساخت ناخواسته دیتابیس خالی همان مسیر موجود حفظ می‌شود.
 
 سپس رابط کاربری را در `http://127.0.0.1:8765` باز کنید. مستندات API در مسیر `/docs` در دسترس است.
 
