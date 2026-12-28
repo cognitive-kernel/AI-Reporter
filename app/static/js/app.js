@@ -2,6 +2,7 @@ import { $, api, credentials, settingsPayload, loadSettings } from './api.js';
 import { runScanJob, renderScanResult, resumeActiveScanJob } from './scan_jobs.js';
 import { updateState } from './state.js';
 import { prepareChartData } from './chart_data.mjs';
+import { buildModelOptions } from './model_options.mjs';
 function drawChart(spec,rows){
 $('chart').innerHTML='';
 const prepared=prepareChartData(spec,rows);
@@ -69,7 +70,7 @@ async function loadSavedScan(){
   if(source||!String(e.message).includes('404'))$(target).textContent='بارگذاری ساختار ذخیره‌شده ناموفق بود: '+e.message;
  }
 }
-async function refreshHealth(){try{const h=await api('/api/health'),models=h.ollama.models||[],selected=h.selected_model||h.recommended_model;$('model').innerHTML='';if(models.length){$('model').add(new Option('مدل را انتخاب کنید',''));models.forEach(m=>{const o=document.createElement('option');o.value=m.name;o.textContent=m.name;$('model').append(o)});if(selected&&models.some(m=>m.name===selected))$('model').value=selected;else $('model').selectedIndex=0}else{$('model').add(new Option('هیچ مدلی در Ollama پیدا نشد',''))}updateState({selectedModel:$('model').value||null});renderEnvironmentStatus(h)}catch(e){$('healthResult').textContent=e.message}}
+async function refreshHealth(){try{const h=await api('/api/health'),models=h.ollama.models||[],options=buildModelOptions(models,$('model').value,h.selected_model||h.recommended_model,h.ollama.available);$('model').innerHTML='';options.options.forEach(item=>{const option=new Option(item.label,item.value);option.disabled=item.disabled;$('model').add(option)});$('model').value=options.selected;updateState({selectedModel:$('model').value||null});renderEnvironmentStatus(h)}catch(e){$('healthResult').textContent=e.message}}
 $('health').onclick=refreshHealth;
 let registeredSources=[];
 let hasDefaultSource=false;
