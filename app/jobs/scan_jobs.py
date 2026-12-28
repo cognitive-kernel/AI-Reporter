@@ -54,15 +54,52 @@ class ScanJobStore:
                 columns = {
                     row[1] for row in legacy.execute("PRAGMA table_info(scan_jobs)").fetchall()
                 }
-                if not {"job_id", "payload", "updated"}.issubset(columns):
-                    logger.info("Legacy scan history schema is not the former payload format; no copy was needed.")
+                modern_columns = {
+                    "job_id", "source_key", "status", "payload_json", "created_at", "updated_at",
+                }
+                if modern_columns.issubset(columns):
+                    modern_rows = legacy.execute(
+                        "SELECT job_id, source_key, status, payload_json, created_at, updated_at "
+                        "FROM scan_jobs ORDER BY created_at, job_id"
+                    ).fetchall()
+                    migrated = []
+                    for job_id, source_key, status, raw_payload, created_at, updated_at in modern_rows:
+                        try:
+                            payload = json.loads(raw_payload)
+                        except (TypeError, ValueError):
+                            logger.warning("Skipped one malformed persisted scan record; source database was left untouched.")
+                            continue
+                        if not isinstance(payload, dict) or not str(source_key or "").strip():
+                            continue
+                        try:
+                            created = float(created_at)
+                            updated = float(updated_at)
+                        except (TypeError, ValueError):
+                            continue
+                        payload.update({
+                            "job_id": str(job_id),
+                            "source_key": str(source_key),
+                            "status": str(status),
+                            "created_at": created,
+                            "updated": updated,
+                            "updated_at": updated,
+                        })
+                        migrated.append((
+                            str(job_id), str(source_key), str(status),
+                            self._encode(payload), created, updated,
+                        ))
+                elif {"job_id", "payload", "updated"}.issubset(columns):
+                    rows = legacy.execute(
+                        "SELECT job_id, payload, updated FROM scan_jobs ORDER BY updated, job_id"
+                    ).fetchall()
+                    migrated = None
+                else:
+                    logger.info("Legacy scan history schema is unsupported; source database was left untouched.")
                     return
-                rows = legacy.execute(
-                    "SELECT job_id, payload, updated FROM scan_jobs ORDER BY updated, job_id"
-                ).fetchall()
 
-            migrated = []
-            for job_id, raw_payload, raw_updated in rows:
+            if migrated is None:
+                migrated = []
+                for job_id, raw_payload, raw_updated in rows:
                 try:
                     payload = json.loads(raw_payload)
                 except (TypeError, ValueError):
