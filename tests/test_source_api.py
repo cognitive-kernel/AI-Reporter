@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 import app.main as main
 from app.credentials import CredentialStoreError
 from app.sources import SourceRegistry
+from app.settings_store import SettingsStore
 
 
 class FakeCredentialStore:
@@ -25,12 +26,17 @@ class FakeCredentialStore:
 
 
 def setup_api(monkeypatch, tmp_path, credentials=None):
-    registry = SourceRegistry(tmp_path / "knowledge.sqlite3")
+    database_path = tmp_path / "knowledge.sqlite3"
+    registry = SourceRegistry(database_path)
+    preferences = SettingsStore(database_path)
     vault = credentials or FakeCredentialStore()
+    default_credentials = FakeCredentialStore()
     monkeypatch.setattr(main, "sources", registry)
     monkeypatch.setattr(main, "source_credentials", vault)
     monkeypatch.setattr(main.app.state, "sources", registry, raising=False)
     monkeypatch.setattr(main.app.state, "source_credentials", vault, raising=False)
+    monkeypatch.setattr(main.app.state, "preferences", preferences, raising=False)
+    monkeypatch.setattr(main.app.state, "default_credentials", default_credentials, raising=False)
     return TestClient(main.app), registry, vault
 
 
