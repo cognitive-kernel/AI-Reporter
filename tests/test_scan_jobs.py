@@ -24,7 +24,6 @@ def test_completed_scan_job_remains_completed_after_restart(tmp_path):
 
     assert second.get("job-2")["status"] == "completed"
 
- 
 
 def test_scan_worker_is_not_a_daemon_thread(tmp_path, monkeypatch):
     import app.main as main
