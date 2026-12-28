@@ -79,3 +79,35 @@ def test_legacy_scan_migration_is_idempotent(tmp_path):
 
     with sqlite3.connect(target_path) as database:
         assert database.execute("SELECT COUNT(*) FROM scan_jobs").fetchone()[0] == 1
+
+
+def test_current_scan_job_schema_is_copied_without_losing_worker_payload(tmp_path):
+    legacy_path = tmp_path / "knowledge.sqlite3"
+    target_path = tmp_path / "scan_jobs.sqlite3"
+    payload = {
+        "job_id": "current-job",
+        "source_key": "source-1",
+        "task_type": "registered_source_scan",
+        "task_payload": {"source_id": "source-1"},
+        "status": "running",
+        "stage": "table_profiling",
+        "checked_tables": ["dbo.Orders"],
+    }
+    with sqlite3.connect(legacy_path) as database:
+        database.execute(
+            "CREATE TABLE scan_jobs ("
+            "job_id TEXT PRIMARY KEY, source_key TEXT NOT NULL, status TEXT NOT NULL, "
+            "payload_json TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+        )
+        database.execute(
+            "INSERT INTO scan_jobs VALUES (?, ?, ?, ?, ?, ?)",
+            ("current-job", "source-1", "running", json.dumps(payload), 1700000000, 1700000100),
+        )
+
+    store = ScanJobStore(target_path, legacy_path=legacy_path)
+    migrated = store.get("current-job")
+
+    assert migrated["status"] == "running"
+    assert migrated["task_type"] == "registered_source_scan"
+    assert migrated["task_payload"] == {"source_id": "source-1"}
+    assert migrated["checked_tables"] == ["dbo.Orders"]
