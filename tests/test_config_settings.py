@@ -47,3 +47,13 @@ def test_new_relative_knowledge_path_is_created_under_project_root(tmp_path, mon
     settings = Settings(_env_file=None, knowledge_db_path=Path("data/knowledge.sqlite3"))
 
     assert settings.knowledge_db_path == (project / "data" / "knowledge.sqlite3").resolve()
+
+
+
+def test_env_file_is_resolved_from_project_root():
+    assert settings_module.Settings.model_config["env_file"] == settings_module.PROJECT_ROOT / ".env"
+
+
+def test_default_knowledge_database_path_is_absolute():
+    settings = Settings(_env_file=None)
+    assert settings.knowledge_db_path.is_absolute()
