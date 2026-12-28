@@ -1,7 +1,9 @@
+from pathlib import Path
+
 import pytest
 from pydantic import ValidationError
 
-from app.config.settings import Settings
+from app.config.settings import PROJECT_ROOT, Settings
 
 
 def test_localhost_mode_does_not_require_api_token():
@@ -76,3 +78,14 @@ def test_default_prompt_budget_uses_available_model_context_with_output_reserve(
     settings = Settings(_env_file=None)
     assert settings.assistant_prompt_budget_tokens == 7424
     assert settings.assistant_prompt_budget_tokens < settings.ollama_num_ctx
+
+
+
+def test_dotenv_path_is_anchored_to_project_not_shell_working_directory():
+    assert Settings.model_config["env_file"] == PROJECT_ROOT / ".env"
+
+
+def test_relative_database_path_resolves_to_project_when_launched_elsewhere(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    settings = Settings(_env_file=None, knowledge_db_path=Path("data/knowledge.sqlite3"))
+    assert settings.knowledge_db_path == (PROJECT_ROOT / "data" / "knowledge.sqlite3").resolve()
