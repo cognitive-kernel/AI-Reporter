@@ -18,7 +18,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 <body>
 <h1>AI-Reporter</h1>
 <p class="muted">دستیار مستقل تحلیل ساختار و داده‌های SQL Server، تهیه گزارش متنی و نمایش نمودار با Ollama. اتصال پایگاه داده فقط‌خواندنی است.</p>
-<section class="card"><h2>وضعیت محیط</h2><button id="health">بررسی Ollama و سخت‌افزار</button><div id="healthResult" class="muted"></div></section>
+<section class="card"><h2>وضعیت محیط</h2><div class="actions"><button id="health">بررسی Ollama و سخت‌افزار</button><button id="refreshAll" class="secondary">بارگذاری مجدد وضعیت و تنظیمات</button></div><div id="healthResult" class="muted">در حال دریافت وضعیت سیستم و Ollama...</div></section>
 <section class="card"><h2>مدیریت چند منبع SQL Server</h2>
 <p class="muted">اطلاعات اتصال هر منبع جداگانه ثبت می‌شود؛ رمز عبور فقط در مخزن امن سیستم‌عامل ذخیره می‌شود.</p>
 <div class="grid">
@@ -54,7 +54,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 <div><label>حداکثر ردیف خروجی</label><input id="sql_max_rows" type="number" value="500"></div>
 <div><label><input id="encrypt" type="checkbox" checked> رمزنگاری اتصال (Encrypt)</label><label><input id="trust_server_certificate" type="checkbox"> اعتماد به گواهی سرور</label></div>
 </div>
-<div class="actions"><button id="saveSettings">ذخیره تنظیمات</button><button id="deleteSettings" class="danger">حذف تنظیمات و رمز ذخیره‌شده</button></div>
+<div class="actions"><button id="loadSettings" class="secondary">بارگذاری تنظیمات ذخیره‌شده</button><button id="saveSettings">ذخیره تنظیمات</button><button id="deleteSettings" class="danger">حذف تنظیمات و رمز ذخیره‌شده</button></div>
 <div id="settingsResult" class="muted"></div>
 <div class="actions"><button id="scan">بارگذاری ایندکس محلی / اسکن اولیه</button><button id="rebuildIndex" class="secondary">بازسازی کامل ایندکس و استنتاج مجدد</button></div><p class="muted">در حالت عادی از ایندکس ذخیره‌شده استفاده می‌شود. بازسازی کامل فقط با فرمان دستی انجام می‌شود.</p><div id="scanResult"></div>
 </section>
@@ -132,7 +132,7 @@ async function runScanJob(startPath,targetId,body){
 async function api(path,body,method){const r=await fetch(path,{method:method||(body?'POST':'GET'),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const raw=await r.text();let data;try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||('پاسخ غیر JSON از سرور (HTTP '+r.status+')')}}if(!r.ok)throw Error(data.detail||data.message||('خطای درخواست (HTTP '+r.status+')'));return data}
 function credentials(){return {host:$('host').value,port:Number($('port').value),database:$('database').value,username:$('username').value,password:$('password').value||null,driver:$('driver').value}}
 function settingsPayload(){const v={...credentials()};delete v.password;for(const id of ['model','ollama_base_url','ollama_timeout_seconds','sql_query_timeout_seconds','sql_max_rows'])v[id]=id==='model'?$(id).value:Number($(id).value)||$(id).value;v.encrypt=$('encrypt').checked;v.trust_server_certificate=$('trust_server_certificate').checked;v.password=$('password').value||null;return v}
-async function loadSettings(){try{const s=await api('/api/settings');for(const id of fields)if(s[id]!==undefined&&s[id]!==null)$(id).value=s[id];$('encrypt').checked=s.encrypt!==false;$('trust_server_certificate').checked=!!s.trust_server_certificate;$('settingsResult').textContent=s.has_password?'رمز عبور در مخزن امن سیستم‌عامل ذخیره شده است.':'رمز عبوری ذخیره نشده است.'}catch(e){$('settingsResult').textContent=e.message}}
+async function loadSettings(){$('settingsResult').textContent='در حال بارگذاری تنظیمات ذخیره‌شده...';try{const s=await api('/api/settings');for(const id of fields)if(s[id]!==undefined&&s[id]!==null)$(id).value=s[id];$('encrypt').checked=s.encrypt!==false;$('trust_server_certificate').checked=!!s.trust_server_certificate;$('settingsResult').textContent='تنظیمات اتصال بارگذاری شد.'+(s.has_password?' رمز عبور در مخزن امن سیستم‌عامل موجود است.':' رمز عبوری ذخیره نشده است.');return s}catch(e){$('settingsResult').textContent='بارگذاری تنظیمات ناموفق بود: '+e.message;throw e}}
 function drawChart(spec,rows){
 $('chart').innerHTML='';
 if(!spec||!rows?.length)return;
@@ -193,12 +193,13 @@ async function loadSavedScan(){
   p.textContent='ساختار و پروفایل ذخیره‌شده همین منبع بارگذاری شد؛ برای استفاده نیازی به اسکن مجدد نیست.';
   $(target).prepend(p);
  }catch(e){
-  if(source||!String(e.message).includes('404'))$(target).textContent='بارگذاری ساختار ذخیره‌شده ناموفق بود: '+e.message;
+  $(target).textContent=String(e.message).includes('404')?'هنوز اسکن تکمیل‌شده‌ای برای این اتصال ذخیره نشده است؛ تنظیمات اتصال و وضعیت محیط مستقل از اسکن قابل مشاهده‌اند.':'بارگذاری ساختار ذخیره‌شده ناموفق بود: '+e.message;
  }
 }
 async function refreshHealth(){
+ $('healthResult').textContent='در حال دریافت وضعیت Ollama و مشخصات سخت‌افزار...';
  try{
-  const h=await api('/api/health'),models=h.ollama.models||[];
+  const h=await api('/api/health'),models=h.ollama?.models||[];
   const configured=$('model').value,selected=h.selected_model||h.recommended_model||configured;
   $('model').innerHTML='';
   if(models.length){
@@ -210,9 +211,11 @@ async function refreshHealth(){
    $('model').add(new Option(label,configured||''));
   }
   renderEnvironmentStatus(h);
- }catch(e){$('healthResult').textContent=e.message}
+  const note=document.createElement('p');note.className='muted';note.textContent='وضعیت محیط با موفقیت دریافت شد.'; $('healthResult').append(note);
+ }catch(e){$('healthResult').textContent='دریافت وضعیت محیط ناموفق بود: '+e.message}
 }
 $('health').onclick=refreshHealth;
+$('loadSettings').onclick=()=>loadSettings().catch(()=>{});
 let registeredSources=[];
 async function refreshSources(){
  try{
@@ -503,7 +506,9 @@ $('saveBusinessFormula').onclick=async()=>{try{const identity=semanticSourceIden
 $('loadBusinessFormulas').onclick=async()=>{try{const identity=semanticSourceIdentity(),q=new URLSearchParams({host:identity.host,port:String(identity.port),database:identity.database});const r=await api('/api/database/business-formulas?'+q.toString());const lines=r.formulas.map(x=>x.schema_name+'.'+x.table_name+' | '+x.formula_name+' = '+x.expression+' | v'+x.version);$('businessFormulaResult').textContent=lines.length?lines.join('\n'):'فرمول تأییدشده‌ای برای ساختار فعلی وجود ندارد.'}catch(e){$('businessFormulaResult').textContent=e.message}};
 $('loadBusinessRuleCandidates').onclick=async()=>{const out=$('businessRuleCandidateResult');out.textContent='در حال دریافت فرضیه‌ها...';try{const identity=semanticSourceIdentity(),q=new URLSearchParams({host:identity.host,port:String(identity.port),database:identity.database});const r=await api('/api/database/business-rules/candidates?'+q.toString());out.replaceChildren();if(!r.candidates.length){out.textContent='فرضیه تأییدنشده یا قاعده تأییدشده‌ای برای ساختار فعلی وجود ندارد.';return}for(const item of r.candidates){const card=document.createElement('div'),title=document.createElement('strong'),pre=document.createElement('pre'),meta=document.createElement('p');card.className='scan-section';title.textContent=item.candidate_name+' | '+item.schema_name+'.'+item.table_name+' | نسخه '+item.version+' | '+item.status;pre.textContent=JSON.stringify({definition:item.definition,evidence:item.evidence},null,2);meta.textContent='وضعیت: '+item.status+' — این قاعده به‌تنهایی قابل اجرا نیست.';card.append(title,meta,pre);if(item.status==='candidate'){const approve=document.createElement('button');approve.textContent='تأیید قاعده';approve.onclick=async()=>{try{await api('/api/database/business-rules/candidates/'+item.id+'/approve',{...identity,approved_by:'user'});meta.textContent='قاعده تأیید شد؛ وضعیت اجرا همچنان نیازمند اعتبارسنجی SQL است.';approve.disabled=true;await $('loadBusinessRuleCandidates').click()}catch(e){meta.textContent=e.message}};card.append(approve)}out.append(card)}}catch(e){out.textContent=e.message}};
 $('source_select').addEventListener('change',()=>{$('loadSemanticCorrections').click();$('loadBusinessFormulas').click();$('loadBusinessRuleCandidates').click();loadSavedScan()});
-async function initialize(){await loadSettings();await Promise.all([refreshHealth(),refreshSources()]);await loadSavedScan()}
+async function refreshAll(){try{await loadSettings()}catch{}await Promise.all([refreshHealth(),refreshSources()]);await loadSavedScan()}
+$('refreshAll').onclick=refreshAll;
+async function initialize(){await refreshAll()}
 $('model').addEventListener('change',async()=>{if(!$('model').value)return;try{await api('/api/settings',settingsPayload(),'PUT');$('settingsResult').textContent='مدل انتخاب‌شده ذخیره شد.'}catch(e){$('settingsResult').textContent=e.message}});
 initialize();
 </script></body></html>
