@@ -1,5 +1,6 @@
 """Durable scan-job state for local and service deployments."""
 import json
+import logging
 import sqlite3
 import threading
 import time
@@ -8,11 +9,14 @@ from pathlib import Path
 from typing import Any
 
 
+logger = logging.getLogger(__name__)
+
+
 class ScanJobStore:
     ACTIVE = {"queued", "running"}
 
-    def __init__(self, database_path: str | Path):
-        self.path = Path(database_path)
+    def __init__(self, database_path: str | Path, legacy_path: str | Path | None = None):
+        self.path = Path(database_path).expanduser().resolve()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         with self._connect() as connection:
@@ -31,6 +35,113 @@ class ScanJobStore:
             connection.execute(
                 "CREATE INDEX IF NOT EXISTS ix_scan_jobs_source_status "
                 "ON scan_jobs(source_key, status)"
+            )
+        if legacy_path is not None:
+            self._copy_legacy_jobs(Path(legacy_path))
+
+    def _copy_legacy_jobs(self, legacy_path: Path) -> None:
+        """Copy the former knowledge.sqlite3 scan history without changing its source."""
+        try:
+            source = legacy_path.expanduser().resolve()
+            if source == self.path or not source.is_file():
+                return
+            with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=10) as legacy:
+                exists = legacy.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_jobs'"
+                ).fetchone()
+                if not exists:
+                    return
+                columns = {
+                    row[1] for row in legacy.execute("PRAGMA table_info(scan_jobs)").fetchall()
+                }
+                if not {"job_id", "payload", "updated"}.issubset(columns):
+                    logger.info("Legacy scan history schema is not the former payload format; no copy was needed.")
+                    return
+                rows = legacy.execute(
+                    "SELECT job_id, payload, updated FROM scan_jobs ORDER BY updated, job_id"
+                ).fetchall()
+
+            migrated = []
+            for job_id, raw_payload, raw_updated in rows:
+                try:
+                    payload = json.loads(raw_payload)
+                except (TypeError, ValueError):
+                    logger.warning("Skipped one malformed legacy scan record; source database was left untouched.")
+                    continue
+                if not isinstance(payload, dict):
+                    continue
+
+                now = time.time()
+                try:
+                    updated = float(raw_updated)
+                except (TypeError, ValueError):
+                    updated = now
+                try:
+                    created = float(payload.get("created_at") or updated)
+                except (TypeError, ValueError):
+                    created = updated
+
+                source = payload.get("source") or payload.get("connection") or {}
+                host = str(source.get("host") or payload.get("host") or "").strip().casefold()
+                database = str(source.get("database") or payload.get("database") or "").strip().casefold()
+                port = source.get("port") or payload.get("port") or 1433
+                source_key = str(
+                    payload.get("source_key")
+                    or (f"{host}:{port}/{database}" if host and database else f"legacy:{job_id}")
+                )
+
+                old_status = str(payload.get("status") or "interrupted").casefold()
+                has_resumable_task = (
+                    isinstance(payload.get("task_type"), str)
+                    and isinstance(payload.get("task_payload"), dict)
+                )
+                if old_status in {"succeeded", "completed"}:
+                    status = "succeeded"
+                elif old_status == "failed":
+                    status = "failed"
+                elif old_status == "cancelled":
+                    status = "cancelled"
+                elif has_resumable_task:
+                    status = "queued"
+                else:
+                    # Historical progress rows are retained, but cannot be replayed as
+                    # worker tasks because they contain no serializable task definition.
+                    status = "failed"
+                    payload["error"] = payload.get("error") or (
+                        "وضعیت اسکن قدیمی بازیابی شد؛ برای ادامه از checkpointهای ذخیره‌شده، "
+                        "یک اسکن جدید اجرا کنید."
+                    )
+                    payload["error_type"] = payload.get("error_type") or "LegacyScanState"
+
+                payload.update({
+                    "job_id": str(job_id),
+                    "source_key": source_key,
+                    "status": status,
+                    "stage": payload.get("stage") or ("resuming" if status == "queued" else "interrupted"),
+                    "created_at": created,
+                    "updated": updated,
+                    "updated_at": updated,
+                    "checked_tables": payload.get("checked_tables") or [],
+                    "remaining_tables": payload.get("remaining_tables") or [],
+                    "events": payload.get("events") or [],
+                })
+                migrated.append((
+                    str(job_id), source_key, status, self._encode(payload), created, updated,
+                ))
+
+            if migrated:
+                with self._lock, self._connect() as connection:
+                    connection.executemany(
+                        "INSERT OR IGNORE INTO scan_jobs "
+                        "(job_id, source_key, status, payload_json, created_at, updated_at) "
+                        "VALUES (?, ?, ?, ?, ?, ?)",
+                        migrated,
+                    )
+                logger.info("Copied %s legacy scan record(s) into %s.", len(migrated), self.path.name)
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning(
+                "Legacy scan history could not be copied (%s); source database was left untouched.",
+                type(exc).__name__,
             )
 
     @contextmanager
