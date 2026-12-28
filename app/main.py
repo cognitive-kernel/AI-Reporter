@@ -397,8 +397,10 @@ def _start_scan_job(runner):
             "checked_table_count": 0, "remaining_table_count": 0,
             "total_tables": 0, "events": [], "updated": __import__("time").time(),
         }
+    # A running scan must not be abandoned during normal interpreter shutdown.
+    # The durable job record still marks work interrupted after an abrupt OS/process kill.
     threading.Thread(
-        target=_run_scan_job, args=(job_id, runner), daemon=True,
+        target=_run_scan_job, args=(job_id, runner), daemon=False,
         name="ai-reporter-scan-" + job_id[:8],
     ).start()
     return {"job_id": job_id, "status": "queued"}
