@@ -82,13 +82,12 @@ py -3.11 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -e ".[dev]"
 Copy-Item .env.example .env
-# اجرای پایدار در Windows
 .\scripts\start-server.ps1
+```
 
-# بررسی وضعیت
+بررسی وضعیت و توقف سرور:
+```powershell
 .\scripts\status-server.ps1
-
-# توقف کنترل‌شده
 .\scripts\stop-server.ps1
 ```
 
