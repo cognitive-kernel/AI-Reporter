@@ -48,11 +48,21 @@ class SettingsStore:
             return
         with self._connect() as db:
             current = db.execute(
-                "SELECT 1 FROM preferences WHERE id=1"
+                "SELECT payload FROM preferences WHERE id=1"
             ).fetchone()
-            if current is None:
+            restore = current is None
+            if current is not None:
+                try:
+                    current_values = json.loads(current[0])
+                except (TypeError, ValueError):
+                    return
+                # A first-run empty placeholder must not block recovery of the
+                # user's previous preferences from knowledge.sqlite3.
+                restore = isinstance(current_values, dict) and not current_values
+            if restore:
                 db.execute(
-                    "INSERT INTO preferences(id, payload) VALUES(1, ?)",
+                    "INSERT INTO preferences(id, payload) VALUES(1, ?) "
+                    "ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
                     (row[0],),
                 )
 
