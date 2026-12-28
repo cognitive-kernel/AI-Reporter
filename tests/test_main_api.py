@@ -22,6 +22,10 @@ def test_home_serves_local_ui(client):
     assert "بررسی فرضیه‌های قواعد تجاری" in response.text
     assert "پروفایل و شناخت معنایی" in response.text
     assert "/api/database/profile" in response.text
+    assert 'id="refreshAll"' in response.text
+    assert 'id="loadSettings"' in response.text
+    assert "async function refreshAll()" in response.text
+    assert "در حال دریافت وضعیت سیستم و Ollama" in response.text
 
 
 def test_knowledge_requires_a_completed_scan(client):
