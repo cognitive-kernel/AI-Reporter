@@ -6,8 +6,17 @@ from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_file=PROJECT_ROOT / ".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
+        validate_default=True,
+    )
     app_host: str = "127.0.0.1"
     app_port: int = Field(default=8765, ge=1, le=65535)
     app_api_token: str = Field(default="", repr=False)
@@ -37,6 +46,30 @@ class Settings(BaseSettings):
     sql_encrypt: bool = True
     sql_trust_server_certificate: bool = False
     knowledge_db_path: Path = Path(__file__).resolve().parents[2] / "data" / "knowledge.sqlite3"
+
+    @field_validator("knowledge_db_path", mode="after")
+    @classmethod
+    def resolve_knowledge_db_path(cls, value: Path) -> Path:
+        """Keep relative storage paths stable when launched outside the project root."""
+        value = value.expanduser()
+        if value.is_absolute():
+            return value.resolve()
+        working_directory_path = value.resolve()
+        project_path = (PROJECT_ROOT / value).resolve()
+        if working_directory_path.exists():
+            return working_directory_path
+        return project_path
+
+    @field_validator("credential_vault_path", mode="after")
+    @classmethod
+    def resolve_credential_vault_path(cls, value: Path) -> Path:
+        value = value.expanduser()
+        if value.is_absolute():
+            return value.resolve()
+        working_directory_path = value.resolve()
+        if working_directory_path.exists():
+            return working_directory_path
+        return (PROJECT_ROOT / value).resolve()
 
     @field_validator("app_api_token")
     @classmethod
