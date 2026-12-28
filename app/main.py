@@ -44,7 +44,10 @@ CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
 
 # Scan progress is thread-local; job state is durable across server restarts.
 _scan_context = threading.local()
-_scan_jobs = ScanJobStore(settings.knowledge_db_path.with_name("scan_jobs.sqlite3"))
+_scan_jobs = ScanJobStore(
+    settings.knowledge_db_path.with_name("scan_jobs.sqlite3"),
+    legacy_path=settings.knowledge_db_path,
+)
 _scan_jobs_lock = threading.Lock()
 
 
@@ -912,8 +915,51 @@ def favicon():
     return FileResponse(icon_path, media_type="image/x-icon")
 
 
+def _restore_legacy_source_profile():
+    """Restore the former single-connection settings into the new source registry."""
+    profiles = sources.list()
+    if profiles:
+        return
+
+    saved = _saved()
+    host = str(saved.get("host") or "").strip()
+    database = str(saved.get("database") or "").strip()
+    username = str(saved.get("username") or "").strip()
+    if not (host and database and username):
+        return
+
+    try:
+        port = int(saved.get("port") or 1433)
+        profile = {
+            "display_name": str(saved.get("display_name") or f"{host}/{database}"),
+            "host": host,
+            "port": port,
+            "database": database,
+            "username": username,
+            "driver": str(saved.get("driver") or "ODBC Driver 18 for SQL Server"),
+            "encrypt": saved.get("encrypt", True),
+            "trust_server_certificate": saved.get("trust_server_certificate", False),
+        }
+        restored = sources.add(profile, activate=True)
+    except (TypeError, ValueError) as exc:
+        logger.warning("Legacy SQL connection metadata could not be restored (%s)", type(exc).__name__)
+        return
+
+    # The old global keyring entry remains intact. Copy it to the new source-scoped
+    # key only when available; never place a secret in SQLite or logs.
+    try:
+        legacy_password = _password()
+        if legacy_password and not source_credentials.get(restored["source_id"]):
+            source_credentials.set(restored["source_id"], legacy_password)
+    except Exception as exc:
+        logger.warning("Legacy SQL credential could not be copied to the source vault (%s)",
+                       type(exc).__name__)
+    logger.info("Restored legacy SQL connection metadata into the source registry")
+
+
 @app.get("/api/sources")
 def list_sources():
+    _restore_legacy_source_profile()
     return {"sources": sources.list(), "active_source": sources.get_active()}
 
 
