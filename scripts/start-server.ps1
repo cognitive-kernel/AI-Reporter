@@ -14,6 +14,14 @@ $Supervisor = Join-Path $PSScriptRoot "run-server-supervisor.ps1"
 if (-not (Test-Path $Python)) { throw "Python environment not found: $Python" }
 New-Item -ItemType Directory -Force -Path $DataDir, $LogDir | Out-Null
 
+try {
+    $ExistingHealth = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
+    if ($ExistingHealth.PSObject.Properties.Name -contains "ollama") {
+        Write-Output "AI-Reporter is already responding on port $Port. Stop the existing manually-started process before enabling supervision."
+        exit 0
+    }
+} catch {}
+
 if (Test-Path $PidFile) {
     $ExistingPid = 0
     [void][int]::TryParse((Get-Content $PidFile -Raw).Trim(), [ref]$ExistingPid)
