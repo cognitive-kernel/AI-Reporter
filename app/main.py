@@ -27,6 +27,7 @@ from app.knowledge import KnowledgeStore
 from app.ollama import OllamaClient
 from app.services.assistant import AssistantError, DatabaseAssistant
 from app.settings_store import SettingsStore
+from app.scan_jobs import ScanJobStore
 from app.sqlserver import SqlServerCredentials, SqlServerError, connect, inspect_database
 
 logger = logging.getLogger("ai_reporter")
@@ -41,9 +42,9 @@ STATIC_DIR = Path(__file__).parent / "static"
 
 CREDENTIAL_SERVICE = "AI-Reporter/SQLServer"
 
-# Scan jobs and progress are intentionally process-local and are never persisted.
+# Scan progress is thread-local; job state is durable across server restarts.
 _scan_context = threading.local()
-_scan_jobs = {}
+_scan_jobs = ScanJobStore(settings.knowledge_db_path.with_name("scan_jobs.sqlite3"))
 _scan_jobs_lock = threading.Lock()
 
 
@@ -349,6 +350,7 @@ def _update_scan_job(job_id, event):
         job["checked_table_count"] = len(job.get("checked_tables", []))
         job["remaining_table_count"] = len(job.get("remaining_tables", []))
         job["updated"] = __import__("time").time()
+        _scan_jobs.save(job_id, job)
 
 
 def _run_scan_job(job_id, runner):
@@ -364,6 +366,7 @@ def _run_scan_job(job_id, runner):
                     "status": "completed", "stage": "completed",
                     "result": result, "error": None,
                 })
+                _scan_jobs.save(job_id, _scan_jobs[job_id])
     except Exception as exc:
         detail = getattr(exc, "detail", None)
         with _scan_jobs_lock:
@@ -372,6 +375,7 @@ def _run_scan_job(job_id, runner):
                     "status": "failed", "stage": "failed",
                     "error": str(detail or exc), "error_type": type(exc).__name__,
                 })
+                _scan_jobs.save(job_id, _scan_jobs[job_id])
     finally:
         _scan_context.progress_callback = None
 
@@ -386,6 +390,7 @@ def _start_scan_job(runner):
         ]
         for key in completed[:-8]:
             _scan_jobs.pop(key, None)
+        _scan_jobs.prune(keep=100)
         _scan_jobs[job_id] = {
             "job_id": job_id, "status": "queued", "stage": "queued",
             "checked_tables": [], "remaining_tables": [],
