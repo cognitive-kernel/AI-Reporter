@@ -250,7 +250,11 @@ ollama = build_ollama_provider(
     settings.llm_retry_attempts,
 )
 store = KnowledgeStore(settings.knowledge_db_path)
-scan_jobs = ScanJobService(settings.knowledge_db_path, timeout_seconds=settings.scan_job_timeout_seconds)
+scan_jobs = ScanJobService(
+    settings.knowledge_db_path.with_name("scan_jobs.sqlite3"),
+    timeout_seconds=settings.scan_job_timeout_seconds,
+    legacy_path=settings.knowledge_db_path,
+)
 preferences = SettingsStore(settings.knowledge_db_path)
 sources = SourceRegistry(settings.knowledge_db_path)
 source_credentials = CredentialStore(
