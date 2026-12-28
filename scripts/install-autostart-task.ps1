@@ -18,7 +18,21 @@ $Principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -
 $Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "Starts and supervises the local AI-Reporter server for the signed-in user." -Force | Out-Null
-Start-ScheduledTask -TaskName $TaskName
-Write-Output "Scheduled task $TaskName installed and started for $UserId."
+
+$PidFile = Join-Path $ProjectRoot "data\ai-reporter-$Port.pid"
+$ExistingPid = 0
+if (Test-Path $PidFile) {
+    [void][int]::TryParse((Get-Content $PidFile -Raw).Trim(), [ref]$ExistingPid)
+}
+$Existing = if ($ExistingPid -gt 0) {
+    Get-CimInstance Win32_Process -Filter "ProcessId = $ExistingPid" -ErrorAction SilentlyContinue
+} else { $null }
+
+if (-not ($Existing -and $Existing.CommandLine -match "run-server-supervisor\.ps1")) {
+    Start-ScheduledTask -TaskName $TaskName
+    Write-Output "Scheduled task $TaskName installed and started for $UserId."
+} else {
+    Write-Output "Scheduled task $TaskName installed. The existing supervisor is already running; the task will start it at the next logon."
+}
 Write-Output "It starts at user logon and restarts the server process after unexpected exits."
 Write-Output "Remove with: Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false"
