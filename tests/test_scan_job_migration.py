@@ -77,4 +77,5 @@ def test_legacy_scan_migration_is_idempotent(tmp_path):
     ScanJobStore(target_path, legacy_path=legacy_path)
     ScanJobStore(target_path, legacy_path=legacy_path)
 
-    assert len(ScanJobStore(target_path).list()) == 1
+    with sqlite3.connect(target_path) as database:
+        assert database.execute("SELECT COUNT(*) FROM scan_jobs").fetchone()[0] == 1
