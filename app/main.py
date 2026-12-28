@@ -924,6 +924,12 @@ def _restore_legacy_source_profile():
     if not (host and database and username):
         return
 
+    try:
+        port = int(saved.get("port") or 1433)
+    except (TypeError, ValueError):
+        logger.warning("Legacy SQL connection has an invalid port; it was not restored")
+        return
+
     profiles = sources.list()
     restored = next(
         (
@@ -931,7 +937,7 @@ def _restore_legacy_source_profile():
             if item["host"].casefold() == host.casefold()
             and item["database"].casefold() == database.casefold()
             and item["username"].casefold() == username.casefold()
-            and item["port"] == int(saved.get("port") or 1433)
+            and item["port"] == port
         ),
         None,
     )
@@ -942,7 +948,7 @@ def _restore_legacy_source_profile():
             profile = {
                 "display_name": str(saved.get("display_name") or f"{host}/{database}"),
                 "host": host,
-                "port": int(saved.get("port") or 1433),
+                "port": port,
                 "database": database,
                 "username": username,
                 "driver": str(saved.get("driver") or "ODBC Driver 18 for SQL Server"),
