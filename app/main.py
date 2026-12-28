@@ -917,10 +917,6 @@ def favicon():
 
 def _restore_legacy_source_profile():
     """Restore the former single-connection settings into the new source registry."""
-    profiles = sources.list()
-    if profiles:
-        return
-
     saved = _saved()
     host = str(saved.get("host") or "").strip()
     database = str(saved.get("database") or "").strip()
@@ -928,25 +924,38 @@ def _restore_legacy_source_profile():
     if not (host and database and username):
         return
 
-    try:
-        port = int(saved.get("port") or 1433)
-        profile = {
-            "display_name": str(saved.get("display_name") or f"{host}/{database}"),
-            "host": host,
-            "port": port,
-            "database": database,
-            "username": username,
-            "driver": str(saved.get("driver") or "ODBC Driver 18 for SQL Server"),
-            "encrypt": saved.get("encrypt", True),
-            "trust_server_certificate": saved.get("trust_server_certificate", False),
-        }
-        restored = sources.add(profile, activate=True)
-    except (TypeError, ValueError) as exc:
-        logger.warning("Legacy SQL connection metadata could not be restored (%s)", type(exc).__name__)
-        return
+    profiles = sources.list()
+    restored = next(
+        (
+            item for item in profiles
+            if item["host"].casefold() == host.casefold()
+            and item["database"].casefold() == database.casefold()
+            and item["username"].casefold() == username.casefold()
+            and item["port"] == int(saved.get("port") or 1433)
+        ),
+        None,
+    )
+    if restored is None:
+        if profiles:
+            return
+        try:
+            profile = {
+                "display_name": str(saved.get("display_name") or f"{host}/{database}"),
+                "host": host,
+                "port": int(saved.get("port") or 1433),
+                "database": database,
+                "username": username,
+                "driver": str(saved.get("driver") or "ODBC Driver 18 for SQL Server"),
+                "encrypt": saved.get("encrypt", True),
+                "trust_server_certificate": saved.get("trust_server_certificate", False),
+            }
+            restored = sources.add(profile, activate=True)
+        except (TypeError, ValueError) as exc:
+            logger.warning("Legacy SQL connection metadata could not be restored (%s)", type(exc).__name__)
+            return
 
-    # The old global keyring entry remains intact. Copy it to the new source-scoped
-    # key only when available; never place a secret in SQLite or logs.
+    # The old global keyring entry remains intact. Retry this copy on later reads
+    # if the OS credential vault was temporarily unavailable during first startup.
     try:
         legacy_password = _password()
         if legacy_password and not source_credentials.get(restored["source_id"]):
@@ -954,7 +963,7 @@ def _restore_legacy_source_profile():
     except Exception as exc:
         logger.warning("Legacy SQL credential could not be copied to the source vault (%s)",
                        type(exc).__name__)
-    logger.info("Restored legacy SQL connection metadata into the source registry")
+    logger.info("Legacy SQL connection metadata is available in the source registry")
 
 
 @app.get("/api/sources")
