@@ -1,8 +1,11 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 class Settings(BaseSettings):
@@ -16,7 +19,27 @@ class Settings(BaseSettings):
     sql_max_rows: int = Field(default=500, ge=1, le=10000)
     sql_encrypt: bool = True
     sql_trust_server_certificate: bool = False
-    knowledge_db_path: Path = Path(__file__).resolve().parents[2] / "data" / "knowledge.sqlite3"
+    knowledge_db_path: Path = PROJECT_ROOT / "data" / "knowledge.sqlite3"
+
+    @field_validator("knowledge_db_path", mode="after")
+    @classmethod
+    def resolve_knowledge_db_path(cls, value: Path) -> Path:
+        """Resolve relative storage paths against the repository, not the shell CWD.
+
+        If an existing relative path is found in the current directory but not
+        in the project, keep using it to avoid silently switching to an empty DB.
+        """
+        path = value.expanduser()
+        if path.is_absolute():
+            return path.resolve()
+
+        project_path = (PROJECT_ROOT / path).resolve()
+        working_path = path.resolve()
+        if project_path.exists():
+            return project_path
+        if working_path.exists():
+            return working_path
+        return project_path
 
 
 @lru_cache(maxsize=1)
