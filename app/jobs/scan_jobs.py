@@ -40,12 +40,15 @@ class ScanJobStore:
             self._copy_legacy_jobs(Path(legacy_path))
 
     def _copy_legacy_jobs(self, legacy_path: Path) -> None:
-        """Copy the former knowledge.sqlite3 scan history without changing its source."""
+        """Copy scan history from knowledge.sqlite3 without changing its source."""
         try:
-            source = legacy_path.expanduser().resolve()
-            if source == self.path or not source.is_file():
+            source_path = legacy_path.expanduser().resolve()
+            if source_path == self.path or not source_path.is_file():
                 return
-            with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=10) as legacy:
+
+            with sqlite3.connect(
+                source_path.as_uri() + "?mode=ro", uri=True, timeout=10
+            ) as legacy:
                 exists = legacy.execute(
                     "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_jobs'"
                 ).fetchone()
@@ -57,114 +60,135 @@ class ScanJobStore:
                 modern_columns = {
                     "job_id", "source_key", "status", "payload_json", "created_at", "updated_at",
                 }
+
                 if modern_columns.issubset(columns):
-                    modern_rows = legacy.execute(
+                    rows = legacy.execute(
                         "SELECT job_id, source_key, status, payload_json, created_at, updated_at "
                         "FROM scan_jobs ORDER BY created_at, job_id"
                     ).fetchall()
-                    migrated = []
-                    for job_id, source_key, status, raw_payload, created_at, updated_at in modern_rows:
-                        try:
-                            payload = json.loads(raw_payload)
-                        except (TypeError, ValueError):
-                            logger.warning("Skipped one malformed persisted scan record; source database was left untouched.")
-                            continue
-                        if not isinstance(payload, dict) or not str(source_key or "").strip():
-                            continue
-                        try:
-                            created = float(created_at)
-                            updated = float(updated_at)
-                        except (TypeError, ValueError):
-                            continue
-                        payload.update({
-                            "job_id": str(job_id),
-                            "source_key": str(source_key),
-                            "status": str(status),
-                            "created_at": created,
-                            "updated": updated,
-                            "updated_at": updated,
-                        })
-                        migrated.append((
-                            str(job_id), str(source_key), str(status),
-                            self._encode(payload), created, updated,
-                        ))
+                    schema = "modern"
                 elif {"job_id", "payload", "updated"}.issubset(columns):
                     rows = legacy.execute(
                         "SELECT job_id, payload, updated FROM scan_jobs ORDER BY updated, job_id"
                     ).fetchall()
-                    migrated = None
+                    schema = "legacy"
                 else:
-                    logger.info("Legacy scan history schema is unsupported; source database was left untouched.")
+                    logger.info(
+                        "Legacy scan history schema is unsupported; source database was left untouched."
+                    )
                     return
 
-            if migrated is None:
-                migrated = []
+            migrated = []
+            if schema == "modern":
+                for job_id, source_key, status, raw_payload, created_at, updated_at in rows:
+                    try:
+                        payload = json.loads(raw_payload)
+                        created = float(created_at)
+                        updated = float(updated_at)
+                    except (TypeError, ValueError):
+                        logger.warning(
+                            "Skipped one malformed persisted scan record; source database was left untouched."
+                        )
+                        continue
+                    if not isinstance(payload, dict) or not str(source_key or "").strip():
+                        continue
+                    status = str(status)
+                    if status not in {"queued", "running", "succeeded", "failed", "cancelled", "completed"}:
+                        status = "failed"
+                    payload.update({
+                        "job_id": str(job_id),
+                        "source_key": str(source_key),
+                        "status": status,
+                        "created_at": created,
+                        "updated": updated,
+                        "updated_at": updated,
+                    })
+                    migrated.append((
+                        str(job_id), str(source_key), status,
+                        self._encode(payload), created, updated,
+                    ))
+            else:
                 for job_id, raw_payload, raw_updated in rows:
-                try:
-                    payload = json.loads(raw_payload)
-                except (TypeError, ValueError):
-                    logger.warning("Skipped one malformed legacy scan record; source database was left untouched.")
-                    continue
-                if not isinstance(payload, dict):
-                    continue
+                    try:
+                        payload = json.loads(raw_payload)
+                    except (TypeError, ValueError):
+                        logger.warning(
+                            "Skipped one malformed legacy scan record; source database was left untouched."
+                        )
+                        continue
+                    if not isinstance(payload, dict):
+                        continue
 
-                now = time.time()
-                try:
-                    updated = float(raw_updated)
-                except (TypeError, ValueError):
-                    updated = now
-                try:
-                    created = float(payload.get("created_at") or updated)
-                except (TypeError, ValueError):
-                    created = updated
+                    now = time.time()
+                    try:
+                        updated = float(raw_updated)
+                    except (TypeError, ValueError):
+                        updated = now
+                    try:
+                        created = float(payload.get("created_at") or updated)
+                    except (TypeError, ValueError):
+                        created = updated
 
-                source = payload.get("source") or payload.get("connection") or {}
-                host = str(source.get("host") or payload.get("host") or "").strip().casefold()
-                database = str(source.get("database") or payload.get("database") or "").strip().casefold()
-                port = source.get("port") or payload.get("port") or 1433
-                source_key = str(
-                    payload.get("source_key")
-                    or (f"{host}:{port}/{database}" if host and database else f"legacy:{job_id}")
-                )
-
-                old_status = str(payload.get("status") or "interrupted").casefold()
-                has_resumable_task = (
-                    isinstance(payload.get("task_type"), str)
-                    and isinstance(payload.get("task_payload"), dict)
-                )
-                if old_status in {"succeeded", "completed"}:
-                    status = "succeeded"
-                elif old_status == "failed":
-                    status = "failed"
-                elif old_status == "cancelled":
-                    status = "cancelled"
-                elif has_resumable_task:
-                    status = "queued"
-                else:
-                    # Historical progress rows are retained, but cannot be replayed as
-                    # worker tasks because they contain no serializable task definition.
-                    status = "failed"
-                    payload["error"] = payload.get("error") or (
-                        "وضعیت اسکن قدیمی بازیابی شد؛ برای ادامه از checkpointهای ذخیره‌شده، "
-                        "یک اسکن جدید اجرا کنید."
+                    source_info = payload.get("source") or payload.get("connection") or {}
+                    if not isinstance(source_info, dict):
+                        source_info = {}
+                    host = str(
+                        source_info.get("host") or payload.get("host") or ""
+                    ).strip().casefold()
+                    database = str(
+                        source_info.get("database") or payload.get("database") or ""
+                    ).strip().casefold()
+                    port = source_info.get("port") or payload.get("port") or 1433
+                    source_key = str(
+                        payload.get("source_key")
+                        or (
+                            f"{host}:{port}/{database}"
+                            if host and database else f"legacy:{job_id}"
+                        )
                     )
-                    payload["error_type"] = payload.get("error_type") or "LegacyScanState"
 
-                payload.update({
-                    "job_id": str(job_id),
-                    "source_key": source_key,
-                    "status": status,
-                    "stage": payload.get("stage") or ("resuming" if status == "queued" else "interrupted"),
-                    "created_at": created,
-                    "updated": updated,
-                    "updated_at": updated,
-                    "checked_tables": payload.get("checked_tables") or [],
-                    "remaining_tables": payload.get("remaining_tables") or [],
-                    "events": payload.get("events") or [],
-                })
-                migrated.append((
-                    str(job_id), source_key, status, self._encode(payload), created, updated,
-                ))
+                    old_status = str(payload.get("status") or "interrupted").casefold()
+                    has_resumable_task = (
+                        isinstance(payload.get("task_type"), str)
+                        and isinstance(payload.get("task_payload"), dict)
+                    )
+                    if old_status in {"succeeded", "completed"}:
+                        status = "succeeded"
+                    elif old_status == "failed":
+                        status = "failed"
+                    elif old_status == "cancelled":
+                        status = "cancelled"
+                    elif has_resumable_task:
+                        status = "queued"
+                    else:
+                        status = "failed"
+                        payload["error"] = payload.get("error") or (
+                            "وضعیت اسکن قدیمی بازیابی شد؛ برای ادامه از checkpointهای ذخیره‌شده، "
+                            "یک اسکن جدید اجرا کنید."
+                        )
+                        payload["error_type"] = payload.get("error_type") or "LegacyScanState"
+
+                    checked_tables = payload.get("checked_tables")
+                    remaining_tables = payload.get("remaining_tables")
+                    events = payload.get("events")
+                    payload.update({
+                        "job_id": str(job_id),
+                        "source_key": source_key,
+                        "status": status,
+                        "stage": payload.get("stage") or (
+                            "resuming" if status == "queued" else "interrupted"
+                        ),
+                        "created_at": created,
+                        "updated": updated,
+                        "updated_at": updated,
+                        "checked_tables": checked_tables if isinstance(checked_tables, list) else [],
+                        "remaining_tables": remaining_tables if isinstance(remaining_tables, list) else [],
+                        "events": events if isinstance(events, list) else [],
+                    })
+                    migrated.append((
+                        str(job_id), source_key, status,
+                        self._encode(payload), created, updated,
+                    ))
 
             if migrated:
                 with self._lock, self._connect() as connection:
@@ -174,7 +198,10 @@ class ScanJobStore:
                         "VALUES (?, ?, ?, ?, ?, ?)",
                         migrated,
                     )
-                logger.info("Copied %s legacy scan record(s) into %s.", len(migrated), self.path.name)
+                logger.info(
+                    "Copied %s legacy scan record(s) into %s.",
+                    len(migrated), self.path.name,
+                )
         except (OSError, sqlite3.Error) as exc:
             logger.warning(
                 "Legacy scan history could not be copied (%s); source database was left untouched.",
