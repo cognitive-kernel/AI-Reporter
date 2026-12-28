@@ -5,6 +5,8 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Supervisor = Join-Path $PSScriptRoot "run-server-supervisor.ps1"
 $PowerShell = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $TaskName = "AI-Reporter-$Port"
+$DataDir = Join-Path $ProjectRoot "data"
+$StopFile = Join-Path $DataDir "ai-reporter-$Port.stop"
 $UserId = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
 
 if (-not (Test-Path (Join-Path $ProjectRoot ".venv\Scripts\python.exe"))) {
@@ -15,7 +17,7 @@ $Arguments = '-NoProfile -ExecutionPolicy Bypass -File "' + $Supervisor + '" -Po
 $Action = New-ScheduledTaskAction -Execute $PowerShell -Argument $Arguments -WorkingDirectory $ProjectRoot
 $Trigger = New-ScheduledTaskTrigger -AtLogOn -User $UserId
 $Principal = New-ScheduledTaskPrincipal -UserId $UserId -LogonType Interactive -RunLevel Limited
-$Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
+$Settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -WakeToRun -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 
 Register-ScheduledTask -TaskName $TaskName -Action $Action -Trigger $Trigger -Principal $Principal -Settings $Settings -Description "Starts and supervises the local AI-Reporter server for the signed-in user." -Force | Out-Null
 
@@ -35,6 +37,7 @@ try {
 } catch {}
 
 if (-not ($Existing -and $Existing.CommandLine -match "run-server-supervisor\.ps1") -and -not $ApiAlreadyRunning) {
+    Remove-Item $StopFile -Force -ErrorAction SilentlyContinue
     Start-ScheduledTask -TaskName $TaskName
     Write-Output "Scheduled task $TaskName installed and started for $UserId."
 } elseif ($ApiAlreadyRunning -and -not ($Existing -and $Existing.CommandLine -match "run-server-supervisor\.ps1")) {
