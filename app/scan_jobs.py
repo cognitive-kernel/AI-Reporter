@@ -1,15 +1,18 @@
 """Durable, process-safe persistence for scan job state."""
 import json
+import logging
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
+logger = logging.getLogger(__name__)
+
 
 class ScanJobStore:
     """SQLite-backed mapping compatible with the scan-job API."""
 
-    def __init__(self, path):
+    def __init__(self, path, legacy_path=None):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
@@ -19,12 +22,58 @@ class ScanJobStore:
                 "job_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated REAL NOT NULL)"
             )
             db.execute("CREATE INDEX IF NOT EXISTS idx_scan_jobs_updated ON scan_jobs(updated)")
+        if legacy_path is not None:
+            self._copy_legacy_jobs(Path(legacy_path))
+        with self._connect() as db:
             db.execute(
                 "UPDATE scan_jobs SET payload=json_set(payload,'$.status','interrupted',"
                 "'$.stage','interrupted','$.error',?), updated=? "
                 "WHERE json_extract(payload,'$.status') IN ('queued','running')",
                 ("سرور پیش از تکمیل اسکن متوقف شد؛ برای ادامه، اسکن را دوباره اجرا کنید.", time.time()),
             )
+
+    def _copy_legacy_jobs(self, legacy_path):
+        """Copy compatible legacy jobs; leave the original database and rows untouched."""
+        try:
+            source = legacy_path.expanduser().resolve()
+            target = self.path.expanduser().resolve()
+            if source == target or not source.is_file():
+                return
+            uri = source.as_uri() + "?mode=ro"
+            with sqlite3.connect(uri, uri=True, timeout=10) as legacy:
+                table = legacy.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_jobs'"
+                ).fetchone()
+                if table is None:
+                    return
+                columns = {
+                    row[1] for row in legacy.execute("PRAGMA table_info(scan_jobs)").fetchall()
+                }
+                required = {"job_id", "payload", "updated"}
+                if not required.issubset(columns):
+                    logger.warning("Legacy scan history has an unsupported schema; source data was left untouched")
+                    return
+                rows = legacy.execute(
+                    "SELECT job_id, payload, updated FROM scan_jobs"
+                ).fetchall()
+            valid_rows = []
+            for job_id, payload, updated in rows:
+                try:
+                    json.loads(payload)
+                except (TypeError, ValueError):
+                    logger.warning("Skipped one malformed legacy scan record; source data was left untouched")
+                    continue
+                valid_rows.append((job_id, payload, updated))
+            if valid_rows:
+                with self._connect() as db:
+                    db.executemany(
+                        "INSERT OR IGNORE INTO scan_jobs(job_id,payload,updated) VALUES(?,?,?)",
+                        valid_rows,
+                    )
+                logger.info("Copied %s legacy scan record(s) into the dedicated scan store", len(valid_rows))
+        except (OSError, sqlite3.Error) as exc:
+            logger.warning("Legacy scan history could not be copied (%s); source data was left untouched",
+                           type(exc).__name__)
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=30)
