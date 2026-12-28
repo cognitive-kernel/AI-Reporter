@@ -36,5 +36,19 @@ Start-Sleep -Seconds 2
 if (-not (Get-Process -Id $Process.Id -ErrorAction SilentlyContinue)) {
     throw "AI-Reporter supervisor exited during startup. Check $BootstrapErr"
 }
+$Healthy = $false
+for ($Attempt = 0; $Attempt -lt 15; $Attempt++) {
+    try {
+        $null = Invoke-RestMethod -Uri "http://127.0.0.1:$Port/api/health" -TimeoutSec 2
+        $Healthy = $true
+        break
+    } catch {
+        Start-Sleep -Seconds 1
+    }
+}
+if (-not $Healthy) {
+    Write-Warning "Supervisor is running, but the API did not become healthy within 15 seconds. Check $LogDir\server-$Port.log"
+    exit 2
+}
 Write-Output "AI-Reporter started independently of this PowerShell window. Supervisor PID=$($Process.Id) URL=http://127.0.0.1:$Port"
 Write-Output "The supervisor restarts Uvicorn after an unexpected exit. Logs: $LogDir"
