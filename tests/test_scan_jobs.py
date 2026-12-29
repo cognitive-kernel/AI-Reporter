@@ -99,3 +99,77 @@ def test_legacy_running_scan_is_restored_as_interrupted(tmp_path):
         assert json.loads(db.execute(
             "SELECT payload FROM scan_jobs WHERE job_id='legacy-running'"
         ).fetchone()[0])["status"] == "running"
+
+
+
+def test_existing_modern_scan_database_is_migrated_without_losing_original_rows(tmp_path):
+    import json
+    import sqlite3
+
+    path = tmp_path / "scan_jobs.sqlite3"
+    payload = {
+        "job_id": "modern-job",
+        "source_key": "sql01:1433/reporting",
+        "status": "running",
+        "stage": "table_profiling",
+        "task_type": "registered_source_scan",
+        "task_payload": {"source_id": "source-1"},
+        "checked_tables": ["dbo.Orders"],
+    }
+    with sqlite3.connect(path) as database:
+        database.execute(
+            "CREATE TABLE scan_jobs ("
+            "job_id TEXT PRIMARY KEY, source_key TEXT NOT NULL, status TEXT NOT NULL, "
+            "payload_json TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+        )
+        database.execute(
+            "CREATE INDEX ix_scan_jobs_source_status ON scan_jobs(source_key, status)"
+        )
+        database.execute(
+            "INSERT INTO scan_jobs VALUES (?, ?, ?, ?, ?, ?)",
+            (
+                "modern-job", "sql01:1433/reporting", "running",
+                json.dumps(payload), 1700000000.0, 1700000100.0,
+            ),
+        )
+
+    store = ScanJobStore(path)
+    migrated = store.get("modern-job")
+
+    assert migrated["job_id"] == "modern-job"
+    assert migrated["task_payload"] == {"source_id": "source-1"}
+    assert migrated["checked_tables"] == ["dbo.Orders"]
+    assert migrated["status"] == "interrupted"
+
+    with sqlite3.connect(path) as database:
+        archived = database.execute(
+            "SELECT job_id, source_key, status, payload_json, created_at, updated_at "
+            "FROM scan_jobs_schema_v2_archive WHERE job_id='modern-job'"
+        ).fetchone()
+        current = database.execute(
+            "SELECT job_id, payload, updated FROM scan_jobs WHERE job_id='modern-job'"
+        ).fetchone()
+
+    assert archived == (
+        "modern-job", "sql01:1433/reporting", "running",
+        json.dumps(payload), 1700000000.0, 1700000100.0,
+    )
+    assert current[0] == "modern-job"
+    assert json.loads(current[1])["task_payload"] == {"source_id": "source-1"}
+    assert current[2] == 1700000100.0
+
+
+def test_existing_unknown_scan_database_schema_is_not_modified(tmp_path):
+    import sqlite3
+    import pytest
+
+    path = tmp_path / "scan_jobs.sqlite3"
+    with sqlite3.connect(path) as database:
+        database.execute("CREATE TABLE scan_jobs (id TEXT PRIMARY KEY, details TEXT)")
+
+    with pytest.raises(RuntimeError, match="Unsupported scan_jobs database schema"):
+        ScanJobStore(path)
+
+    with sqlite3.connect(path) as database:
+        columns = {row[1] for row in database.execute("PRAGMA table_info(scan_jobs)")}
+    assert columns == {"id", "details"}
