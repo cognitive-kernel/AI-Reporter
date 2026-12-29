@@ -7,7 +7,6 @@ are never copied into this context.
 from __future__ import annotations
 
 import hashlib
-import json
 from collections import defaultdict, deque
 
 
