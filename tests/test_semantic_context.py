@@ -69,3 +69,4 @@ def test_context_does_not_expose_sampled_values_or_catalog_identifiers():
     rendered = repr(context)
     assert "secret" not in rendered.casefold()
     assert "101" not in rendered
+    assert "secretaliastype" not in rendered.casefold()

@@ -56,19 +56,28 @@ GO
 
 -- This view gives a derived interpretation that is not present in any one table.
 CREATE VIEW lab.vx AS
+WITH activity AS (
+    SELECT k6 AS entity_ref, SUM(k7 * k8) AS signed_activity
+    FROM lab.b29
+    GROUP BY k6
+),
+adjustments AS (
+    SELECT k14 AS opaque_group_ref, SUM(k15) AS adjustment_total
+    FROM lab.d53
+    GROUP BY k14
+)
 SELECT
     a.k1 AS entity_ref,
     a.k2 AS opaque_group_ref,
     a.k3 AS occurred_at,
     c.k12 AS state_label,
-    SUM(b.k7 * b.k8) AS signed_activity,
-    SUM(d.k15) AS adjustment_total,
-    SUM(b.k7 * b.k8) - SUM(d.k15) AS derived_position
+    COALESCE(b.signed_activity, 0) AS signed_activity,
+    COALESCE(d.adjustment_total, 0) AS adjustment_total,
+    COALESCE(b.signed_activity, 0) - COALESCE(d.adjustment_total, 0) AS derived_position
 FROM lab.a17 AS a
-JOIN lab.b29 AS b ON b.k6 = a.k1
+JOIN activity AS b ON b.entity_ref = a.k1
 JOIN lab.c41 AS c ON c.k10 = a.k1
-LEFT JOIN lab.d53 AS d ON d.k14 = a.k2
-GROUP BY a.k1, a.k2, a.k3, c.k12;
+LEFT JOIN adjustments AS d ON d.opaque_group_ref = a.k2;
 GO
 
 -- The consumer procedure applies business rules after reading the stored data.

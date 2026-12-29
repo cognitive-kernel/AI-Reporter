@@ -16,6 +16,23 @@ def _table_weight(table):
     return 1 + min(len(columns), 80) // 4 + min(int(table.get("approximate_row_count") or 0), 1_000_000) // 100_000
 
 
+def _safe_type_family(value):
+    kind = str(value or "").casefold()
+    if kind in {"tinyint", "smallint", "int", "bigint"}:
+        return "integer"
+    if kind in {"decimal", "numeric", "money", "smallmoney", "float", "real"}:
+        return "numeric"
+    if kind in {"date", "datetime", "datetime2", "smalldatetime", "datetimeoffset", "time"}:
+        return "date"
+    if kind in {"char", "nchar", "varchar", "nvarchar", "text", "ntext"}:
+        return "text"
+    if kind == "uniqueidentifier":
+        return "guid"
+    if kind == "bit":
+        return "boolean"
+    return "other"
+
+
 def _table_summary(table):
     columns = []
     for index, column in enumerate(table.get("columns") or [], start=1):
@@ -23,7 +40,7 @@ def _table_summary(table):
             continue
         columns.append({
             "column_ref": f"{table.get('table_id')}:C{index:04d}",
-            "type_family": str(column.get("data_type") or "unknown")[:32],
+            "type_family": _safe_type_family(column.get("data_type")),
             "nonnull_ratio": _ratio(column.get("sample_null_ratio")),
             "distinct_ratio": _ratio(column.get("sample_distinct_ratio")),
             "value_kinds": sorted(
