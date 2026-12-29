@@ -477,7 +477,11 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         (profile.get("data_relationships") or {}).get("relationships", [])
         if isinstance(profile, dict) else []
     )
-    batches = _stable_inference_batches(selected)
+    from app.analysis.semantic_context import build_contextual_inference_batches
+
+    work_units = build_contextual_inference_batches(selected, relationships)
+    batches = [(key, tables) for key, tables, _context in work_units]
+    context_by_key = {key: context for key, _tables, context in work_units}
     empty["available_batch_count"] = len(batches)
     if max_batches is not None:
         batches = batches[:max(1, int(max_batches))]
@@ -491,6 +495,8 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     for batch_index, (batch_key, batch) in enumerate(batches, start=1):
         batch_started_at = time.monotonic()
         projected = _project_batch(batch, relationships, allow_value_terms)
+        contextual_evidence = context_by_key.get(batch_key) or {}
+        projected["relationship_context"] = contextual_evidence
         batch_table_ids = {str(item.get("table_id") or "") for item in batch}
         related_edges = [
             edge for edge in relationships if isinstance(edge, dict)
@@ -500,7 +506,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v4_rejection_diagnostics", "model": model,
+            {"version": "concept-inference-checkpoint-v5_contextual_graph", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
