@@ -17,10 +17,51 @@ class ScanJobStore:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         with self._connect() as db:
+            existing = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='scan_jobs'"
+            ).fetchone()
+            if existing:
+                columns = {
+                    row[1] for row in db.execute("PRAGMA table_info(scan_jobs)").fetchall()
+                }
+                expected = {"job_id", "payload", "updated"}
+                if not expected.issubset(columns):
+                    modern = {
+                        "job_id", "source_key", "status", "payload_json",
+                        "created_at", "updated_at",
+                    }
+                    if not modern.issubset(columns):
+                        raise RuntimeError(
+                            "Unsupported scan_jobs database schema; original table was left untouched."
+                        )
+                    archive = db.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type='table' "
+                        "AND name='scan_jobs_schema_v2_archive'"
+                    ).fetchone()
+                    if archive:
+                        raise RuntimeError(
+                            "Both an incompatible scan_jobs table and its migration archive exist; "
+                            "manual inspection is required to avoid overwriting scan history."
+                        )
+                    # Keep the original table intact as an archive. The conversion below
+                    # copies every serialized job payload into the schema used by this release.
+                    db.execute(
+                        "ALTER TABLE scan_jobs RENAME TO scan_jobs_schema_v2_archive"
+                    )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS scan_jobs ("
                 "job_id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated REAL NOT NULL)"
             )
+            archived = db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='table' "
+                "AND name='scan_jobs_schema_v2_archive'"
+            ).fetchone()
+            if archived:
+                db.execute(
+                    "INSERT OR IGNORE INTO scan_jobs(job_id, payload, updated) "
+                    "SELECT job_id, payload_json, updated_at "
+                    "FROM scan_jobs_schema_v2_archive"
+                )
             db.execute("CREATE INDEX IF NOT EXISTS idx_scan_jobs_updated ON scan_jobs(updated)")
         if legacy_path is not None:
             self._copy_legacy_jobs(Path(legacy_path))
