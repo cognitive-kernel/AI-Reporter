@@ -95,9 +95,24 @@ def build_contextual_inference_batches(
         and edge.get("from_table_id") != edge.get("to_table_id")
     ]
     if not edges:
-        from app.analysis.autonomous_concept_discovery import _stable_inference_batches
+        numeric_groups = defaultdict(list)
+        fallback = []
+        for table in tables:
+            table_id = str(table.get("table_id") or "")
+            if table_id.startswith("T") and table_id[1:].isdigit() and int(table_id[1:]) > 0:
+                number = int(table_id[1:])
+                numeric_groups[(number - 1) // 6].append((number, table_id, table))
+            else:
+                fallback.append((table_id, table))
+        legacy = []
+        for bucket, entries in sorted(numeric_groups.items()):
+            entries.sort(key=lambda item: (item[0], item[1]))
+            legacy.append((f"batch-{bucket:06d}", [item[2] for item in entries]))
+        for table_id, table in sorted(fallback, key=lambda item: item[0]):
+            digest = hashlib.sha256(table_id.encode("utf-8")).hexdigest()
+            legacy.append((f"table-{digest}", [table]))
         return [(key, batch, {"related_tables": [], "relationships": []})
-                for key, batch in _stable_inference_batches(tables)]
+                for key, batch in sorted(legacy, key=lambda item: item[0])]
 
     adjacency = defaultdict(set)
     for edge in edges:
