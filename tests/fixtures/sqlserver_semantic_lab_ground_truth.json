@@ -1,0 +1,58 @@
+{
+  "benchmark_id": "ai-reporter-semantic-lab-v1",
+  "database": "AIReporter_SemanticLab",
+  "version": 1,
+  "categories": {
+    "table_concepts": [
+      "lab.a17:entity_event_header",
+      "lab.b29:signed_activity_detail",
+      "lab.c41:entity_state",
+      "lab.d53:group_adjustment_detail"
+    ],
+    "column_roles": [
+      "lab.a17.k1:entity_id",
+      "lab.a17.k2:group_id",
+      "lab.a17.k3:event_timestamp",
+      "lab.a17.k4:entity_category",
+      "lab.b29.k5:activity_row_id",
+      "lab.b29.k6:entity_reference",
+      "lab.b29.k7:activity_amount",
+      "lab.b29.k8:activity_sign",
+      "lab.c41.k9:state_row_id",
+      "lab.c41.k10:entity_reference",
+      "lab.c41.k11:state_numeric_indicator",
+      "lab.c41.k12:entity_state",
+      "lab.d53.k13:adjustment_row_id",
+      "lab.d53.k14:group_reference",
+      "lab.d53.k15:adjustment_amount"
+    ],
+    "data_relationships": [
+      "lab.b29.k6->lab.a17.k1:entity_activity_one_to_many",
+      "lab.c41.k10->lab.a17.k1:entity_state_one_to_one_in_fixture",
+      "lab.d53.k14->lab.a17.k2:group_adjustment_many_to_one"
+    ],
+    "derived_concepts": [
+      "lab.vx:signed_activity=sum(k7*k8)_grouped_by_k6",
+      "lab.vx:adjustment_total=sum(k15)_grouped_by_k14",
+      "lab.vx:derived_position=signed_activity-adjustment_total"
+    ],
+    "application_rules": [
+      "lab.px:requires_action_when_state_open_and_derived_position_positive",
+      "lab.px:no_action_when_state_closed_or_derived_position_nonpositive",
+      "lab.px:closed_rows_excluded_by_default"
+    ]
+  },
+  "expected_processing_results": [
+    {"entity_ref": 1, "state_label": "OPEN", "signed_activity": "75.00", "adjustment_total": "15.00", "derived_position": "60.00", "processing_result": "REQUIRES_ACTION", "included_by_default": true},
+    {"entity_ref": 2, "state_label": "OPEN", "signed_activity": "80.00", "adjustment_total": "20.00", "derived_position": "60.00", "processing_result": "REQUIRES_ACTION", "included_by_default": true},
+    {"entity_ref": 3, "state_label": "CLOSED", "signed_activity": "30.00", "adjustment_total": "2.00", "derived_position": "28.00", "processing_result": "NO_ACTION", "included_by_default": false},
+    {"entity_ref": 4, "state_label": "OPEN", "signed_activity": "50.00", "adjustment_total": "1.00", "derived_position": "49.00", "processing_result": "REQUIRES_ACTION", "included_by_default": true}
+  ],
+  "ground_truth_notes": [
+    "The four base tables intentionally have no declared foreign keys between them.",
+    "The three data_relationships are semantic join relationships evidenced by the view, not declared database constraints.",
+    "One-to-one cardinality for lab.c41.k10 is true for this fixture's current records only and must not be generalized into a schema guarantee.",
+    "Table and column meanings are benchmark labels authored from the fixture's SQL and processing logic, not labels exposed to the inference model.",
+    "Expected results are derived from the exact inserted fixture rows and the definitions of lab.vx and lab.px."
+  ]
+}
