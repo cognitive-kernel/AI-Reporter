@@ -324,8 +324,11 @@ def test_analyzer_keeps_cte_sources_in_their_own_select_scope():
     outer = next(p for p in module["projections"] if p["alias"] == "CteAmount")
     inner = next(p for p in module["projections"] if p["select_id"] != outer["select_id"])
 
-    assert outer["lineage_status"] == "unresolved"
-    assert outer["source_tables"] == []
+    assert outer["lineage_status"] == "resolved"
+    assert outer["source_tables"] == ["dbo.Invoice"]
+    assert outer["source_columns"][0]["source_name"] == "Invoice"
+    assert outer["source_columns"][0]["column"] == "Amount"
+    assert outer["source_columns"][0]["lineage_via"] == "cte_projection"
     assert inner["lineage_status"] == "resolved"
     assert inner["source_tables"] == ["dbo.Invoice"]
 
