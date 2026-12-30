@@ -814,7 +814,6 @@ def _semantic_map_cache_version(profile_version):
     digest = hashlib.sha256(
         json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()[:12]
-    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
     return f"{SEMANTIC_MAP_VERSION}:{profile_version}:settings-{digest}"
 
 
@@ -880,8 +879,7 @@ def _cached_scan_response(source):
         legacy = store.latest_snapshot_record_for_source(source)
         if legacy:
             from app.analysis.data_profiler import DataProfiler
-            from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
-            legacy_profile = store.get_cached_analysis(
+                legacy_profile = store.get_cached_analysis(
                 legacy["id"], "table_profile", DataProfiler.VERSION
             )
             if legacy_profile is not None:
