@@ -1232,6 +1232,9 @@ def scan_database(request: ConnectionRequest):
                 "business_concept_successful_batch_count": concept_evidence.get("successful_batch_count", 0),
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
+                "data_shape_table_count": (semantic_map.get("data_shape_evidence") or {}).get("table_shape_count", 0),
+                "data_shape_column_role_candidate_count": (semantic_map.get("data_shape_evidence") or {}).get("column_role_candidate_count", 0),
+                "data_shape_table_role_candidate_count": (semantic_map.get("data_shape_evidence") or {}).get("table_role_candidate_count", 0),
                 "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
                 "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
@@ -1664,6 +1667,9 @@ def registered_source_knowledge(source_id: str):
             "data_shape_hypothesis_count": semantic_map.get(
                 "data_shape_hypothesis_count", 0
             ),
+            "data_shape_table_count": (semantic_map.get("data_shape_evidence") or {}).get("table_shape_count", 0),
+            "data_shape_column_role_candidate_count": (semantic_map.get("data_shape_evidence") or {}).get("column_role_candidate_count", 0),
+            "data_shape_table_role_candidate_count": (semantic_map.get("data_shape_evidence") or {}).get("table_role_candidate_count", 0),
             "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
             "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
@@ -1674,6 +1680,8 @@ def registered_source_knowledge(source_id: str):
         "snapshot_id": record["id"],
         "profile_summary": profile_summary,
         "business_concept_evidence": business_concept_evidence,
+        "data_shape_evidence": (semantic_map.get("data_shape_evidence") or {}),
+        "data_relationship_evidence": (semantic_map.get("data_relationship_evidence") or {}),
     }
 
 
