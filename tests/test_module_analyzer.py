@@ -467,6 +467,21 @@ def test_cte_projection_lineage_resolves_physical_join_columns_from_semantic_lab
     }
     assert expected.issubset(normalized)
 
+    derived = next(
+        item for item in module["projections"]
+        if item["alias"] == "derived_position"
+    )
+    derived_sources = {
+        (item.get("source_schema"), item.get("source_name"), item.get("column"))
+        for item in derived["source_columns"]
+    }
+    assert derived["lineage_status"] == "resolved"
+    assert {
+        ("lab", "b29", "k7"),
+        ("lab", "b29", "k8"),
+        ("lab", "d53", "k15"),
+    }.issubset(derived_sources)
+
     identities = {
         "T1": {"schema": "lab", "table": "a17"},
         "T2": {"schema": "lab", "table": "b29"},
