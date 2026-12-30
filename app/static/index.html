@@ -471,7 +471,8 @@ $('rebuildSourceIndex').onclick=async()=>{
 $('saveSettings').onclick=async()=>{try{const r=await api('/api/settings',settingsPayload(),'PUT');$('settingsResult').textContent=r.saved?'تنظیمات عمومی مدل و تحلیل ذخیره شد.':''}catch(e){$('settingsResult').textContent=e.message}};
 function renderSemanticHypotheses(root,evidence){
  const hypotheses=Array.isArray(evidence?.hypotheses)?evidence.hypotheses:[];
- if(!hypotheses.length)return;
+ const hasDiagnostics=Boolean(evidence&&(evidence.status||evidence.errors?.length||evidence.rejected_hypothesis_count));
+ if(!hypotheses.length&&!hasDiagnostics)return;
  const section=document.createElement('div');section.className='scan-section';
  const heading=document.createElement('h3');heading.textContent='فرضیه‌های مفهومی و نقش ستون‌ها';section.append(heading);
  hypotheses.forEach(item=>{
@@ -495,8 +496,21 @@ function renderSemanticHypotheses(root,evidence){
   card.append(status);section.append(card);
  });
  const diagnostics=document.createElement('p');diagnostics.className='muted';
- diagnostics.textContent='جدول‌های بررسی‌شده: '+(evidence.candidate_table_count??'—')+' | بسته‌های موفق: '+(evidence.successful_batch_count??'—')+' از '+(evidence.processed_batch_count??'—')+' | فرضیه‌های ردشده: '+(evidence.rejected_hypothesis_count??0);
- section.append(diagnostics);root.append(section);
+ diagnostics.textContent='وضعیت استنتاج: '+(evidence.status||'نامشخص')+' | جدول‌های بررسی‌شده: '+(evidence.candidate_table_count??'—')+' | بسته‌های موفق: '+(evidence.successful_batch_count??'—')+' از '+(evidence.processed_batch_count??'—')+' | فرضیه‌های خام: '+(evidence.raw_hypothesis_count??0)+' | فرضیه‌های ردشده: '+(evidence.rejected_hypothesis_count??0);
+ section.append(diagnostics);
+ if(Array.isArray(evidence.errors)&&evidence.errors.length){
+  const errorHeading=document.createElement('strong');errorHeading.textContent='خطاهای استنتاج';section.append(errorHeading);
+  const errors=document.createElement('ul');
+  evidence.errors.forEach(value=>{const li=document.createElement('li');li.textContent=String(value);errors.append(li)});
+  section.append(errors);
+ }
+ const rejectionReasons=evidence.rejection_reasons||{};
+ if(Object.keys(rejectionReasons).length){
+  const rejected=document.createElement('p');rejected.className='muted';
+  rejected.textContent='دلایل رد فرضیه‌ها: '+Object.entries(rejectionReasons).map(([key,count])=>key+' ('+count+')').join('، ');
+  section.append(rejected);
+ }
+ root.append(section);
 }
 function renderDataShapeEvidence(parent,evidence,relationshipEvidence){
 const shapes=evidence?.table_shapes||[],relationships=relationshipEvidence?.relationships||[];
