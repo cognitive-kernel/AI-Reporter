@@ -216,3 +216,42 @@ def test_scan_worker_persists_failure(tmp_path, monkeypatch):
     assert job["stage"] == "failed"
     assert job["error"] == "controlled worker failure"
     assert job["error_type"] == "RuntimeError"
+
+
+
+def test_modern_legacy_scan_jobs_are_copied_read_only(tmp_path):
+    import json
+    import sqlite3
+
+    legacy_path = tmp_path / "knowledge.sqlite3"
+    target_path = tmp_path / "scan_jobs.sqlite3"
+    payload = {
+        "job_id": "legacy-modern-1",
+        "source_key": "sql01:1433/reporting",
+        "status": "completed",
+        "stage": "completed",
+        "result": {"snapshot_id": "snapshot-7"},
+    }
+    encoded = json.dumps(payload)
+    with sqlite3.connect(legacy_path) as db:
+        db.execute(
+            "CREATE TABLE scan_jobs ("
+            "job_id TEXT PRIMARY KEY, source_key TEXT NOT NULL, status TEXT NOT NULL, "
+            "payload_json TEXT NOT NULL, created_at REAL NOT NULL, updated_at REAL NOT NULL)"
+        )
+        db.execute(
+            "INSERT INTO scan_jobs VALUES (?, ?, ?, ?, ?, ?)",
+            ("legacy-modern-1", payload["source_key"], "completed", encoded,
+             1700000000.0, 1700000100.0),
+        )
+
+    store = ScanJobStore(target_path, legacy_path=legacy_path)
+
+    assert store.get("legacy-modern-1") == payload
+    with sqlite3.connect(legacy_path) as db:
+        row = db.execute(
+            "SELECT job_id, status, payload_json, updated_at FROM scan_jobs"
+        ).fetchone()
+    assert row == (
+        "legacy-modern-1", "completed", encoded, 1700000100.0,
+    )
