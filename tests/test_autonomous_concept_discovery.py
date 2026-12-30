@@ -414,6 +414,30 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
     assert "ollama_concept_response_truncated_at_token_limit" in retry["message"]
 
 
+def test_qwen3_thinking_can_be_disabled_by_client_setting():
+    class ConfigurableOllama:
+        base_url = "http://127.0.0.1:11434"
+        thinking_enabled = False
+
+        def __init__(self):
+            self.thinking = []
+
+        def chat_with_metadata(self, model, messages, **kwargs):
+            self.thinking.append(kwargs.get("think"))
+            return {
+                "content": json.dumps({"hypotheses": []}),
+                "done_reason": "stop",
+                "prompt_eval_count": 100,
+                "eval_count": 20,
+            }
+
+    client = ConfigurableOllama()
+    result = discover_open_vocabulary_concepts(_profile(), client, "qwen3:8b")
+
+    assert result["status"] == "completed_no_hypotheses"
+    assert client.thinking == [False]
+
+
 def test_semantic_inference_batches_are_stable_when_tables_are_added_or_deleted():
     original = [{"table_id": f"T{index:05d}"} for index in range(1, 14)]
     original_batches = _stable_inference_batches(original)
