@@ -145,3 +145,8 @@ CTE lineage preserves multiple physical inputs for derived expressions as well a
 ## Data-quality evidence in query planning
 
 The bounded data-quality profile is now passed to both question routing and SQL generation for the currently selected table candidates. It contains sample sizes, assessment scope, quality signal codes and conservative normalization guidance, but no raw cell values. The model is instructed not to treat a sample warning as proof of invalid records, silently discard rows, impute missing values, or rewrite values. Text-to-number/date conversions must be validated over the full relevant query scope and disclose unconverted counts. Empty strings, mixed formats, NULLs and candidate keys remain explicit uncertainties until validated.
+
+
+## Relationship-topology table-role inference
+
+The data-shape layer now combines name-independent column statistics with only independently validated data relationships. It can propose generic connected entity/event-header, categorized detail, state/status detail, and numeric adjustment detail shapes when their column-role patterns and relationship degree agree. These remain low-confidence structural candidates; they do not assign a business domain, prove record correctness, or become executable business rules. Unverified overlap-only edges are excluded from this inference.
