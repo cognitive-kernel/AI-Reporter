@@ -155,3 +155,12 @@ The data-shape layer now combines name-independent column statistics with only i
 ## Retry of empty model inference with independent evidence
 
 A syntactically valid empty hypothesis list is not automatically treated as sufficient analysis when the current batch also contains independent relationship or SQL-logic evidence. The scan makes one bounded second inference request that explicitly re-examines relationship direction, cardinality, CTE/projection lineage and application operations. It still permits an empty result when the evidence cannot support a defensible interpretation; it does not force a business label. The checkpoint fingerprint is versioned so older empty results are recomputed once under this behavior. Batches without independent context retain the single-call path.
+
+
+## SQL-logic-first inference and cache invalidation
+
+A semantic-map version change is required whenever inference behavior changes; changing only the inner inference checkpoint fingerprint is insufficient because a persisted semantic map can be reused before the model is called. The current version invalidates the previous semantic-map cache and inference checkpoints.
+
+The model prompt now directs the local analyst to trace JOIN keys through CTEs, aggregate/grouping inputs, arithmetic signs, CASE branches, and filters back to physical columns before proposing table concepts and column roles. Opaque identifiers or low confidence alone are not reasons to omit an evidence-backed low-confidence hypothesis. The model must still leave unsupported tables unresolved and may not invent business facts.
+
+A full scan that successfully calls the model but receives no acceptable hypotheses is reported as `completed_no_hypotheses`, not `completed`. This distinguishes successful execution from successful semantic discovery. The UI also reports the count of batches that returned no hypotheses.
