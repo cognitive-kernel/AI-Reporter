@@ -173,6 +173,61 @@ class DatabaseAssistant:
         } for item in corrections]
 
     @staticmethod
+    def _data_quality_context(semantic_map, candidate_ids=None, max_tables=20, max_columns=24):
+        """Expose bounded sample-quality findings without raw values."""
+        semantic_map = semantic_map if isinstance(semantic_map, dict) else {}
+        evidence = semantic_map.get("data_quality_evidence") or {}
+        allowed = (
+            {str(value) for value in candidate_ids if value}
+            if candidate_ids is not None else None
+        )
+        tables = []
+        for table in evidence.get("tables", []):
+            if not isinstance(table, dict):
+                continue
+            table_id = str(table.get("table_id") or "")
+            if allowed is not None and table_id not in allowed:
+                continue
+            columns = []
+            for column in table.get("columns", [])[:max(1, int(max_columns))]:
+                if not isinstance(column, dict):
+                    continue
+                columns.append({
+                    key: column.get(key) for key in (
+                        "column", "data_type", "sample_size", "sample_source",
+                        "assessment_status", "minimum_required_sample_size",
+                        "sample_covers_estimated_table", "assessment_scope",
+                        "null_ratio", "distinct_ratio",
+                    ) if key in column
+                } | {
+                    "signals": [
+                        {
+                            key: signal.get(key) for key in (
+                                "code", "severity", "observed_ratio",
+                                "observed_distinct_count", "message",
+                            ) if key in signal
+                        }
+                        for signal in column.get("signals", [])[:8]
+                        if isinstance(signal, dict)
+                    ],
+                })
+            tables.append({
+                "table_id": table_id,
+                "sample_size": table.get("sample_size"),
+                "columns": columns,
+            })
+            if len(tables) >= max(1, min(int(max_tables), 20)):
+                break
+        return {
+            "method": evidence.get("method"),
+            "status": evidence.get("status", "not_available"),
+            "summary": evidence.get("summary") or {},
+            "tables": tables,
+            "interpretation": evidence.get("interpretation"),
+            "raw_values_disclosed": False,
+        }
+
+    @staticmethod
     def _relevant_static_module_evidence(profile_candidates, snapshot, limit=12):
         """Expose bounded SQL module AST evidence to ordinary question planning."""
         candidates = set()
@@ -528,6 +583,9 @@ class DatabaseAssistant:
                                 ) if item.get(key) is not None
                             })
                     semantic_map_context = {
+                        "data_quality": self._data_quality_context(
+                            semantic_map, candidate_ids,
+                        ),
                         "summary": {
                             "table_count": semantic_map.get("table_count", 0),
                             "relationship_count": semantic_map.get("data_relationship_count", 0),
@@ -885,6 +943,9 @@ class DatabaseAssistant:
                 structural_evidence = semantic_map.get("structural_role_evidence") or {}
                 shape_evidence = semantic_map.get("data_shape_evidence") or {}
                 lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {}
+                context_payload["data_quality_evidence"] = (
+                    self._data_quality_context(semantic_map, candidate_ids)
+                )
                 context_payload["semantic_map_summary"] = {
                     "version": semantic_map_version,
                     "table_count": semantic_map.get("table_count", 0),
@@ -1089,7 +1150,13 @@ class DatabaseAssistant:
                 "Compare their evidence with the actual candidate profiles and relationship paths; do not copy a "
                 "role label as the answer without independent support. " 
                 "Use it to identify likely business tables and measure columns. Treat sampled-value links as "
-                "probabilistic evidence, not declared foreign keys. When names do not match, use "
+                "probabilistic evidence, not declared foreign keys. Treat data_quality_evidence as "
+                "sample-based investigation signals, not proof of invalid records. Never silently "
+                "drop rows or rewrite values because of a sample warning. If a text-to-number or "
+                "text-to-date conversion is needed, validate conversion coverage over the full "
+                "relevant scope and report invalid/unconverted counts; do not hide them with a "
+                "WHERE filter. When evidence is insufficient, disclose the limitation or clarify. "
+                "When names do not match, use "
                 "structural profile evidence and sampled links; never choose arbitrary first tables. "
                 "Apply user-confirmed semantic corrections only to the exact database objects they identify. "
                 "user_approved_business_rules contains explicit owner-approved DSL definitions scoped to this exact schema fingerprint. "
