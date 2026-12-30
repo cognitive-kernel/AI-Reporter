@@ -108,13 +108,16 @@ def test_distinguishes_assessed_clean_sample_from_insufficient_sample():
                     "sample_distinct_count": 5, "sample_distinct_ratio": 5 / 12,
                     "sample_value_kinds": {"numeric": 12},
                 },
-                {
-                    "column": "not_sampled", "data_type": "nvarchar",
-                    "sample_non_null_count": 0, "sample_null_ratio": 0,
-                    "sample_distinct_count": 0, "sample_distinct_ratio": 0,
-                    "sample_value_kinds": {},
-                },
             ],
+        }, {
+            "table_id": "T5", "schema": "lab", "table": "empty_sample",
+            "sampled_rows": 0,
+            "columns": [{
+                "column": "not_sampled", "data_type": "nvarchar",
+                "sample_non_null_count": 0, "sample_null_ratio": None,
+                "sample_distinct_count": 0, "sample_distinct_ratio": None,
+                "sample_value_kinds": {},
+            }],
         }],
     }
 
@@ -123,7 +126,8 @@ def test_distinguishes_assessed_clean_sample_from_insufficient_sample():
 
     assert result["status"] == "partially_assessed"
     assert columns["observed"]["assessment_status"] == "assessed_no_signal_detected"
-    assert columns["not_sampled"]["assessment_status"] == "no_sample"
+    empty_column = result["tables"][1]["columns"][0]
+    assert empty_column["assessment_status"] == "no_sample"
     assert result["summary"]["assessed_columns"] == 1
     assert result["summary"]["columns_without_detected_signals"] == 1
     assert result["summary"]["columns_without_sample"] == 1
