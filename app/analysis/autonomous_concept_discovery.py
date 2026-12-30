@@ -657,7 +657,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v8_qwen3_reasoning",
+        "method": "scan_time_open_vocabulary_inference_v9_qwen3_reasoning_budget",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -740,7 +740,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v12_qwen3_reasoning", "model": model,
+            {"version": "concept-inference-checkpoint-v13_qwen3_reasoning_budget", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
