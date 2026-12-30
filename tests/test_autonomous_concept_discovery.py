@@ -648,6 +648,14 @@ def test_local_ollama_receives_bounded_catalog_and_redacted_application_logic_co
                     "source_columns": [{"column": "AmountX", "source_table": "SecretLedger"}],
                     "lineage_status": "resolved",
                 }],
+                "logic_evidence": [{
+                    "clause": "where",
+                    "expression": "WHERE [AmountX] > 0",
+                    "expression_facts": {"referenced_columns": ["AmountX"]},
+                    "source_tables": ["secret_schema.SecretLedger"],
+                    "source_columns": [{"column": "AmountX", "source_table": "SecretLedger"}],
+                    "lineage_status": "resolved",
+                }],
                 "join_evidence": [],
                 "catalog_dependencies": [],
             }],
@@ -671,6 +679,8 @@ def test_local_ollama_receives_bounded_catalog_and_redacted_application_logic_co
     assert "AmountX" in sent
     assert "SecretView" in sent
     assert "SUM([AmountX])" in sent
+    assert "WHERE [AmountX] > 0" in sent
+    assert "logic_evidence" in sent
     assert "PK_SecretLedger" in sent
     assert "raw_sql_definitions_included" in sent
     assert "raw_row_values_included" in sent
