@@ -148,3 +148,38 @@ def test_dirty_sample_flags_null_and_constant_columns_without_claiming_invalid_d
     assert "high_null_rate_quality_warning" in roles
     assert "constant_or_near_constant_candidate" in roles
     assert result["table_shapes"][0]["validated"] is False
+
+
+def test_complete_four_row_table_can_produce_generic_shape_candidates():
+    profile = {
+        "tables": [{
+            "table_id": "T6", "schema": "lab", "table": "opaque",
+            "sampled_rows": 4, "approximate_row_count": 4,
+            "columns": [
+                {"column": "x1", "data_type": "int",
+                 "sample_non_null_count": 4, "sample_distinct_count": 4,
+                 "sample_distinct_ratio": 1.0, "sample_null_ratio": 0.0},
+                {"column": "x2", "data_type": "int",
+                 "sample_non_null_count": 4, "sample_distinct_count": 4,
+                 "sample_distinct_ratio": 1.0, "sample_null_ratio": 0.0},
+                {"column": "x3", "data_type": "datetime2",
+                 "sample_non_null_count": 4, "sample_distinct_count": 4,
+                 "sample_distinct_ratio": 1.0, "sample_null_ratio": 0.0},
+                {"column": "x4", "data_type": "nvarchar",
+                 "sample_non_null_count": 4, "sample_distinct_count": 2,
+                 "sample_distinct_ratio": 0.5, "sample_null_ratio": 0.0},
+            ],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+
+    shape = discover_data_shape_roles(profile)["table_shapes"][0]
+    by_column = {
+        item["column"]: {role["role"] for role in item["roles"]}
+        for item in shape["column_role_candidates"]
+    }
+
+    assert "candidate_key_or_identifier" in by_column["x1"]
+    assert "categorical_attribute_candidate" in by_column["x4"]
+    assert shape["evidence_scope"] == "sample_matches_catalog_row_estimate"
+    assert shape["table_role_candidates"][0]["role"] == "fact_or_event_record_candidate"
