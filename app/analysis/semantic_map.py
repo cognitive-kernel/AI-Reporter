@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v20_small_table_census_aware_roles"
+VERSION = "semantic_map_v21_static_join_evidence"
 
 
 def build_semantic_map(
