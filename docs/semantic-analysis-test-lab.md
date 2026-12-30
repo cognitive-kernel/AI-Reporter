@@ -71,3 +71,18 @@ This small fixture checks correctness on known cases; it does not prove general 
 ## Scan-job progress after semantic validation
 
 Semantic inference and independent hypothesis validation are not the final scan stages. After validation, the scan persists the snapshot, discovers business-rule candidates, stores table-profile and semantic-map caches, publishes the database index, and saves the incremental-sync checkpoint. Each of these stages emits a progress event so the UI does not remain on the last inference event while final persistence is running. Worker exceptions are written to the application log and the durable job record is transitioned to `failed`.
+
+
+## Local semantic-analysis context and SQL metadata permissions
+
+When the configured Ollama endpoint is loopback-only (`localhost`, `127.0.0.1`, or `::1`), scan-time inference receives a bounded projection of the current database's schema and application logic in addition to statistical profiles. This includes table/column identifiers, key and constraint metadata, relationship evidence, and literal-redacted SQL AST projections from visible views/procedures. Raw table rows and complete SQL module definitions are not sent to the model. For a non-loopback Ollama endpoint, catalog identifiers and module context remain excluded.
+
+SQL Server may return NULL module definitions when the connected database principal lacks metadata visibility or when a module is encrypted. The scan does not infer which cause applies. For complete view/procedure and application-rule analysis, ask the database administrator to grant database-scoped metadata visibility to the existing read-only database user:
+
+```sql
+GRANT VIEW DEFINITION TO [AIReporter_ReadOnly];
+```
+
+This grants visibility into object definitions; it does not grant INSERT, UPDATE, DELETE, or DDL rights. Do not apply it automatically from AI-Reporter. The actual database principal name must be confirmed by the DBA before execution.
+
+The UI reports the effective `VIEW DEFINITION`, `VIEW DATABASE STATE`, and `VIEW ANY DEFINITION` checks from the active scan. A missing permission or hidden module definition is a coverage limitation, not evidence that the database has no business rules.
