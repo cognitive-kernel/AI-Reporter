@@ -61,7 +61,12 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
         return {
             "method": semantic_map_module.VERSION, "table_count": 0,
             "business_concept_hypothesis_count": 0,
-            "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 0,
+            "structural_hypothesis_count": 0, "data_shape_hypothesis_count": 1,
+            "data_shape_evidence": {
+                "table_shape_count": 4,
+                "column_role_candidate_count": 15,
+                "table_role_candidate_count": 1,
+            },
         }
     monkeypatch.setattr(semantic_map_module, "build_semantic_map", fake_semantic_map)
     response = client.post("/api/database/scan", json={
@@ -87,7 +92,11 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     )
     profile_response = client.get("/api/database/profile")
     assert profile_response.status_code == 200
-    assert profile_response.json()["profile_summary"]["indexed_table_count"] == 0
+    profile_summary = profile_response.json()["profile_summary"]
+    assert profile_summary["indexed_table_count"] == 0
+    assert profile_summary["data_shape_table_count"] == 4
+    assert profile_summary["data_shape_column_role_candidate_count"] == 15
+    assert profile_summary["data_shape_table_role_candidate_count"] == 1
     assert fake.closed is True
 
 
