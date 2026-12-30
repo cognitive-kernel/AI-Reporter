@@ -115,8 +115,8 @@ def test_semantic_map_persists_unverified_column_roles_from_model_hypotheses(mon
                 "table_id": "T1",
                 "column_ids": ["T1:C0001", "T1:C0002"],
                 "column_roles": [
-                    {"column_id": "T1:C0001", "role": "event_identifier", "confidence": "high"},
-                    {"column_id": "T1:C0002", "role": "event_amount", "confidence": "medium"},
+                    {"column_id": "T1:C0001", "column": "A1", "role": "event_identifier", "confidence": "high"},
+                    {"column_id": "T1:C0002", "column": "B2", "role": "event_amount", "confidence": "medium"},
                 ],
             }],
         },
