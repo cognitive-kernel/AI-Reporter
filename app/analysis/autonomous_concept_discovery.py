@@ -444,7 +444,7 @@ def _safe_inference_error(exc):
     """Expose actionable, bounded Ollama failure details without leaking request data."""
     if type(exc).__name__ == "OllamaError":
         detail = " ".join(str(exc).split())
-        status = re.search(r"HTTP\\s+(\\d{3})", detail, flags=re.IGNORECASE)
+        status = re.search(r"HTTP\s+(\d{3})", detail, flags=re.IGNORECASE)
         message = ""
         body = detail.split(":", 2)[-1].strip()
         try:
@@ -461,7 +461,7 @@ def _safe_inference_error(exc):
                 detail, flags=re.IGNORECASE,
             )
             message = known.group(1) if known else ""
-        message = re.sub(r"https?://\\S+|[A-Za-z]:\\\\[^\\s]+", "[redacted]", message)
+        message = re.sub(r"https?://\S+|[A-Za-z]:\\[^\s]+", "[redacted]", message)
         message = re.sub(r"[^A-Za-z0-9 _.,:;()/-]", "", message)
         message = " ".join(message.split())[:180]
         prefix = f"OllamaError HTTP {status.group(1)}" if status else "OllamaError"
