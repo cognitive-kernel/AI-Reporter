@@ -210,7 +210,60 @@ def _column_lineage(column, sources, aliases, ambiguous_aliases):
     }
 
 
-def _join_evidence(select, select_id, sources, aliases, ambiguous_aliases):
+def _column_lineage_with_ctes(column, sources, aliases, ambiguous_aliases, cte_lineage):
+    """Resolve a CTE output column to its underlying physical source column."""
+    qualifier = _identifier(column.table).casefold()
+    source = aliases.get(qualifier) if qualifier else None
+    if source and source.get("source_type") == "cte_reference":
+        mapped = (cte_lineage or {}).get((
+            str(source.get("name") or "").casefold(),
+            _identifier(column.name).casefold(),
+        ))
+        if mapped:
+            return {
+                **mapped,
+                "column": mapped.get("column") or _identifier(column.name),
+                "qualifier": qualifier,
+                "status": "resolved",
+                "lineage_via": "cte_projection",
+            }
+    return _column_lineage(column, sources, aliases, ambiguous_aliases)
+
+
+def _build_cte_column_lineage(statement, cte_names):
+    """Trace simple CTE output columns to physical table columns."""
+    lineage = {}
+    for index, cte in enumerate(statement.find_all(exp.CTE), start=1):
+        query = cte.this
+        if isinstance(query, exp.Subquery):
+            query = query.this
+        if not isinstance(query, exp.Select):
+            selects = list(query.find_all(exp.Select)) if isinstance(query, exp.Expression) else []
+            if not selects:
+                continue
+            query = selects[0]
+        select_id = f"cte:{index}"
+        sources, aliases, ambiguous_aliases = _select_scope(
+            query, select_id, cte_names
+        )
+        cte_name = _identifier(cte.alias_or_name).casefold()
+        if not cte_name:
+            continue
+        for projection in query.expressions:
+            alias = _identifier(projection.alias_or_name).casefold()
+            if not alias:
+                continue
+            projected = _projection_lineage(
+                projection, query, select_id, sources, aliases,
+                ambiguous_aliases, [], cte_lineage=lineage,
+            )
+            source_columns = projected.get("source_columns") or []
+            if projected.get("lineage_status") == "resolved" and len(source_columns) == 1:
+                lineage[(cte_name, alias)] = source_columns[0]
+    return lineage
+
+
+def _join_evidence(select, select_id, sources, aliases, ambiguous_aliases, cte_lineage=None):
     evidence = []
     joins = select.args.get("joins") or []
     source_by_alias = {
@@ -228,8 +281,12 @@ def _join_evidence(select, select_id, sources, aliases, ambiguous_aliases):
                 left, right = equality.this, equality.expression
                 if not isinstance(left, exp.Column) or not isinstance(right, exp.Column):
                     continue
-                left_lineage = _column_lineage(left, sources, aliases, ambiguous_aliases)
-                right_lineage = _column_lineage(right, sources, aliases, ambiguous_aliases)
+                left_lineage = _column_lineage_with_ctes(
+                    left, sources, aliases, ambiguous_aliases, cte_lineage
+                )
+                right_lineage = _column_lineage_with_ctes(
+                    right, sources, aliases, ambiguous_aliases, cte_lineage
+                )
                 if (
                     left_lineage["status"] == "resolved"
                     and right_lineage["status"] == "resolved"
@@ -258,13 +315,15 @@ def _join_evidence(select, select_id, sources, aliases, ambiguous_aliases):
     return evidence
 
 
-def _projection_lineage(projection, owner_select, select_id, sources, aliases, ambiguous_aliases, join_path):
+def _projection_lineage(projection, owner_select, select_id, sources, aliases, ambiguous_aliases, join_path, cte_lineage=None):
     columns = [
         column for column in projection.find_all(exp.Column)
         if _column_owner(column, projection, owner_select)
     ]
     lineage = [
-        _column_lineage(column, sources, aliases, ambiguous_aliases)
+        _column_lineage_with_ctes(
+            column, sources, aliases, ambiguous_aliases, cte_lineage
+        )
         for column in columns
     ]
     statuses = {item["status"] for item in lineage}
@@ -442,6 +501,7 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
                 _identifier(cte.alias_or_name).casefold()
                 for cte in statement.find_all(exp.CTE)
             }
+            cte_lineage = _build_cte_column_lineage(statement, cte_names)
             selects = list(statement.find_all(exp.Select))
             item["select_count"] += len(selects)
 
@@ -452,7 +512,8 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
                     select, select_id, cte_names
                 )
                 joins = _join_evidence(
-                    select, select_id, sources, aliases, ambiguous_aliases
+                    select, select_id, sources, aliases, ambiguous_aliases,
+                    cte_lineage=cte_lineage,
                 )
                 join_evidence.extend(joins)
                 item["join_count"] += len(select.args.get("joins") or [])
@@ -469,6 +530,7 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
                     lineage = _projection_lineage(
                         projection, select, select_id, sources, aliases,
                         ambiguous_aliases, join_path,
+                        cte_lineage=cte_lineage,
                     )
                     projections.append({
                         "alias": _identifier(alias),
