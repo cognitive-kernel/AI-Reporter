@@ -135,6 +135,25 @@ def test_qwen3_chat_bounds_generation_and_disables_thinking(monkeypatch):
     assert captured["options"]["num_ctx"] == 8192
 
 
+def test_chat_uses_configured_temperature_context_and_output_cap(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({
+            "message": {"content": "ok"}
+        })
+    ))
+    client = OllamaClient(
+        temperature=0.4, num_ctx=16384, max_output_tokens=4096,
+    )
+    client.chat(
+        "qwen3:8b", [{"role": "user", "content": "analyze"}],
+        max_output_tokens=8192,
+    )
+    assert captured["options"] == {
+        "temperature": 0.4, "num_ctx": 16384, "num_predict": 4096,
+    }
+
+
 def test_non_qwen3_chat_does_not_send_think_flag(monkeypatch):
     captured = {}
     monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
