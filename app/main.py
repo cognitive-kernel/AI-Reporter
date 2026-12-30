@@ -855,6 +855,8 @@ def _cached_scan_response(source):
         "index_generation": index.get("generation", 1),
         "index_updated_at": index.get("updated_at"),
         "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
+        "data_shape_evidence": semantic_map.get("data_shape_evidence", {}),
+        "data_relationship_evidence": semantic_map.get("data_relationship_evidence", {}),
         "profile_summary": {
             "indexed_table_count": profile.get("indexed_table_count", 0),
             "profiled_table_count": profile.get("profiled_table_count", 0),
@@ -1206,6 +1208,8 @@ def scan_database(request: ConnectionRequest):
         })
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
             "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
+        "data_shape_evidence": semantic_map.get("data_shape_evidence", {}),
+        "data_relationship_evidence": semantic_map.get("data_relationship_evidence", {}),
             "incremental_sync": incremental_plan,
             "profile_summary": {
                 "indexed_table_count": profile["indexed_table_count"],
@@ -1375,6 +1379,8 @@ def scan_registered_source(
             "snapshot_id": snapshot_id,
             "source": snapshot["source"],
             "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
+        "data_shape_evidence": semantic_map.get("data_shape_evidence", {}),
+        "data_relationship_evidence": semantic_map.get("data_relationship_evidence", {}),
             "incremental_sync": incremental_plan,
             "profile_summary": {
                 "indexed_table_count": profile_data["indexed_table_count"],
