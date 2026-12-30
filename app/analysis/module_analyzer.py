@@ -39,22 +39,104 @@ def _safe_projection_sql(projection):
     return _safe_sql(projection)
 
 
-def _projection_facts(projection):
-    """Extract formula structure without assigning business meaning."""
+def _expression_columns(expression):
+    return sorted({
+        _identifier(column.name)
+        for column in expression.find_all(exp.Column)
+        if _identifier(column.name)
+    }, key=str.casefold)
+
+
+def _expression_operators(expression):
     operators = []
     for expression_type, label in (
         (exp.Add, "add"), (exp.Sub, "subtract"),
         (exp.Mul, "multiply"), (exp.Div, "divide"),
         (exp.Mod, "modulo"),
     ):
-        if any(True for _ in projection.find_all(expression_type)):
+        if any(True for _ in expression.find_all(expression_type)):
             operators.append(label)
+    return operators
 
-    columns = sorted({
-        _identifier(column.name)
-        for column in projection.find_all(exp.Column)
-        if _identifier(column.name)
-    }, key=str.casefold)
+
+def _predicate_facts(expression):
+    comparison_types = (
+        ("EQ", "equals"), ("NEQ", "not_equals"), ("GT", "greater_than"),
+        ("GTE", "greater_than_or_equal"), ("LT", "less_than"),
+        ("LTE", "less_than_or_equal"), ("Like", "like"),
+        ("In", "in"), ("Between", "between"), ("Is", "is"),
+    )
+    comparisons = sorted({
+        label for class_name, label in comparison_types
+        if (expression_type := getattr(exp, class_name, None)) is not None
+        and any(True for _ in expression.find_all(expression_type))
+    })
+    logical = sorted({
+        label for expression_type, label in ((exp.And, "and"), (exp.Or, "or"))
+        if any(True for _ in expression.find_all(expression_type))
+    })
+    return {
+        "columns": _expression_columns(expression),
+        "comparison_operators": comparisons,
+        "logical_operators": logical,
+    }
+
+
+def _literal_kinds(expression):
+    kinds = set()
+    for literal in expression.find_all(exp.Literal):
+        kinds.add("string" if literal.is_string else "numeric")
+    if any(True for _ in expression.find_all(exp.Boolean)):
+        kinds.add("boolean")
+    if any(True for _ in expression.find_all(exp.Null)):
+        kinds.add("null")
+    return sorted(kinds)
+
+
+def _case_branch_facts(projection):
+    branches = []
+    for case in projection.find_all(exp.Case):
+        for branch in case.args.get("ifs") or []:
+            predicate = branch.args.get("this")
+            result = branch.args.get("true")
+            if predicate is None or result is None:
+                continue
+            branches.append({
+                "predicate": _predicate_facts(predicate),
+                "result_columns": _expression_columns(result),
+                "result_operators": _expression_operators(result),
+                "result_literal_kinds": _literal_kinds(result),
+            })
+        default = case.args.get("default")
+        if default is not None:
+            branches.append({
+                "default": True,
+                "result_columns": _expression_columns(default),
+                "result_operators": _expression_operators(default),
+                "result_literal_kinds": _literal_kinds(default),
+            })
+        if len(branches) >= 16:
+            break
+    return branches[:16]
+
+
+def _aggregate_facts(projection):
+    aggregates = []
+    for aggregate in projection.find_all(exp.AggFunc):
+        aggregates.append({
+            "function": _identifier(aggregate.sql_name() or aggregate.name).upper(),
+            "source_columns": _expression_columns(aggregate),
+            "arithmetic_operators": _expression_operators(aggregate),
+        })
+        if len(aggregates) >= 16:
+            break
+    return aggregates
+
+
+def _projection_facts(projection):
+    """Extract generic calculation and decision structure without exposing literals."""
+    operators = _expression_operators(projection)
+    columns = _expression_columns(projection)
     aggregate_names = sorted({
         _identifier(function.sql_name() or function.name).upper()
         for function in projection.find_all(exp.AggFunc)
@@ -65,14 +147,20 @@ def _projection_facts(projection):
         for function in projection.find_all(exp.Func)
         if _identifier(function.sql_name() or function.name)
     })
+    case_branches = _case_branch_facts(projection)
     return {
         "referenced_columns": columns,
         "arithmetic_operators": operators,
         "aggregate_functions": aggregate_names,
+        "aggregate_evidence": _aggregate_facts(projection),
+        "case_branch_evidence": case_branches,
+        "case_predicate_columns": sorted({
+            column
+            for branch in case_branches
+            for column in (branch.get("predicate") or {}).get("columns", [])
+        }, key=str.casefold),
         "functions": functions[:30],
-        "contains_case_expression": any(
-            True for _ in projection.find_all(exp.Case)
-        ),
+        "contains_case_expression": bool(case_branches),
         "contains_cast": any(
             True for _ in projection.find_all(exp.Cast)
         ),
