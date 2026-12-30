@@ -176,3 +176,8 @@ This is a performance safeguard, not a semantic shortcut: concepts remain open-v
 ## SQL predicate and grouping lineage
 
 Visible module analysis now exports bounded, literal-redacted evidence for WHERE, GROUP BY, HAVING, and ORDER BY expressions. Each clause includes its referenced columns, expression facts, and physical-source lineage where resolution is unambiguous. This supplements projection and JOIN lineage so model inference can reason about filters, grouping keys, aggregate conditions, and calculation context. String literals remain redacted; SQL definitions are parsed but never executed. These additions advance the semantic-map and inference-checkpoint versions to prevent stale evidence from being reused.
+
+
+### Recovery from local-model inference timeouts
+
+Scan-time concept inference first uses the configured Ollama read timeout. If a local model exceeds it, the same bounded evidence batch is retried once with a per-request read timeout of at least 300 seconds and at most 600 seconds. The configured application timeout is not changed. The retry is restricted to read-timeout failures; invalid model output and other Ollama errors retain their existing failure handling. Progress events expose the retry and its timeout so the scan does not silently report an empty inference result.
