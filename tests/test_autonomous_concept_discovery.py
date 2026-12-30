@@ -619,3 +619,85 @@ def test_valid_hypotheses_are_kept_when_other_column_references_are_rejected():
     assert result["rejected_hypothesis_count"] == 1
     assert result["rejection_reasons"]["unknown_column_id"] == 1
     assert len(client.messages) == 1
+
+
+
+def test_local_ollama_receives_bounded_catalog_and_redacted_application_logic_context():
+    profile = _profile()
+    snapshot = {
+        "module_analysis": {
+            "summary": {"module_count": 1, "parsed_module_count": 1},
+            "modules": [{
+                "schema": "secret_schema",
+                "name": "SecretView",
+                "type_desc": "VIEW",
+                "definition_status": "visible",
+                "parse_status": "parsed",
+                "statement_count": 1,
+                "select_count": 1,
+                "join_count": 0,
+                "tables": [{"schema": "secret_schema", "name": "SecretLedger"}],
+                "columns": [{"schema": "secret_schema", "table": "SecretLedger", "name": "AmountX"}],
+                "projections": [{
+                    "alias": "TotalAmount",
+                    "expression": "SUM([AmountX])",
+                    "expression_facts": {"aggregate_functions": ["SUM"]},
+                    "source_tables": ["secret_schema.SecretLedger"],
+                    "source_columns": [{"column": "AmountX", "source_table": "SecretLedger"}],
+                    "lineage_status": "resolved",
+                }],
+                "join_evidence": [],
+                "catalog_dependencies": [],
+            }],
+        },
+        "catalog": {
+            "primary_keys": [{
+                "schema_name": "secret_schema", "table_name": "SecretLedger",
+                "constraint_name": "PK_SecretLedger", "column_name": "AmountX",
+            }],
+            "foreign_keys": [],
+        },
+    }
+    client = CaptureOllama(json.dumps({"hypotheses": []}))
+
+    result = discover_open_vocabulary_concepts(
+        profile, client, "test-model", snapshot=snapshot
+    )
+
+    sent = json.dumps(client.messages, ensure_ascii=False)
+    assert "SecretLedger" in sent
+    assert "AmountX" in sent
+    assert "SecretView" in sent
+    assert "SUM([AmountX])" in sent
+    assert "PK_SecretLedger" in sent
+    assert "raw_sql_definitions_included" in sent
+    assert "raw_row_values_included" in sent
+    assert result["selection"]["catalog_identifiers_sent"] is True
+
+
+def test_remote_ollama_never_receives_catalog_identifiers_or_module_context():
+    class RemoteOllama(CaptureOllama):
+        base_url = "https://ollama.example.invalid"
+
+    snapshot = {
+        "module_analysis": {
+            "modules": [{
+                "schema": "secret_schema",
+                "name": "SecretView",
+                "tables": [{"schema": "secret_schema", "name": "SecretLedger"}],
+            }],
+        },
+        "catalog": {},
+    }
+    client = RemoteOllama(json.dumps({"hypotheses": []}))
+
+    result = discover_open_vocabulary_concepts(
+        _profile(), client, "test-model", snapshot=snapshot
+    )
+
+    sent = json.dumps(client.messages, ensure_ascii=False)
+    assert "SecretLedger" not in sent
+    assert "SecretView" not in sent
+    assert "AmountX" not in sent
+    assert "application_logic_context" not in sent
+    assert result["selection"]["catalog_identifiers_sent"] is False
