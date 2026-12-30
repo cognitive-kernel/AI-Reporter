@@ -1041,8 +1041,12 @@ def get_preferences():
 @app.put("/api/settings")
 def save_preferences(request: PreferencesRequest):
     global ollama
-    values = request.model_dump(exclude={"password"}, exclude_unset=True)
-    values = {**_saved(), **values}
+    values = {
+        "ollama_base_url": settings.ollama_base_url,
+        "ollama_timeout_seconds": settings.ollama_timeout_seconds,
+        **_saved(),
+        **request.model_dump(exclude={"password"}, exclude_unset=True),
+    }
     if request.password:
         vault = _vault()
         try:
@@ -1126,7 +1130,7 @@ def scan_database(request: ConnectionRequest):
         _scan_progress({"stage": scan_stage, "status": "running"})
         _scan_progress({"stage": "module_live_validation", "status": "running"})
         snapshot["module_live_validation"] = validate_view_definitions(
-            connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
+            connection, snapshot, timeout=min(_sql_timeout(), 5)
         )
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         scan_stage = "semantic_map_and_concept_inference"
