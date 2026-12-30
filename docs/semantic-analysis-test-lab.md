@@ -86,3 +86,12 @@ GRANT VIEW DEFINITION TO [DatabaseUserName];
 This grants visibility into object definitions; it does not grant INSERT, UPDATE, DELETE, or DDL rights. Do not apply it automatically from AI-Reporter. Replace `DatabaseUserName` with the exact database principal shown by the scan (for example, the test source may use a different principal). The DBA must confirm it before execution.
 
 The UI reports the effective `VIEW DEFINITION`, `VIEW DATABASE STATE`, and `VIEW ANY DEFINITION` checks from the active scan. A missing permission or hidden module definition is a coverage limitation, not evidence that the database has no business rules.
+
+
+## Sample-based data quality signals
+
+The semantic map now includes `data_quality_evidence`. It reports conservative signals from shallow/deep profile samples: high or partial NULL ratios, empty text values, constant sampled columns, mixed text formats, text columns dominated by numeric/date-like strings, and candidate key columns.
+
+These are investigation signals, not automatic data corrections or proof of invalid business data. A candidate key is not a uniqueness constraint; mixed formats may be intentional; NULLs may be allowed; and a sample may miss rare defects. Each signal retains its sample size and whether it came from the shallow or deep profile. Raw cell values are not persisted or returned.
+
+The current profiler uses bounded `TOP` samples without guaranteed statistical representativeness. Therefore the quality summary must not be used as a final pass/fail gate for financial or operational calculations. Such calculations still require a question-specific, read-only SQL validation plan over the relevant full data scope, explicit business rules, reconciliation checks, and provenance for every displayed result.
