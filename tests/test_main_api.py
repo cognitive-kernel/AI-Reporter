@@ -626,6 +626,7 @@ def test_partial_general_settings_update_preserves_legacy_database_connection(
         "sql_query_timeout_seconds": 60,
     })
     monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main, "ollama", main.ollama)
     class FakeVault:
         def get_password(self, service, username):
             return None
