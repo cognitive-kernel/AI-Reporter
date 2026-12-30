@@ -171,3 +171,8 @@ A full scan that successfully calls the model but receives no acceptable hypothe
 Connected-table inference uses at most two primary tables per Ollama request on the normal scan path. Each request still receives bounded one-hop summaries and relationship evidence from the connected graph, so reducing prompt size does not discard cross-table context. Disconnected catalogs retain the existing stable six-table batching. The model output budget is also bounded more tightly; the semantic-map and inference-checkpoint versions are advanced so prior results cannot mask this change.
 
 This is a performance safeguard, not a semantic shortcut: concepts remain open-vocabulary model hypotheses, SQL projection lineage and observed relationships remain available as evidence, and business meaning still requires independent validation. A timeout remains an explicit inference failure rather than being reported as a successful empty result.
+
+
+## SQL predicate and grouping lineage
+
+Visible module analysis now exports bounded, literal-redacted evidence for WHERE, GROUP BY, HAVING, and ORDER BY expressions. Each clause includes its referenced columns, expression facts, and physical-source lineage where resolution is unambiguous. This supplements projection and JOIN lineage so model inference can reason about filters, grouping keys, aggregate conditions, and calculation context. String literals remain redacted; SQL definitions are parsed but never executed. These additions advance the semantic-map and inference-checkpoint versions to prevent stale evidence from being reused.
