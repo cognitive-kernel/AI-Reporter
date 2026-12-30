@@ -124,7 +124,7 @@ class OllamaClient:
             raise ValueError("A model and at least one message are required")
         if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int):
             raise ValueError("max_output_tokens must be an integer")
-        max_output_tokens = max(64, min(max_output_tokens, 2048))
+        max_output_tokens = max(64, min(max_output_tokens, 8192))
         is_qwen3 = model.casefold().startswith("qwen3")
         read_timeout = self.timeout if timeout_seconds is None else timeout_seconds
         if isinstance(read_timeout, bool) or not isinstance(read_timeout, (int, float)):
@@ -158,12 +158,19 @@ class OllamaClient:
             raise OllamaError(self._http_error_message("Ollama inference", exc)) from exc
         message = result.get("message") if isinstance(result, dict) else None
         content = message.get("content") if isinstance(message, dict) else None
+        thinking = message.get("thinking") if isinstance(message, dict) else None
+        done_reason = result.get("done_reason") if isinstance(result, dict) else None
         if not isinstance(content, str) or not content.strip():
-            raise OllamaError("Ollama returned an empty response")
+            # Qwen3 can spend the entire generation budget in its separate
+            # thinking field. Preserve completion metadata so scan inference
+            # can retry with a larger budget; never expose the reasoning text.
+            if not (isinstance(thinking, str) and thinking.strip()):
+                raise OllamaError("Ollama returned an empty response")
+            content = ""
         content = re.sub(r"<think>.*?</think>", "", content, flags=re.IGNORECASE | re.DOTALL)
         return {
             "content": content.strip(),
-            "done_reason": result.get("done_reason") if isinstance(result, dict) else None,
+            "done_reason": done_reason,
             "prompt_eval_count": result.get("prompt_eval_count") if isinstance(result, dict) else None,
             "eval_count": result.get("eval_count") if isinstance(result, dict) else None,
         }
