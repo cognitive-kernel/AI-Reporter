@@ -111,3 +111,7 @@ The semantic map now derives generic column and table-role candidates from bound
 Current candidates include identifier/key-like columns, categorical attributes, quantitative measures, temporal attributes, high-null-rate warnings, constant/near-constant columns, generic fact/event-shaped tables, and reference/lookup-shaped tables. These are structural candidates only: an identifier candidate is not proof of global uniqueness, a numeric measure is not proof of currency or quantity, and a fact/event shape does not establish a sales, purchase, or finance domain.
 
 Every inference records its scope as a bounded profile sample and remains unvalidated. It must not be used as a final business fact or as the sole basis for a financial calculation. Question-specific report generation still requires independent read-only SQL checks over the actual calculation scope, reconciliation of totals, and explicit handling of missing, duplicate, inconsistent, and outlier records.
+
+## Calibration of model-generated confidence
+
+The confidence returned by the language model is retained only as `model_assessed_confidence`. An unvalidated business concept or column-role hypothesis is assigned application confidence `low` until independent evidence supports a stronger level. The model cannot validate its own interpretation by stating that it is highly confident. Passing generic statistical checks still does not establish business meaning.
