@@ -356,3 +356,177 @@ def build_static_sql_join_hypotheses(module_analysis, table_identity_map, sample
                     },
                 })
     return results
+
+
+
+def _full_scope_relationship_metrics(cursor, left, right):
+    """Aggregate complete non-NULL value sets without returning cell values."""
+    left_source = (
+        "SELECT " + _quote(left["column"]) + " AS [join_value], "
+        "COUNT_BIG(*) AS [row_count] FROM "
+        + _quote(left["schema"]) + "." + _quote(left["table"])
+        + " WHERE " + _quote(left["column"]) + " IS NOT NULL GROUP BY "
+        + _quote(left["column"])
+    )
+    right_source = (
+        "SELECT " + _quote(right["column"]) + " AS [join_value], "
+        "COUNT_BIG(*) AS [row_count] FROM "
+        + _quote(right["schema"]) + "." + _quote(right["table"])
+        + " WHERE " + _quote(right["column"]) + " IS NOT NULL GROUP BY "
+        + _quote(right["column"])
+    )
+    sql = (
+        "WITH [L] AS (" + left_source + "), [R] AS (" + right_source + ") "
+        "SELECT COUNT_BIG(*), "
+        "SUM(CASE WHEN L.[join_value] IS NOT NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
+        "SUM(CASE WHEN R.[join_value] IS NOT NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
+        "SUM(CASE WHEN L.[join_value] IS NOT NULL AND R.[join_value] IS NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
+        "SUM(CASE WHEN R.[join_value] IS NOT NULL AND L.[join_value] IS NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
+        "MAX(L.[row_count]), MAX(R.[row_count]), "
+        "SUM(CASE WHEN L.[join_value] IS NOT NULL AND R.[join_value] IS NOT NULL "
+        "THEN L.[row_count] * R.[row_count] ELSE CONVERT(bigint, 0) END) "
+        "FROM [L] FULL OUTER JOIN [R] ON L.[join_value] = R.[join_value]"
+    )
+    cursor.execute(sql)
+    row = cursor.fetchone()
+    if row is None:
+        raise RuntimeError("Full-scope relationship validation returned no result")
+    return {
+        "union_distinct_value_count": int(row[0] or 0),
+        "left_distinct_value_count": int(row[1] or 0),
+        "right_distinct_value_count": int(row[2] or 0),
+        "left_to_right_orphan_distinct_count": int(row[3] or 0),
+        "right_to_left_orphan_distinct_count": int(row[4] or 0),
+        "max_left_rows_per_value": int(row[5] or 0),
+        "max_right_rows_per_value": int(row[6] or 0),
+        "matched_row_pairs": int(row[7] or 0),
+    }
+
+
+def validate_full_table_relationships(
+    connection, relationship_evidence, snapshot, timeout=5,
+    max_relationships=3, max_shared_value_fanout=2,
+):
+    """Validate a small set of sample-supported joins over complete table contents.
+
+    The query reads and aggregates every non-NULL value on both sides. It never
+    returns raw values. Timeouts and incompatible data types fail closed. A
+    relationship is promoted only when one complete distinct-value domain is
+    contained in the other and the observed join is not many-to-many.
+    """
+    if timeout < 1 or max_relationships < 1 or max_shared_value_fanout < 1:
+        raise ValueError("Full-scope validation limits must be positive")
+
+    table_identities, catalog_columns = _catalog_identities(snapshot)
+    results = []
+    attempted = validated = 0
+    connection.timeout = timeout
+    cursor = None
+    try:
+        for index, link in enumerate(
+            (relationship_evidence or {}).get("relationships", [])
+        ):
+            result = dict(link)
+            result["full_table_verified"] = False
+            if index >= max_relationships:
+                if result.get("validation_status") == "sample_validated_read_only_join":
+                    result["full_table_validation_status"] = "not_attempted_limit"
+                results.append(result)
+                continue
+            if result.get("validation_status") != "sample_validated_read_only_join":
+                results.append(result)
+                continue
+
+            left, right = result.get("from_table") or {}, result.get("to_table") or {}
+            left_identity = (str(left.get("schema") or ""), str(left.get("table") or ""))
+            right_identity = (str(right.get("schema") or ""), str(right.get("table") or ""))
+            left_column, right_column = str(left.get("column") or ""), str(right.get("column") or "")
+            identities_valid = (
+                (left_identity[0].casefold(), left_identity[1].casefold()) in table_identities
+                and (right_identity[0].casefold(), right_identity[1].casefold()) in table_identities
+                and (left_identity[0].casefold(), left_identity[1].casefold(), left_column.casefold()) in catalog_columns
+                and (right_identity[0].casefold(), right_identity[1].casefold(), right_column.casefold()) in catalog_columns
+            )
+            if not identities_valid:
+                result["full_table_validation_status"] = "rejected_catalog_identity"
+                results.append(result)
+                continue
+            if int(result.get("max_shared_value_fanout") or 0) > max_shared_value_fanout:
+                result["full_table_validation_status"] = "ambiguous_shared_value_fanout"
+                results.append(result)
+                continue
+
+            try:
+                if cursor is None:
+                    cursor = connection.cursor()
+                connection.timeout = timeout
+                metrics = _full_scope_relationship_metrics(
+                    cursor,
+                    {**left, "column": left_column},
+                    {**right, "column": right_column},
+                )
+                attempted += 1
+                left_count = metrics["left_distinct_value_count"]
+                right_count = metrics["right_distinct_value_count"]
+                left_coverage = (
+                    (left_count - metrics["left_to_right_orphan_distinct_count"]) / left_count
+                    if left_count else 0.0
+                )
+                right_coverage = (
+                    (right_count - metrics["right_to_left_orphan_distinct_count"]) / right_count
+                    if right_count else 0.0
+                )
+                many_to_many = (
+                    metrics["max_left_rows_per_value"] > 1
+                    and metrics["max_right_rows_per_value"] > 1
+                )
+                result["full_table_validation"] = {
+                    **metrics,
+                    "left_to_right_distinct_coverage": round(left_coverage, 6),
+                    "right_to_left_distinct_coverage": round(right_coverage, 6),
+                    "many_to_many_detected": many_to_many,
+                    "scope": "all_non_null_rows_on_both_tables",
+                    "raw_values_disclosed": False,
+                }
+                # A child/subset may legitimately cover only one direction.
+                # Either complete containment is sufficient; partial overlap
+                # in both directions is not promoted to a verified relation.
+                contained = (
+                    (left_count > 0 and metrics["left_to_right_orphan_distinct_count"] == 0)
+                    or (right_count > 0 and metrics["right_to_left_orphan_distinct_count"] == 0)
+                )
+                if contained and not many_to_many:
+                    result["verified"] = True
+                    result["full_table_verified"] = True
+                    result["validation_scope"] = "full_table"
+                    result["validation_status"] = "validated_full_scope_read_only_join"
+                    result["full_table_validation_status"] = "validated"
+                    validated += 1
+                else:
+                    result["verified"] = False
+                    result["full_table_validation_status"] = (
+                        "many_to_many_ambiguous" if many_to_many
+                        else "full_scope_coverage_not_established"
+                    )
+            except Exception as exc:
+                result["verified"] = False
+                result["full_table_validation_status"] = "query_failed"
+                result["full_table_validation_error_type"] = type(exc).__name__
+            results.append(result)
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+    return {
+        **(relationship_evidence or {}),
+        "relationships": results,
+        "full_table_validation_attempted_count": attempted,
+        "full_table_validated_relationship_count": validated,
+        "validated_relationship_count": validated,
+        "full_table_validation_truncated": any(
+            item.get("full_table_validation_status") == "not_attempted_limit"
+            for item in results
+        ),
+        "full_table_validation_method": "complete_distinct_domain_containment_and_cardinality_v1",
+        "raw_values_disclosed": False,
+    }
