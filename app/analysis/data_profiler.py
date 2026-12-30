@@ -44,6 +44,47 @@ def _quote(identifier):
     return "[" + str(identifier).replace("]", "]]") + "]"
 
 
+def _relationship_key(item):
+    return tuple(sorted((
+        (str(item.get("from_table_id")),
+         str((item.get("from_table") or {}).get("column") or "").casefold()),
+        (str(item.get("to_table_id")),
+         str((item.get("to_table") or {}).get("column") or "").casefold()),
+    )))
+
+
+def _prioritize_static_sql_join_evidence(discovered_links, static_join_links, limit=10):
+    """Merge independent SQL lineage into value-overlap candidates and prioritize it."""
+    discovered_by_key = {
+        _relationship_key(item): item for item in discovered_links
+    }
+    selected_static_links = []
+    static_keys = set()
+    for item in static_join_links:
+        key = _relationship_key(item)
+        if key in static_keys:
+            continue
+        static_keys.add(key)
+        existing = discovered_by_key.get(key)
+        evidence = item.get("static_sql_join_evidence")
+        if existing is not None:
+            existing.setdefault("static_sql_join_evidence", []).append(evidence)
+            existing["independent_static_sql_join"] = True
+            selected_static_links.append(existing)
+        else:
+            static_item = dict(item)
+            static_item["static_sql_join_evidence"] = [evidence] if evidence else []
+            static_item["independent_static_sql_join"] = True
+            selected_static_links.append(static_item)
+        if len(selected_static_links) >= max(1, int(limit)):
+            break
+    prioritized = selected_static_links + [
+        item for item in discovered_links
+        if _relationship_key(item) not in static_keys
+    ]
+    return prioritized, len(selected_static_links)
+
+
 def _value_kind(value):
     if value is None:
         return "null"
@@ -738,45 +779,14 @@ class DataProfiler:
         static_join_links = build_static_sql_join_hypotheses(
             snapshot.get("module_analysis"), identity_map, sample_value_sets,
         )
-        # Preserve SQL JOIN lineage even when the same pair was independently
-        # discovered from overlapping values. Dropping duplicate static evidence
-        # makes high-fanout but legitimate joins impossible to validate.
-        def relationship_key(item):
-            return tuple(sorted((
-                (str(item.get("from_table_id")),
-                 str((item.get("from_table") or {}).get("column") or "").casefold()),
-                (str(item.get("to_table_id")),
-                 str((item.get("to_table") or {}).get("column") or "").casefold()),
-            )))
-
-        discovered_by_key = {
-            relationship_key(item): item for item in discovered_links
-        }
-        selected_static_links = []
-        static_keys = set()
-        for item in static_join_links:
-            key = relationship_key(item)
-            if key in static_keys:
-                continue
-            static_keys.add(key)
-            existing = discovered_by_key.get(key)
-            evidence = item.get("static_sql_join_evidence")
-            if existing is not None:
-                existing.setdefault("static_sql_join_evidence", []).append(evidence)
-                existing["independent_static_sql_join"] = True
-                selected_static_links.append(existing)
-            else:
-                static_item = dict(item)
-                static_item["static_sql_join_evidence"] = [evidence] if evidence else []
-                static_item["independent_static_sql_join"] = True
-                selected_static_links.append(static_item)
-            if len(selected_static_links) >= 10:
-                break
-        data_relationships["relationships"] = (
-            selected_static_links
-            + [item for item in discovered_links
-               if relationship_key(item) not in static_keys]
+        # Preserve and prioritize independent SQL lineage even when the same
+        # pair was also discovered from overlapping values.
+        prioritized_links, selected_static_count = (
+            _prioritize_static_sql_join_evidence(
+                discovered_links, static_join_links, limit=10,
+            )
         )
+        data_relationships["relationships"] = prioritized_links
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
             timeout=self.query_timeout_seconds, max_relationships=20,
@@ -786,9 +796,7 @@ class DataProfiler:
             timeout=self.query_timeout_seconds, max_relationships=3,
         )
         data_relationships["static_sql_join_candidate_count"] = len(static_join_links)
-        data_relationships["static_sql_join_validation_candidate_count"] = len(
-            selected_static_links
-        )
+        data_relationships["static_sql_join_validation_candidate_count"] = selected_static_count
         data_relationships["truncated"] = (
             bool(data_relationships.get("truncated")) or relationship_sampling_truncated
         )
