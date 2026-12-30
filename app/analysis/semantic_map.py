@@ -54,13 +54,15 @@ def build_semantic_map(
 
     concepts = discover_business_concepts(profile, snapshot, ollama=ollama, model=model, progress_callback=progress_callback, checkpoint_load=checkpoint_load, checkpoint_save=checkpoint_save,
         max_batches=max_batches)
-    column_roles_by_id = {}
+    column_roles_by_name = {}
     for hypothesis in concepts.get("hypotheses", []):
         if not isinstance(hypothesis, dict):
             continue
+        table_id = str(hypothesis.get("table_id") or "")
         for role in hypothesis.get("column_roles", []):
-            if isinstance(role, dict) and role.get("column_id") and role.get("role"):
-                column_roles_by_id.setdefault(str(role["column_id"]), []).append({
+            if isinstance(role, dict) and role.get("column") and role.get("role"):
+                key = (table_id, str(role["column"]).casefold())
+                column_roles_by_name.setdefault(key, []).append({
                     "role": str(role["role"])[:100],
                     "confidence": role.get("confidence") or "low",
                     "reason": str(role.get("reason") or "")[:500],
@@ -69,9 +71,9 @@ def build_semantic_map(
                 })
     for table in tables:
         table_id = str(table.get("table_id") or "")
-        for column_index, column in enumerate(table.get("columns", []), start=1):
-            column_id = f"{table_id}:C{column_index:04d}"
-            column["semantic_roles"] = column_roles_by_id.get(column_id, [])
+        for column in table.get("columns", []):
+            key = (table_id, str(column.get("column") or "").casefold())
+            column["semantic_roles"] = column_roles_by_name.get(key, [])
     structural = discover_structural_roles(profile, snapshot)
     data_shapes = discover_data_shape_roles(profile)
     from app.analysis.document_lifecycle import discover_document_lifecycle
