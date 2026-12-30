@@ -381,9 +381,11 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
 
         def __init__(self):
             self.budgets = []
+            self.thinking = []
 
         def chat_with_metadata(self, model, messages, **kwargs):
             self.budgets.append(kwargs["max_output_tokens"])
+            self.thinking.append(kwargs.get("think"))
             if len(self.budgets) == 1:
                 return {
                     "content": '{"hypotheses":',
@@ -407,6 +409,7 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
     assert result["status"] == "completed_no_hypotheses"
     assert result["successful_batch_count"] == 1
     assert client.budgets == [768, 1536]
+    assert client.thinking == [True, True]
     retry = next(event for event in events if event.get("event_type") == "batch_retry")
     assert "ollama_concept_response_truncated_at_token_limit" in retry["message"]
 
