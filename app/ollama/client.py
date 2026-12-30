@@ -69,7 +69,7 @@ class OllamaClient:
                 self.base_url + "/api/embed",
                 json={"model": model.strip(), "input": texts},
                 timeout=httpx.Timeout(
-                    connect=10.0, read=self.timeout, write=30.0, pool=10.0
+                    connect=10.0, read=read_timeout, write=30.0, pool=10.0
                 ),
             )
             response.raise_for_status()
@@ -100,14 +100,17 @@ class OllamaClient:
             normalized.append(values)
         return normalized
 
-    def chat(self, model, messages, response_format=None, max_output_tokens=1024):
+    def chat(self, model, messages, response_format=None, max_output_tokens=1024, timeout_seconds=None):
         """Return response text while preserving the established public API."""
         return self.chat_with_metadata(
             model, messages, response_format=response_format,
-            max_output_tokens=max_output_tokens,
+            max_output_tokens=max_output_tokens, timeout_seconds=timeout_seconds,
         )["content"]
 
-    def chat_with_metadata(self, model, messages, response_format=None, max_output_tokens=1024):
+    def chat_with_metadata(
+        self, model, messages, response_format=None, max_output_tokens=1024,
+        timeout_seconds=None,
+    ):
         """Return response text and safe Ollama completion metadata.
 
         done_reason distinguishes malformed model output from output cut off
@@ -119,6 +122,10 @@ class OllamaClient:
             raise ValueError("max_output_tokens must be an integer")
         max_output_tokens = max(64, min(max_output_tokens, 2048))
         is_qwen3 = model.casefold().startswith("qwen3")
+        read_timeout = self.timeout if timeout_seconds is None else timeout_seconds
+        if isinstance(read_timeout, bool) or not isinstance(read_timeout, (int, float)):
+            raise ValueError("timeout_seconds must be numeric")
+        read_timeout = max(5.0, min(float(read_timeout), 600.0))
         try:
             payload = {
                 "model": model,
