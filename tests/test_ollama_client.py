@@ -226,3 +226,20 @@ def test_embed_includes_http_error_details(monkeypatch):
     monkeypatch.setattr(httpx, "post", fail)
     with pytest.raises(OllamaError, match=r"HTTP 404.*model not found"):
         OllamaClient().embed("missing-embedding-model", "text")
+
+
+
+def test_chat_with_metadata_accepts_bounded_per_request_read_timeout(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs) or FakeResponse({
+            "message": {"content": '{"ok":true}'}
+        })
+    ))
+
+    OllamaClient(timeout=120).chat_with_metadata(
+        "qwen3:8b", [{"role": "user", "content": "infer"}],
+        timeout_seconds=300,
+    )
+
+    assert captured["timeout"].read == 300
