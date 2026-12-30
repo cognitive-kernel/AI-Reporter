@@ -72,12 +72,14 @@ def test_validates_opaque_column_relationship_against_all_sampled_values():
     )
 
     link = result["relationships"][0]
-    assert link["verified"] is True
-    assert link["confidence"] == "medium"
-    assert link["validation_status"] == "validated_read_only_join"
+    assert link["verified"] is False
+    assert link["sample_validation_passed"] is True
+    assert link["validation_scope"] == "sampled_values_only"
+    assert link["validation_status"] == "sample_validated_read_only_join"
     assert link["validation"]["left_to_right_sample_coverage"] == 1.0
     assert link["validation"]["right_to_left_sample_coverage"] == 1.0
-    assert result["validated_relationship_count"] == 1
+    assert result["sample_validated_relationship_count"] == 1
+    assert result["validated_relationship_count"] == 0
     assert link["validation"]["join_cardinality"] == {
         "matched_row_pairs": 3,
         "source_distinct_values": 3,
@@ -170,7 +172,8 @@ def test_reports_target_side_row_multiplication_for_sampled_join_values():
     )
 
     link = result["relationships"][0]
-    assert link["verified"] is True
+    assert link["verified"] is False
+    assert link["sample_validation_passed"] is True
     assert link["validation"]["target_row_multiplication_detected"] is True
     assert link["validation"]["sampled_join_shape"] == "one_to_many"
     assert link["validation"]["join_cardinality"]["matched_row_pairs"] == 7
