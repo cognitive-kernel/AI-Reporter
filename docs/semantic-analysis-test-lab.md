@@ -98,11 +98,13 @@ The current profiler uses bounded `TOP` samples without guaranteed statistical r
 
 ## Relationship validation scope
 
-A relationship inferred from overlapping sample values remains a hypothesis. The current read-only join checks test the sampled distinct values in both directions and inspect join multiplication only for those values. They do **not** prove referential coverage or cardinality across the full tables.
+A relationship inferred from overlapping sample values remains a hypothesis. The first read-only check compares sampled distinct values in both directions and measures sample join multiplication; it does not prove complete-table coverage.
 
-The application therefore records successful checks as `sample_validated_read_only_join`, sets `sample_validation_passed=true`, and keeps `verified=false`. Relationship graphs and confidence scoring must not promote these sample-only checks to full verification. A relationship may be marked fully verified only after an explicitly full-table validation reports `validation_scope=full_table` and `validation_status=validated_full_scope_read_only_join`.
+After a candidate passes that sample check, the profiler performs a second, bounded full-scope validation for at most three relationships per scan. It aggregates all non-NULL distinct values and row multiplicities on both sides, measures directional orphan counts and join cardinality, and returns no raw values. The SQL query timeout remains bounded by the profiler timeout. Candidates that do not pass sample validation are never promoted to the full-table stage.
 
-Full-table validation is a separate capability still to be implemented. Until then, inferred joins must remain visibly provisional and must not be used as unquestioned facts for financial or operational calculations.
+A candidate is marked `verified=true` only when at least one complete distinct-value domain is contained in the other, the join is not many-to-many, catalog identities still match, and the full-scope query succeeds. Successful validation is recorded as `validation_scope=full_table` and `validation_status=validated_full_scope_read_only_join`. Partial overlap, many-to-many ambiguity, catalog mismatch, query errors, and timeout all fail closed. A relationship with full-table validation is still evidence about a join predicate and cardinality; it does not, by itself, prove the business meaning of the joined columns.
+
+The full-scope check can scan large tables. Its per-scan candidate limit and SQL timeout are deliberate safeguards; skipped or timed-out candidates remain unverified and must not be used as unquestioned facts for financial or operational calculations.
 
 ## Name-independent data-shape inference
 
