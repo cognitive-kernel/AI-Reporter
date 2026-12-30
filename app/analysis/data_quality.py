@@ -56,7 +56,7 @@ def analyze_profile_quality(profile):
                 and row_estimate > 0 and sample_rows >= row_estimate
             )
             assessment_eligible = (
-                assessment_eligible or sample_covers_estimated_table
+                sample_rows >= _MIN_SIGNAL_SAMPLE or sample_covers_estimated_table
             )
             if sample_rows <= 0:
                 totals["columns_analyzed"] += 1
@@ -99,25 +99,25 @@ def analyze_profile_quality(profile):
             data_type = str(column.get("data_type") or "").casefold()
             signals = []
 
-            if sample_rows >= _MIN_SIGNAL_SAMPLE and null_ratio >= 0.5:
+            if assessment_eligible and null_ratio >= 0.5:
                 signals.append({
                     "code": "high_null_ratio", "severity": "high",
                     "observed_ratio": round(null_ratio, 4),
                     "message": "بیش از نیمی از نمونه این ستون NULL است.",
                 })
-            elif sample_rows >= _MIN_SIGNAL_SAMPLE and null_ratio >= 0.1:
+            elif assessment_eligible and null_ratio >= 0.1:
                 signals.append({
                     "code": "null_values_present", "severity": "medium",
                     "observed_ratio": round(null_ratio, 4),
                     "message": "در نمونه این ستون مقدار NULL مشاهده شده است.",
                 })
-            if sample_rows >= _MIN_SIGNAL_SAMPLE and empty_ratio >= 0.1:
+            if assessment_eligible and empty_ratio >= 0.1:
                 signals.append({
                     "code": "empty_text_values", "severity": "medium",
                     "observed_ratio": round(empty_ratio, 4),
                     "message": "مقادیر متنی خالی در نمونه مشاهده شده‌اند.",
                 })
-            if (sample_rows >= _MIN_SIGNAL_SAMPLE and nonnull >= _MIN_SIGNAL_SAMPLE
+            if (assessment_eligible and (nonnull >= _MIN_SIGNAL_SAMPLE or sample_covers_estimated_table)
                     and distinct_count is not None and distinct_count <= 1):
                 signals.append({
                     "code": "constant_column", "severity": "low",
@@ -128,13 +128,13 @@ def analyze_profile_quality(profile):
                 key for key in ("text", "numeric_like", "date_like", "email_like", "phone_like")
                 if kinds.get(key, 0) > 0
             }
-            if sample_rows >= _MIN_SIGNAL_SAMPLE and len(text_kinds) > 1:
+            if assessment_eligible and len(text_kinds) > 1:
                 signals.append({
                     "code": "mixed_text_formats", "severity": "medium",
                     "observed_kinds": sorted(text_kinds),
                     "message": "چند الگوی متفاوت مقدار متنی در یک ستون دیده شده است.",
                 })
-            if (sample_rows >= _MIN_SIGNAL_SAMPLE and data_type in {
+            if (assessment_eligible and data_type in {
                     "char", "nchar", "varchar", "nvarchar", "text", "ntext"
                 } and nonnull > 0):
                 numeric_date_count = sum(
