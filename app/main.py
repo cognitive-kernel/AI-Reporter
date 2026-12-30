@@ -539,6 +539,13 @@ class PreferencesRequest(BaseModel):
     model: str = Field(default="", max_length=200)
     ollama_base_url: str = Field(default="http://127.0.0.1:11434", max_length=500)
     ollama_timeout_seconds: int = Field(default=120, ge=5, le=600)
+    ollama_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
+    ollama_num_ctx: int = Field(default=8192, ge=2048, le=131072)
+    ollama_max_output_tokens: int = Field(default=8192, ge=256, le=8192)
+    ollama_embedding_model: str = Field(default="", max_length=200)
+    concept_inference_enabled: bool = True
+    qwen3_thinking_enabled: bool = True
+    concept_inference_max_batches: int = Field(default=0, ge=0, le=50)
     sql_query_timeout_seconds: int = Field(default=30, ge=1, le=300)
     sql_max_rows: int = Field(default=500, ge=1, le=10000)
 
@@ -553,6 +560,29 @@ def _vault():
 
 def _saved():
     return preferences.load()
+
+
+def _ollama_client_from_preferences(values=None):
+    values = values if isinstance(values, dict) else _saved()
+    return OllamaClient(
+        values.get("ollama_base_url", settings.ollama_base_url),
+        values.get("ollama_timeout_seconds", settings.ollama_timeout_seconds),
+        temperature=values.get("ollama_temperature", 0.0),
+        num_ctx=values.get("ollama_num_ctx", 8192),
+        max_output_tokens=values.get("ollama_max_output_tokens", 8192),
+        thinking_enabled=values.get("qwen3_thinking_enabled", True),
+    )
+
+
+def _effective_inference_batches(requested=None):
+    if requested is not None:
+        return requested or None
+    configured = _saved().get("concept_inference_max_batches", 0)
+    try:
+        configured = int(configured)
+    except (TypeError, ValueError):
+        configured = 0
+    return configured if configured > 0 else None
 
 
 def _sql_timeout():
@@ -626,12 +656,8 @@ def _build_semantic_map_with_inference(
 ):
     """Run bounded scan-time concept inference and independent SQL validation."""
     saved_settings = _saved()
-    ollama_client = ollama
-    if saved_settings.get("ollama_base_url"):
-        ollama_client = OllamaClient(
-            saved_settings["ollama_base_url"],
-            saved_settings.get("ollama_timeout_seconds", settings.ollama_timeout_seconds),
-        )
+    inference_enabled = bool(saved_settings.get("concept_inference_enabled", True))
+    ollama_client = _ollama_client_from_preferences(saved_settings)
     ollama_status = ollama_client.health()
     installed_models = {
         item.get("name") for item in ollama_status.get("models", [])
@@ -660,14 +686,24 @@ def _build_semantic_map_with_inference(
         )
     semantic_map = build_semantic_map(
         profile, snapshot,
-        ollama=ollama_client if ollama_status.get("available") else None,
-        model=scan_model,
+        ollama=ollama_client if inference_enabled and ollama_status.get("available") else None,
+        model=scan_model if inference_enabled else None,
         progress_callback=progress_callback,
         checkpoint_load=load_checkpoint,
         checkpoint_save=save_checkpoint,
         max_batches=max_batches,
     )
     concept_evidence = semantic_map.get("business_concept_evidence") or {}
+    if not inference_enabled:
+        concept_evidence.update({
+            "status": "disabled",
+            "inference_status": "disabled",
+            "model": scan_model,
+            "hypotheses": [],
+            "concepts": {},
+            "hypothesis_count": 0,
+            "disabled_reason": "concept_inference_disabled_in_settings",
+        })
     validation = {
         "method": "open_vocabulary_independent_aggregate_hypothesis_tests_v1",
         "candidate_count": 0,
@@ -1045,7 +1081,20 @@ def delete_source(source_id: str):
 @app.get("/api/settings")
 def get_preferences():
     saved = _saved()
-    return {**saved, "password": "", "has_password": bool(_password())}
+    defaults = {
+        "ollama_base_url": settings.ollama_base_url,
+        "ollama_timeout_seconds": settings.ollama_timeout_seconds,
+        "ollama_temperature": 0.0,
+        "ollama_num_ctx": 8192,
+        "ollama_max_output_tokens": 8192,
+        "ollama_embedding_model": settings.ollama_embedding_model,
+        "concept_inference_enabled": True,
+        "qwen3_thinking_enabled": True,
+        "concept_inference_max_batches": 0,
+        "sql_query_timeout_seconds": settings.sql_query_timeout_seconds,
+        "sql_max_rows": settings.sql_max_rows,
+    }
+    return {**defaults, **saved, "password": "", "has_password": bool(_password())}
 
 
 @app.put("/api/settings")
@@ -1065,7 +1114,7 @@ def save_preferences(request: PreferencesRequest):
             raise HTTPException(status_code=503,
                 detail=f"ذخیره رمز عبور در مخزن امن سیستم‌عامل ناموفق بود: {type(exc).__name__}") from exc
     preferences.save(values)
-    ollama = OllamaClient(values["ollama_base_url"], values["ollama_timeout_seconds"])
+    ollama = _ollama_client_from_preferences(values)
     return {"saved": True, "has_password": bool(_password())}
 
 
@@ -1084,8 +1133,7 @@ def health():
     global ollama
     saved = _saved()
     if saved.get("ollama_base_url"):
-        ollama = OllamaClient(saved["ollama_base_url"],
-            saved.get("ollama_timeout_seconds", settings.ollama_timeout_seconds))
+        ollama = _ollama_client_from_preferences(saved)
     status = ollama.health()
     hardware = detect_hardware()
     recommended = recommend_model(status.get("models", []),
@@ -1147,7 +1195,7 @@ def scan_database(request: ConnectionRequest):
         _scan_progress({"stage": scan_stage, "status": "running"})
         semantic_map, concept_validation = _build_semantic_map_with_inference(
             connection, profile, snapshot, progress_callback=_scan_progress,
-            max_batches=request.max_inference_batches,
+            max_batches=_effective_inference_batches(request.max_inference_batches),
         )
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
@@ -1281,7 +1329,7 @@ def start_registered_source_scan_job(
 ):
     return _start_scan_job(lambda: scan_registered_source(
         source_id, force_rebuild=force_rebuild,
-        max_inference_batches=max_inference_batches,
+        max_inference_batches=_effective_inference_batches(max_inference_batches),
     ))
 
 
@@ -1454,7 +1502,7 @@ def ask_registered_source(source_id: str, request: SourceAskRequest):
             max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
             timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
             knowledge_store=store, snapshot_id=snapshot_record["id"],
-            embedding_model=settings.ollama_embedding_model,
+            embedding_model=_saved().get("ollama_embedding_model", settings.ollama_embedding_model),
         )
         connection = connect(credentials)
         return assistant.answer(connection, request.question, snapshot_record["snapshot"])
