@@ -388,7 +388,7 @@ def _full_scope_relationship_metrics(cursor, left, right):
         "THEN L.[row_count] * R.[row_count] ELSE CONVERT(bigint, 0) END) "
         "FROM [L] FULL OUTER JOIN [R] ON L.[join_value] = R.[join_value]"
     )
-    cursor.execute(sql)
+    cursor.execute(sql, ())
     row = cursor.fetchone()
     if row is None:
         raise RuntimeError("Full-scope relationship validation returned no result")
