@@ -546,3 +546,52 @@ def test_analyzer_extracts_redacted_filter_grouping_and_having_lineage():
     }
     assert clauses["group_by"]["source_columns"][0]["column"] == "entity_id"
     assert "SUM" in clauses["having"]["expression_facts"]["aggregate_functions"]
+
+
+
+def test_analyzer_extracts_case_decision_and_aggregate_operand_evidence():
+    result = analyze_module_definitions([{
+        "schema_name": "lab",
+        "name": "px",
+        "type_desc": "SQL_STORED_PROCEDURE",
+        "definition": """
+            CREATE PROCEDURE lab.px AS
+            SELECT
+                CASE
+                    WHEN state_label = N'OPEN' AND derived_position > 0
+                        THEN N'REQUIRES_ACTION'
+                    WHEN state_label = N'CLOSED' OR derived_position <= 0
+                        THEN N'NO_ACTION'
+                    ELSE N'UNCLASSIFIED'
+                END AS processing_result,
+                SUM(k7 * k8) AS signed_activity
+            FROM lab.b29
+            GROUP BY state_label, derived_position
+        """,
+    }])
+    module = result["modules"][0]
+    decision = next(
+        item for item in module["projections"]
+        if item["alias"] == "processing_result"
+    )["expression_facts"]
+    aggregate = next(
+        item for item in module["projections"]
+        if item["alias"] == "signed_activity"
+    )["expression_facts"]
+
+    assert decision["case_predicate_columns"] == ["derived_position", "state_label"]
+    assert len(decision["case_branch_evidence"]) == 3
+    assert decision["case_branch_evidence"][0]["predicate"] == {
+        "columns": ["derived_position", "state_label"],
+        "comparison_operators": ["equals", "greater_than"],
+        "logical_operators": ["and"],
+    }
+    assert decision["case_branch_evidence"][0]["result_literal_kinds"] == ["string"]
+    assert aggregate["aggregate_evidence"] == [{
+        "function": "SUM",
+        "source_columns": ["k7", "k8"],
+        "arithmetic_operators": ["multiply"],
+    }]
+    rendered = str(module)
+    assert "REQUIRES_ACTION" not in rendered
+    assert "OPEN" not in rendered
