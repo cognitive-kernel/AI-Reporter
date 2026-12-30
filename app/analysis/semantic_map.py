@@ -90,6 +90,7 @@ def build_semantic_map(
         "confidence_evidence_kinds", "verified", "sample_validation_passed",
         "validation_scope", "validation_status",
         "validation", "full_table_validation", "full_table_verified",
+        "static_sql_join_evidence", "independent_static_sql_join",
         "full_table_validation_status", "full_table_validation_error_type",
         "limitations",
     )
