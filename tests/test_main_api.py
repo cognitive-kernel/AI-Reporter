@@ -608,3 +608,48 @@ def test_limited_concept_inference_rejects_missing_saved_profile(client):
     })
 
     assert response.status_code == 409
+
+
+
+def test_partial_general_settings_update_preserves_legacy_database_connection(
+    client, tmp_path, monkeypatch,
+):
+    preferences = SettingsStore(tmp_path / "prefs.sqlite3")
+    preferences.save({
+        "host": "192.168.1.110",
+        "port": 1433,
+        "database": "Rahkaran_sg3",
+        "username": "AIReporter_ReadOnly",
+        "driver": "ODBC Driver 18 for SQL Server",
+        "encrypt": True,
+        "trust_server_certificate": False,
+        "sql_query_timeout_seconds": 60,
+    })
+    monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main, "OllamaClient", lambda *args, **kwargs: object())
+
+    response = client.put("/api/settings", json={
+        "model": "qwen3:8b",
+        "ollama_base_url": "http://127.0.0.1:11434",
+        "ollama_timeout_seconds": 600,
+    })
+
+    assert response.status_code == 200
+    saved = preferences.load()
+    assert saved["host"] == "192.168.1.110"
+    assert saved["database"] == "Rahkaran_sg3"
+    assert saved["username"] == "AIReporter_ReadOnly"
+    assert saved["sql_query_timeout_seconds"] == 60
+    assert saved["model"] == "qwen3:8b"
+    assert saved["ollama_timeout_seconds"] == 600
+
+
+def test_home_ui_separates_registered_database_connections_from_general_settings(client):
+    response = client.get("/")
+
+    assert response.status_code == 200
+    assert "تنظیمات عمومی مدل و تحلیل" in response.text
+    assert "اتصال هر پایگاه داده و رمز آن فقط در بخش" in response.text
+    assert 'id="sourceDetails"' in response.text
+    assert 'id="host"' not in response.text
+    assert 'id="password"' not in response.text
