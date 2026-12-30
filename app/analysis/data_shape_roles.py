@@ -301,11 +301,13 @@ def discover_data_shape_roles(profile, candidate_ids=None):
         roles = shape.get("table_role_candidates") or []
         columns = shape.get("column_role_candidates") or []
         quantitative_count = sum(
-            "quantitative_measure_candidate" in {
+            "quantitative_measure_candidate" in column_roles
+            and "candidate_key_or_identifier" not in column_roles
+            for column in columns
+            for column_roles in [{
                 role.get("role") for role in (column.get("roles") or [])
                 if isinstance(role, dict)
-            }
-            for column in columns
+            }]
         )
         categorical_count = sum(
             "categorical_attribute_candidate" in {
