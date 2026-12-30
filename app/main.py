@@ -1743,6 +1743,15 @@ def database_profile():
             "data_shape_hypothesis_count": semantic_map.get(
                 "data_shape_hypothesis_count", 0
             ),
+            "data_shape_table_count": (
+                semantic_map.get("data_shape_evidence") or {}
+            ).get("table_shape_count", 0),
+            "data_shape_column_role_candidate_count": (
+                semantic_map.get("data_shape_evidence") or {}
+            ).get("column_role_candidate_count", 0),
+            "data_shape_table_role_candidate_count": (
+                semantic_map.get("data_shape_evidence") or {}
+            ).get("table_role_candidate_count", 0),
             "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
             "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
