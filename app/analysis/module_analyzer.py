@@ -84,11 +84,18 @@ def _predicate_facts(expression):
 
 def _literal_kinds(expression):
     kinds = set()
-    for literal in expression.find_all(exp.Literal):
+    literals = list(expression.find_all(exp.Literal))
+    if isinstance(expression, exp.Literal):
+        literals.append(expression)
+    for literal in literals:
         kinds.add("string" if literal.is_string else "numeric")
-    if any(True for _ in expression.find_all(exp.Boolean)):
+    if isinstance(expression, exp.Boolean) or any(
+        True for _ in expression.find_all(exp.Boolean)
+    ):
         kinds.add("boolean")
-    if any(True for _ in expression.find_all(exp.Null)):
+    if isinstance(expression, exp.Null) or any(
+        True for _ in expression.find_all(exp.Null)
+    ):
         kinds.add("null")
     return sorted(kinds)
 
