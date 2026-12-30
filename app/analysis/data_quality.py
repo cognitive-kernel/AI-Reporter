@@ -37,6 +37,10 @@ def analyze_profile_quality(profile):
         "mixed_format_columns": 0,
         "text_encoded_numeric_or_date_columns": 0,
         "candidate_key_columns": 0,
+        "assessed_columns": 0,
+        "insufficient_sample_columns": 0,
+        "columns_without_sample": 0,
+        "columns_without_detected_signals": 0,
     }
 
     for table in tables:
@@ -47,8 +51,23 @@ def analyze_profile_quality(profile):
             shallow_rows = int(_number(table.get("sampled_rows")) or 0)
             sample_rows = deep_rows or shallow_rows
             if sample_rows <= 0:
+                totals["columns_analyzed"] += 1
+                totals["columns_without_sample"] += 1
+                column_results.append({
+                    "column": str(column.get("column") or ""),
+                    "data_type": str(column.get("data_type") or "").casefold(),
+                    "sample_size": 0,
+                    "sample_source": "none",
+                    "assessment_status": "no_sample",
+                    "minimum_required_sample_size": _MIN_SIGNAL_SAMPLE,
+                    "null_ratio": None,
+                    "distinct_ratio": None,
+                    "signals": [],
+                })
                 continue
             deep = deep_rows > 0
+            assessed = sample_rows >= _MIN_SIGNAL_SAMPLE
+            totals["assessed_columns" if assessed else "insufficient_sample_columns"] += 1
             prefix = "deep_" if deep else ""
             nonnull = _number(column.get(prefix + "sample_non_null_count"))
             null_ratio = _number(column.get(prefix + "sample_null_ratio"))
@@ -126,6 +145,9 @@ def analyze_profile_quality(profile):
                     "message": "این ستون در نمونه ویژگی یک شناسه یکتا را دارد؛ یکتایی کل جدول هنوز اثبات نشده است.",
                 })
 
+            if assessed and not signals:
+                totals["columns_without_detected_signals"] += 1
+
             for signal in signals:
                 totals["signals"] += 1
                 totals[signal["severity"] + "_severity_signals"] += 1
@@ -148,6 +170,12 @@ def analyze_profile_quality(profile):
                 "data_type": data_type,
                 "sample_size": sample_rows,
                 "sample_source": "deep" if deep else "shallow",
+                "assessment_status": (
+                    "assessed_with_signals" if assessed and signals
+                    else "assessed_no_signal_detected" if assessed
+                    else "insufficient_sample"
+                ),
+                "minimum_required_sample_size": _MIN_SIGNAL_SAMPLE,
                 "null_ratio": round(null_ratio, 4),
                 "distinct_ratio": (
                     round(distinct_ratio, 4) if distinct_ratio is not None else None
@@ -168,7 +196,15 @@ def analyze_profile_quality(profile):
             })
 
     return {
-        "method": "conservative_sample_quality_signals_v1",
+        "method": "conservative_sample_quality_signals_v2_assessment_coverage",
+        "status": (
+            "no_sample" if totals["columns_without_sample"] == totals["columns_analyzed"]
+            else "partially_assessed" if (
+                totals["insufficient_sample_columns"] or totals["columns_without_sample"]
+            )
+            else "assessed"
+        ),
+        "minimum_required_sample_size": _MIN_SIGNAL_SAMPLE,
         "summary": totals,
         "tables": table_results,
         "interpretation": (
