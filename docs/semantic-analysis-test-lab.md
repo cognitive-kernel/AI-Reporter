@@ -95,3 +95,11 @@ The semantic map now includes `data_quality_evidence`. It reports conservative s
 These are investigation signals, not automatic data corrections or proof of invalid business data. A candidate key is not a uniqueness constraint; mixed formats may be intentional; NULLs may be allowed; and a sample may miss rare defects. Each signal retains its sample size and whether it came from the shallow or deep profile. Raw cell values are not persisted or returned.
 
 The current profiler uses bounded `TOP` samples without guaranteed statistical representativeness. Therefore the quality summary must not be used as a final pass/fail gate for financial or operational calculations. Such calculations still require a question-specific, read-only SQL validation plan over the relevant full data scope, explicit business rules, reconciliation checks, and provenance for every displayed result.
+
+## Relationship validation scope
+
+A relationship inferred from overlapping sample values remains a hypothesis. The current read-only join checks test the sampled distinct values in both directions and inspect join multiplication only for those values. They do **not** prove referential coverage or cardinality across the full tables.
+
+The application therefore records successful checks as `sample_validated_read_only_join`, sets `sample_validation_passed=true`, and keeps `verified=false`. Relationship graphs and confidence scoring must not promote these sample-only checks to full verification. A relationship may be marked fully verified only after an explicitly full-table validation reports `validation_scope=full_table` and `validation_status=validated_full_scope_read_only_join`.
+
+Full-table validation is a separate capability still to be implemented. Until then, inferred joins must remain visibly provisional and must not be used as unquestioned facts for financial or operational calculations.
