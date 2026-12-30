@@ -131,3 +131,50 @@ def test_distinguishes_assessed_clean_sample_from_insufficient_sample():
     assert result["summary"]["assessed_columns"] == 1
     assert result["summary"]["columns_without_detected_signals"] == 1
     assert result["summary"]["columns_without_sample"] == 1
+
+
+def test_complete_small_table_is_assessed_when_sample_matches_catalog_row_estimate():
+    profile = {
+        "tables": [{
+            "table_id": "T6", "schema": "lab", "table": "small_complete",
+            "sampled_rows": 4, "approximate_row_count": 4,
+            "columns": [{
+                "column": "mostly_null", "data_type": "int",
+                "sample_non_null_count": 2, "sample_null_ratio": 0.5,
+                "sample_distinct_count": 1, "sample_distinct_ratio": 0.5,
+                "sample_value_kinds": {"numeric": 2},
+            }],
+        }],
+    }
+
+    result = analyze_profile_quality(profile)
+    column = result["tables"][0]["columns"][0]
+
+    assert result["status"] == "assessed"
+    assert result["summary"]["assessed_columns"] == 1
+    assert column["assessment_status"] == "assessed_with_signals"
+    assert column["sample_covers_estimated_table"] is True
+    assert column["assessment_scope"] == "sample_matches_catalog_row_estimate"
+    assert {item["code"] for item in column["signals"]} == {
+        "high_null_ratio", "constant_column",
+    }
+
+
+def test_small_sample_is_not_assessed_when_catalog_estimate_is_larger():
+    profile = {
+        "tables": [{
+            "table_id": "T7", "schema": "lab", "table": "not_complete",
+            "sampled_rows": 4, "approximate_row_count": 40,
+            "columns": [{
+                "column": "value", "data_type": "int",
+                "sample_non_null_count": 4, "sample_null_ratio": 0,
+                "sample_distinct_count": 1, "sample_distinct_ratio": 0.25,
+                "sample_value_kinds": {"numeric": 4},
+            }],
+        }],
+    }
+
+    column = analyze_profile_quality(profile)["tables"][0]["columns"][0]
+
+    assert column["assessment_status"] == "insufficient_sample"
+    assert column["sample_covers_estimated_table"] is False
