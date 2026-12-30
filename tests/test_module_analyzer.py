@@ -419,3 +419,81 @@ def test_analyzer_preserves_explicit_database_identity_in_join_lineage():
     pair = result["modules"][0]["join_evidence"][0]["equality_pairs"][0]
     assert pair["left"]["source_database"] == ""
     assert pair["right"]["source_database"] == "ExternalDb"
+
+
+
+def test_cte_projection_lineage_resolves_physical_join_columns_from_semantic_lab():
+    from pathlib import Path
+    from app.analysis.module_analyzer import analyze_module_definitions
+    from app.analysis.relationship_validator import build_static_sql_join_hypotheses
+
+    fixture = (
+        Path(__file__).parent / "fixtures" / "sqlserver_semantic_lab.sql"
+    ).read_text(encoding="utf-8")
+    start = fixture.index("CREATE VIEW lab.vx AS")
+    end = fixture.index("\nGO", start)
+    view_definition = fixture[start:end]
+    analysis = analyze_module_definitions([{
+        "schema_name": "lab",
+        "name": "vx",
+        "type_desc": "VIEW",
+        "definition": view_definition,
+    }])
+    module = analysis["modules"][0]
+    assert module["parse_status"] == "parsed"
+
+    pairs = {
+        (
+            (pair["left"].get("source_schema"), pair["left"].get("source_name"),
+             pair["left"].get("column")),
+            (pair["right"].get("source_schema"), pair["right"].get("source_name"),
+             pair["right"].get("column")),
+        )
+        for join in module["join_evidence"]
+        for pair in join["equality_pairs"]
+    }
+    normalized = {
+        frozenset((tuple(part.casefold() for part in left),
+                   tuple(part.casefold() for part in right)))
+        for left, right in pairs
+    }
+    expected = {
+        frozenset((("lab", "b29", "k6"), ("lab", "a17", "k1"))),
+        frozenset((("lab", "c41", "k10"), ("lab", "a17", "k1"))),
+        frozenset((("lab", "d53", "k14"), ("lab", "a17", "k2"))),
+    }
+    assert expected.issubset(normalized)
+
+    identities = {
+        "T1": {"schema": "lab", "table": "a17"},
+        "T2": {"schema": "lab", "table": "b29"},
+        "T3": {"schema": "lab", "table": "c41"},
+        "T4": {"schema": "lab", "table": "d53"},
+    }
+    sampled = [
+        {"table_id": table_id, "schema": identity["schema"],
+         "table": identity["table"], "column": column, "data_type": "int",
+         "values": {"1", "2", "3", "4"}}
+        for table_id, identity, column in (
+            ("T1", identities["T1"], "k1"),
+            ("T1", identities["T1"], "k2"),
+            ("T2", identities["T2"], "k6"),
+            ("T3", identities["T3"], "k10"),
+            ("T4", identities["T4"], "k14"),
+        )
+    ]
+    candidates = build_static_sql_join_hypotheses(
+        {"modules": [module]}, identities, sampled,
+    )
+    candidate_pairs = {
+        frozenset((
+            (item["from_table"]["table"], item["from_table"]["column"]),
+            (item["to_table"]["table"], item["to_table"]["column"]),
+        ))
+        for item in candidates
+    }
+    assert {
+        frozenset((("b29", "k6"), ("a17", "k1"))),
+        frozenset((("c41", "k10"), ("a17", "k1"))),
+        frozenset((("d53", "k14"), ("a17", "k2"))),
+    }.issubset(candidate_pairs)
