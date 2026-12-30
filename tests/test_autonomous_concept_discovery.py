@@ -703,3 +703,30 @@ def test_remote_ollama_never_receives_catalog_identifiers_or_module_context():
     assert "AmountX" not in sent
     assert "application_logic_context" not in sent
     assert result["selection"]["catalog_identifiers_sent"] is False
+
+
+
+def test_ollama_http_error_exposes_bounded_actionable_server_reason():
+    from app.ollama import OllamaError
+    from app.analysis.autonomous_concept_discovery import _safe_inference_error
+
+    error = OllamaError(
+        'Ollama inference failed: HTTP 400: {"error":"model context length exceeded"}'
+    )
+    assert _safe_inference_error(error) == (
+        "OllamaError HTTP 400: model context length exceeded"
+    )
+
+
+def test_ollama_error_diagnostics_do_not_expose_urls_or_unbounded_payloads():
+    from app.ollama import OllamaError
+    from app.analysis.autonomous_concept_discovery import _safe_inference_error
+
+    error = OllamaError(
+        "Ollama inference failed: HTTP 500: "
+        '{"error":"failed at http://127.0.0.1:11434/private?token=secret"}'
+    )
+    message = _safe_inference_error(error)
+    assert "secret" not in message
+    assert "http://" not in message
+    assert len(message) <= 220
