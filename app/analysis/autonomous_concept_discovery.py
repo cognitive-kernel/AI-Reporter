@@ -657,7 +657,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v7_case_aggregate_evidence",
+        "method": "scan_time_open_vocabulary_inference_v8_qwen3_reasoning",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -740,7 +740,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v11_case_aggregate_evidence", "model": model,
+            {"version": "concept-inference-checkpoint-v12_qwen3_reasoning", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -895,6 +895,11 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 "response_format": _CONCEPT_RESPONSE_SCHEMA,
                                 "max_output_tokens": output_budget,
                             }
+                            # Qwen3's reasoning mode is disabled by default in the
+                            # shared client for fast routine calls. Semantic inference
+                            # needs multi-step reasoning over graph and SQL evidence.
+                            if str(model).casefold().startswith("qwen3"):
+                                chat_options["think"] = True
                             if timeout_retry_seconds is not None:
                                 chat_options["timeout_seconds"] = timeout_retry_seconds
                             response_data = chat_with_metadata(
