@@ -118,7 +118,7 @@ def validate_sample_value_relationships(
     }
     relationships = []
     attempted = 0
-    validated = 0
+    sample_validated = 0
     connection.timeout = timeout
     cursor = None
     try:
@@ -229,10 +229,14 @@ def validate_sample_value_relationships(
                             "the join predicate matches but the relationship is ambiguous."
                         )
                     else:
-                        result["verified"] = True
-                        result["confidence"] = "high"
-                        result["validation_status"] = "validated_read_only_join"
-                        validated += 1
+                        # These SQL checks cover sampled values only. They
+                        # corroborate a candidate but cannot prove a full-table
+                        # relationship or justify a "verified" flag.
+                        result["verified"] = False
+                        result["sample_validation_passed"] = True
+                        result["validation_scope"] = "sampled_values_only"
+                        result["validation_status"] = "sample_validated_read_only_join"
+                        sample_validated += 1
                 else:
                     result["validation_status"] = "probable_only_live_join_not_confirmed"
             except Exception as exc:
@@ -249,14 +253,15 @@ def validate_sample_value_relationships(
         **(relationship_evidence or {}),
         "relationships": relationships,
         "validation_attempted_count": attempted,
-        "validated_relationship_count": validated,
+        "sample_validated_relationship_count": sample_validated,
+        "validated_relationship_count": 0,
         "validation_truncated": any(
             item.get("validation_status") in {
                 "not_attempted_limit", "not_attempted_value_limit"
             }
             for item in relationships
         ),
-        "method": "full_sample_overlap_with_bidirectional_read_only_join_validation_v2",
+        "method": "sample_overlap_with_bidirectional_sample_only_validation_v3",
         "raw_values_disclosed": False,
     }
 
