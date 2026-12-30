@@ -127,3 +127,8 @@ Quality summaries distinguish columns that were actually assessed from columns w
 ## Small-table sample coverage
 
 A bounded TOP sample can contain every row of a small table. When the sampled row count reaches the SQL Server catalog row-count estimate for that table, quality and data-shape analysis now records the scope as `sample_matches_catalog_row_estimate` and may assess the available rows even when fewer than eight exist. This is explicitly an estimate-based coverage signal, not a guarantee of a transactionally consistent full-table census; it does not upgrade a business hypothesis to a verified fact. If the estimate exceeds the sampled row count, the existing minimum-sample rule remains in force.
+
+
+## Independent SQL JOIN lineage and full-table validation
+
+When a SQL view or procedure contains a parsed equality JOIN that matches a data-overlap candidate, both evidence sources are retained rather than deduplicating away the SQL lineage. These independently supported candidates are prioritized for bounded full-table validation. The sample fan-out ambiguity guard remains in place for overlap-only candidates; it does not block a candidate backed by parsed SQL JOIN lineage, because full-table coverage and row multiplicity are then checked directly. Promotion still requires complete distinct-domain containment and rejects many-to-many cardinality. The SQL module is evidence of intended usage, not proof that the relationship is valid in current data.
