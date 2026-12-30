@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v13_sample_quality_signals"
+VERSION = "semantic_map_v14_sample_validation_scope"
 
 
 def build_semantic_map(
@@ -87,7 +87,8 @@ def build_semantic_map(
         "smaller_sample_coverage", "larger_sample_coverage",
         "max_shared_value_fanout", "validation_ambiguity",
         "confidence", "confidence_score", "confidence_assessment",
-        "confidence_evidence_kinds", "verified", "validation_status",
+        "confidence_evidence_kinds", "verified", "sample_validation_passed",
+        "validation_scope", "validation_status",
         "validation", "limitations",
     )
     endpoint_fields = {"schema", "table", "column", "data_type", "distinct_count", "distinct_ratio"}
