@@ -235,7 +235,7 @@ def test_scan_time_inference_emits_batch_progress_events():
     result = discover_open_vocabulary_concepts(
         profile, client, "test-model", progress_callback=events.append
     )
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
     assert events[0]["total_tables"] == 13
     assert events[0]["completed_tables"] == 0
     assert events[-1]["completed_tables"] == 13
@@ -317,7 +317,7 @@ def test_concept_inference_uses_structured_json_schema():
 
     result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
 
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
     schema = client.options[0]["response_format"]
     assert schema["type"] == "object"
     assert "hypotheses" in schema["required"]
@@ -341,7 +341,7 @@ def test_concept_inference_retries_once_when_model_returns_invalid_structure():
         _profile(), client, "test-model", progress_callback=events.append
     )
 
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
     assert len(client.messages) == 2
     assert any(event.get("event_type") == "batch_retry" for event in events)
     assert "top-level hypotheses array" in client.messages[1][-1]["content"]
@@ -370,7 +370,7 @@ def test_concept_inference_retries_an_empty_model_response():
     client = EmptyThenValidOllama("")
     result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
 
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
     assert len(client.messages) == 2
 
 def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
@@ -402,7 +402,7 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
         _profile(), client, "qwen3:8b", progress_callback=events.append
     )
 
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
     assert result["successful_batch_count"] == 1
     assert client.budgets == [1536, 3072]
     retry = next(event for event in events if event.get("event_type") == "batch_retry")
@@ -598,7 +598,7 @@ def test_empty_hypothesis_array_is_distinguished_from_rejected_hypotheses():
         _profile(), CaptureOllama(json.dumps({"hypotheses": []})), "test-model"
     )
 
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
     assert result["hypothesis_count"] == 0
     assert result["zero_hypothesis_batch_count"] == 1
     assert result["rejected_hypothesis_count"] == 0
