@@ -1,5 +1,6 @@
 import app.main as main
 from app.analysis.data_profiler import DataProfiler
+from app.settings_store import SettingsStore
 from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
 from app.knowledge.store import KnowledgeStore
 
@@ -45,6 +46,7 @@ def _semantic_map():
 
 
 def test_scan_reuses_persistent_index_after_confirming_catalog_is_unchanged(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "preferences", SettingsStore(tmp_path / "prefs.sqlite3"))
     source = {"host": "sql01", "port": 1433, "database": "Finance"}
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     snapshot_id = store.save_snapshot(_snapshot(source))
@@ -76,6 +78,7 @@ def test_scan_reuses_persistent_index_after_confirming_catalog_is_unchanged(monk
 
 
 def test_scan_promotes_legacy_snapshot_cache_before_reuse(monkeypatch, tmp_path):
+    monkeypatch.setattr(main, "preferences", SettingsStore(tmp_path / "legacy-prefs.sqlite3"))
     source = {"host": "sql01", "port": 1433, "database": "Finance"}
     store = KnowledgeStore(tmp_path / "knowledge.sqlite3")
     snapshot_id = store.save_snapshot(_snapshot(source))
