@@ -364,22 +364,24 @@ def _run_scan_job(job_id, runner):
         publish({"stage": "starting", "status": "running"})
         result = runner()
         with _scan_jobs_lock:
-            if job_id in _scan_jobs:
-                _scan_jobs[job_id].update({
+            job = _scan_jobs.get(job_id)
+            if job is not None:
+                job.update({
                     "status": "completed", "stage": "completed",
                     "result": result, "error": None,
                 })
-                _scan_jobs.save(job_id, _scan_jobs[job_id])
+                _scan_jobs.save(job_id, job)
     except Exception as exc:
         logger.exception("Scan job %s failed", job_id)
         detail = getattr(exc, "detail", None)
         with _scan_jobs_lock:
-            if job_id in _scan_jobs:
-                _scan_jobs[job_id].update({
+            job = _scan_jobs.get(job_id)
+            if job is not None:
+                job.update({
                     "status": "failed", "stage": "failed",
                     "error": str(detail or exc), "error_type": type(exc).__name__,
                 })
-                _scan_jobs.save(job_id, _scan_jobs[job_id])
+                _scan_jobs.save(job_id, job)
     finally:
         _scan_context.progress_callback = None
 
