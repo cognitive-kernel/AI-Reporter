@@ -210,7 +210,7 @@ def analyze_profile_quality(profile):
             })
 
     return {
-        "method": "conservative_sample_quality_signals_v2_assessment_coverage",
+        "method": "conservative_sample_quality_signals_v3_catalog_coverage_aware",
         "status": (
             "no_sample" if totals["columns_without_sample"] == totals["columns_analyzed"]
             else "partially_assessed" if (
