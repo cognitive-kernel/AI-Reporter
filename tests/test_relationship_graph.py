@@ -43,7 +43,7 @@ def test_graph_builds_mixed_paths_from_foreign_keys_and_opaque_sample_links():
     assert inferred["validation_status"] == "not_validated"
 
 
-def test_graph_preserves_validated_data_join_status():
+def test_graph_does_not_promote_legacy_sample_join_to_full_verification():
     result = build_relationship_evidence(
         {"catalog": {}}, {}, {"A", "B"},
         data_relationships={"relationships": [{
@@ -55,8 +55,8 @@ def test_graph_preserves_validated_data_join_status():
     )
 
     edge = result["direct_relationships"][0]
-    assert edge["evidence_type"] == "validated_read_only_join"
-    assert edge["verified"] is True
+    assert edge["evidence_type"] == "probable_sample_value_overlap"
+    assert edge["verified"] is False
 
 
 def test_graph_includes_static_sql_join_as_unverified_structural_evidence():
