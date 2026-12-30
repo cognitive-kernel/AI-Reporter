@@ -2169,3 +2169,46 @@ def test_parse_ignores_auxiliary_model_fields():
 def test_parse_rejects_json_without_supported_planner_fields():
     with pytest.raises(AssistantError, match="invalid structure"):
         DatabaseAssistant._parse(json.dumps({"reasoning": "not a planner response"}))
+
+
+
+def test_data_quality_context_is_bounded_and_contains_no_raw_values():
+    evidence = {
+        "data_quality_evidence": {
+            "method": "quality-v3",
+            "status": "assessed",
+            "summary": {"signals": 1, "assessed_columns": 2},
+            "tables": [{
+                "table_id": "T1",
+                "schema": "lab",
+                "table": "opaque",
+                "sample_size": 4,
+                "columns": [{
+                    "column": "A1",
+                    "data_type": "nvarchar",
+                    "sample_size": 4,
+                    "assessment_status": "assessed_with_signals",
+                    "sample_covers_estimated_table": True,
+                    "assessment_scope": "sample_matches_catalog_row_estimate",
+                    "null_ratio": 0.5,
+                    "distinct_ratio": 0.5,
+                    "signals": [{
+                        "code": "high_null_ratio",
+                        "severity": "high",
+                        "observed_ratio": 0.5,
+                        "message": "sample warning",
+                        "raw_value": "must-not-appear",
+                    }],
+                }],
+            }],
+            "raw_values_disclosed": False,
+        },
+    }
+
+    result = DatabaseAssistant._data_quality_context(evidence, {"T1"})
+
+    assert result["summary"]["signals"] == 1
+    assert result["tables"][0]["columns"][0]["sample_covers_estimated_table"] is True
+    assert result["tables"][0]["columns"][0]["signals"][0]["code"] == "high_null_ratio"
+    assert "must-not-appear" not in repr(result)
+    assert DatabaseAssistant._data_quality_context(evidence, {"T2"})["tables"] == []
