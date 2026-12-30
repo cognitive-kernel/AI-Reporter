@@ -119,8 +119,6 @@ def test_deep_profile_queue_must_be_complete_before_index_reuse():
 
 
 def test_index_cache_requires_current_semantic_map_version():
-    from app.analysis.semantic_map import VERSION
-
     profile_version = "database_wide_profile_v17_resumable_deep_queue"
     current = {
         "profile": {"method": profile_version},
