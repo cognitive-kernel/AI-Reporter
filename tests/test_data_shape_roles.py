@@ -85,3 +85,66 @@ def test_candidate_filter_limits_results_without_losing_relationship_context():
     result = discover_data_shape_roles(profile, candidate_ids={"T2"})
 
     assert [item["table_id"] for item in result["hypotheses"]] == ["T2"]
+
+def test_data_shape_roles_infer_generic_columns_and_table_shape_without_names():
+    profile = {
+        "tables": [{
+            "table_id": "opaque-1",
+            "schema": "s",
+            "table": "q17",
+            "sampled_rows": 20,
+            "approximate_row_count": 900,
+            "columns": [
+                {"column": "x1", "data_type": "bigint",
+                 "sample_non_null_count": 20, "sample_distinct_count": 20,
+                 "sample_distinct_ratio": 1.0, "sample_null_ratio": 0.0},
+                {"column": "x2", "data_type": "datetime2",
+                 "sample_non_null_count": 20, "sample_distinct_count": 18,
+                 "sample_distinct_ratio": 0.9, "sample_null_ratio": 0.0},
+                {"column": "x3", "data_type": "decimal",
+                 "sample_non_null_count": 20, "sample_distinct_count": 16,
+                 "sample_distinct_ratio": 0.8, "sample_null_ratio": 0.0,
+                 "sample_min": 1, "sample_max": 500, "sample_mean": 72},
+                {"column": "x4", "data_type": "int",
+                 "sample_non_null_count": 20, "sample_distinct_count": 4,
+                 "sample_distinct_ratio": 0.2, "sample_null_ratio": 0.0},
+            ],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = discover_data_shape_roles(profile)
+    shape = result["table_shapes"][0]
+    by_column = {item["column"]: {role["role"] for role in item["roles"]}
+                 for item in shape["column_role_candidates"]}
+
+    assert "candidate_key_or_identifier" in by_column["x1"]
+    assert "temporal_attribute_candidate" in by_column["x2"]
+    assert "quantitative_measure_candidate" in by_column["x3"]
+    assert "categorical_attribute_candidate" in by_column["x4"]
+    assert shape["table_role_candidates"][0]["role"] == "fact_or_event_record_candidate"
+    assert shape["validated"] is False
+    assert result["validated_count"] == 0
+
+
+def test_dirty_sample_flags_null_and_constant_columns_without_claiming_invalid_data():
+    profile = {
+        "tables": [{
+            "table_id": "opaque-2",
+            "sampled_rows": 10,
+            "columns": [
+                {"column": "x1", "data_type": "nvarchar",
+                 "sample_non_null_count": 6, "sample_distinct_count": 1,
+                 "sample_distinct_ratio": 0.1, "sample_null_ratio": 0.4},
+            ],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+
+    result = discover_data_shape_roles(profile)
+    roles = {role["role"] for item in result["table_shapes"][0]["column_role_candidates"]
+             for role in item["roles"]}
+
+    assert "high_null_rate_quality_warning" in roles
+    assert "constant_or_near_constant_candidate" in roles
+    assert result["table_shapes"][0]["validated"] is False
