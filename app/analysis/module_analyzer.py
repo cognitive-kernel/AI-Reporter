@@ -4,6 +4,7 @@ This module never executes or evaluates SQL. It extracts bounded structural evid
 from visible definitions and keeps catalog dependencies separate.
 """
 from collections import Counter
+import re
 
 import sqlglot
 from sqlglot import exp
@@ -34,7 +35,11 @@ def _safe_sql(expression, limit=500):
             node.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
         elif type(node).__name__ in {"National", "UnicodeString"}:
             node.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
-    return safe_expression.sql(dialect="tsql")[:limit]
+    rendered = safe_expression.sql(dialect="tsql")
+    # SQLGlot versions may render T-SQL Unicode literals through dialect nodes
+    # that are not exposed as exp.Literal; redact again at the rendered boundary.
+    rendered = re.sub(r"(?i)N?'(?:''|[^'])*'", "'[REDACTED_STRING_LITERAL]'", rendered)
+    return rendered[:limit]
 
 
 def _safe_projection_sql(projection):
