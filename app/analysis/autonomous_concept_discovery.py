@@ -700,13 +700,13 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     from app.analysis.semantic_context import build_contextual_inference_batches
 
     # Connected graphs carry cross-table and SQL-module context. Keep the primary
-# inference unit deliberately small for CPU-hosted local models; one-hop
-# summaries preserve graph-wide evidence without making each prompt huge.
-work_units = build_contextual_inference_batches(
-    selected, relationships,
-    max_tables=2 if relationships else 6,
-    max_context_tables=8 if relationships else 24,
-)
+    # inference unit deliberately small for CPU-hosted local models; one-hop
+    # summaries preserve graph-wide evidence without making each prompt huge.
+    work_units = build_contextual_inference_batches(
+        selected, relationships,
+        max_tables=2 if relationships else 6,
+        max_context_tables=8 if relationships else 24,
+    )
     batches = [(key, tables) for key, tables, _context in work_units]
     context_by_key = {key: context for key, _tables, context in work_units}
     empty["available_batch_count"] = len(batches)
