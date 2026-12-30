@@ -244,7 +244,7 @@ def test_validated_relationship_topology_infers_name_independent_table_roles():
                  "sample_distinct_count": 5, "sample_distinct_ratio": 1.0,
                  "sample_null_ratio": 0.0},
                 {"column": "b", "data_type": "decimal", "sample_non_null_count": 5,
-                 "sample_distinct_count": 5, "sample_distinct_ratio": 1.0,
+                 "sample_distinct_count": 3, "sample_distinct_ratio": 0.6,
                  "sample_null_ratio": 0.0},
             ],
         },
