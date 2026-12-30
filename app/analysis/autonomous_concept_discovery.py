@@ -528,6 +528,11 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
         table_id = str(item.get("table_id") or "")
         table = profile_by_id.get(table_id)
         allowed_ids = set(allowed_columns_by_table.get(table_id, []))
+        column_names_by_id = {
+            f"{table_id}:C{index:04d}": str(column.get("column") or "")[:128]
+            for index, column in enumerate(table.get("columns", []), start=1)
+            if isinstance(column, dict)
+        } if table is not None else {}
         if table is None:
             _record_hypothesis_rejection(diagnostics, "unknown_table_id")
             continue
@@ -574,6 +579,7 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
                     continue
                 safe_roles.append({
                     "column_id": role_column_id,
+                    "column": column_names_by_id.get(role_column_id, ""),
                     "role": role_name,
                     "reason": str(role_item.get("reason") or "")[:500],
                     "confidence": role_item.get("confidence")
@@ -582,6 +588,8 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
         result.append({
             "concept": concept,
             "table_id": table_id,
+            "schema": str(table.get("schema") or "")[:128],
+            "table": str(table.get("table") or "")[:128],
             "column_ids": column_ids,
             "reason": str(item.get("reason") or "")[:1000],
             "confidence": item.get("confidence")
