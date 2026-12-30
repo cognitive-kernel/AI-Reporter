@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v18_quality_assessment_coverage"
+VERSION = "semantic_map_v19_full_scope_relationship_validation"
 
 
 def build_semantic_map(
@@ -89,7 +89,9 @@ def build_semantic_map(
         "confidence", "confidence_score", "confidence_assessment",
         "confidence_evidence_kinds", "verified", "sample_validation_passed",
         "validation_scope", "validation_status",
-        "validation", "limitations",
+        "validation", "full_table_validation", "full_table_verified",
+        "full_table_validation_status", "full_table_validation_error_type",
+        "limitations",
     )
     endpoint_fields = {"schema", "table", "column", "data_type", "distinct_count", "distinct_ratio"}
     relationships = []
@@ -113,6 +115,10 @@ def build_semantic_map(
         "candidate_pair_count": source_relationships.get("candidate_pair_count", 0),
         "method": source_relationships.get("method"),
         "raw_values_disclosed": False,
+        "full_table_validation_attempted_count": source_relationships.get("full_table_validation_attempted_count", 0),
+        "full_table_validated_relationship_count": source_relationships.get("full_table_validated_relationship_count", 0),
+        "full_table_validation_truncated": bool(source_relationships.get("full_table_validation_truncated", False)),
+        "full_table_validation_method": source_relationships.get("full_table_validation_method"),
     }
     return {
         "method": VERSION,
