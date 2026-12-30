@@ -115,3 +115,8 @@ Every inference records its scope as a bounded profile sample and remains unvali
 ## Calibration of model-generated confidence
 
 The confidence returned by the language model is retained only as `model_assessed_confidence`. An unvalidated business concept or column-role hypothesis is assigned application confidence `low` until independent evidence supports a stronger level. The model cannot validate its own interpretation by stating that it is highly confident. Passing generic statistical checks still does not establish business meaning.
+
+
+### Sample assessment coverage and inconclusive results
+
+Quality summaries distinguish columns that were actually assessed from columns whose samples are too small or absent. A zero signal count is not a clean bill of health: when fewer than 8 rows are available for a column, the result is marked `insufficient_sample`; columns with no usable sample are marked `no_sample`. Only columns meeting the minimum sample threshold can be counted as assessed with no detected signal. The UI displays these coverage counts separately so an unassessed column is never presented as a column with no observed quality issue.
