@@ -24,6 +24,13 @@ def test_home_serves_local_ui(client):
     assert "/api/database/profile" in response.text
     assert 'id="refreshAll"' in response.text
     assert 'id="loadSettings"' in response.text
+    assert 'id="concept_inference_enabled"' in response.text
+    assert 'id="qwen3_thinking_enabled"' in response.text
+    assert 'id="ollama_temperature"' in response.text
+    assert 'id="ollama_num_ctx"' in response.text
+    assert 'id="ollama_max_output_tokens"' in response.text
+    assert 'id="ollama_embedding_model"' in response.text
+    assert 'id="concept_inference_max_batches"' in response.text
     assert "async function refreshAll()" in response.text
     assert "در حال دریافت وضعیت سیستم و Ollama" in response.text
 
@@ -85,10 +92,10 @@ def test_scan_stores_only_database_identity_and_metadata(client, monkeypatch):
     )["method"] == main.DataProfiler.VERSION
     assert main.store.get_cached_analysis(
         response.json()["snapshot_id"], "semantic_map",
-        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
+        main._semantic_map_cache_version(main.DataProfiler.VERSION)
     )["table_count"] == 0
     assert response.json()["profile_summary"]["semantic_map_version"] == (
-        f"{semantic_map_module.VERSION}:{main.DataProfiler.VERSION}"
+        main._semantic_map_cache_version(main.DataProfiler.VERSION)
     )
     profile_response = client.get("/api/database/profile")
     assert profile_response.status_code == 200
@@ -657,6 +664,79 @@ def test_partial_general_settings_update_preserves_legacy_database_connection(
     assert saved["model"] == "qwen3:8b"
     assert saved["ollama_timeout_seconds"] == 600
 
+
+
+def test_general_settings_expose_and_persist_model_and_inference_controls(
+    client, tmp_path, monkeypatch,
+):
+    preferences = SettingsStore(tmp_path / "model-settings.sqlite3")
+    monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main, "OllamaClient", lambda *args, **kwargs: object())
+
+    payload = {
+        "model": "qwen3:14b",
+        "ollama_base_url": "http://127.0.0.1:11434",
+        "ollama_timeout_seconds": 480,
+        "ollama_temperature": 0.2,
+        "ollama_num_ctx": 16384,
+        "ollama_max_output_tokens": 6144,
+        "ollama_embedding_model": "nomic-embed-text",
+        "concept_inference_enabled": False,
+        "qwen3_thinking_enabled": False,
+        "concept_inference_max_batches": 3,
+    }
+    saved = client.put("/api/settings", json=payload)
+    assert saved.status_code == 200
+
+    loaded = client.get("/api/settings")
+    assert loaded.status_code == 200
+    for key, value in payload.items():
+        assert loaded.json()[key] == value
+    assert "password" not in preferences.load()
+
+
+def test_general_settings_reject_invalid_ollama_generation_parameters(client):
+    response = client.put("/api/settings", json={
+        "ollama_temperature": 2.5,
+        "ollama_num_ctx": 1024,
+    })
+    assert response.status_code == 422
+
+
+def test_semantic_inference_disabled_skips_model_calls_but_keeps_static_analysis(
+    monkeypatch,
+):
+    class FakeOllama:
+        def health(self):
+            return {"available": True, "models": [{"name": "qwen3:8b"}]}
+
+    captured = {}
+    monkeypatch.setattr(main, "preferences", type("Prefs", (), {
+        "load": staticmethod(lambda: {
+            "concept_inference_enabled": False,
+            "model": "qwen3:8b",
+        })
+    })())
+    monkeypatch.setattr(main, "_ollama_client_from_preferences", lambda values: FakeOllama())
+    import app.analysis.semantic_map as semantic_map_module
+
+    def fake_build(profile, snapshot, **kwargs):
+        captured.update(kwargs)
+        return {
+            "business_concept_evidence": {"hypothesis_count": 0},
+            "data_shape_evidence": {},
+        }
+
+    monkeypatch.setattr(semantic_map_module, "build_semantic_map", fake_build)
+    result, validation = main._build_semantic_map_with_inference(
+        object(), {"tables": []}, {"source": {}},
+    )
+
+    assert captured["ollama"] is None
+    assert captured["model"] is None
+    assert result["business_concept_evidence"]["status"] == "disabled"
+    assert result["business_concept_evidence"]["inference_status"] == "disabled"
+    assert validation["status"] == "not_required"
 
 def test_home_ui_separates_registered_database_connections_from_general_settings(client):
     response = client.get("/")
