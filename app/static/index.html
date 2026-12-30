@@ -520,7 +520,7 @@ if(relationships.length){
  for(const link of relationships){
   const left=link.from_table||{},right=link.to_table||{};
   const line=document.createElement('p');
-  const status=link.validation_status==='sample_validated_read_only_join'?'تطبیق نمونه‌ای؛ تأیید سراسری نشده':link.evidence_type==='declared_fk'?'کلید خارجی تعریف‌شده':'رابطه احتمالی؛ نیازمند اعتبارسنجی';
+  const status=link.validation_status==='validated_full_scope_read_only_join'?'رابطه در کل داده‌ها اعتبارسنجی شد':link.validation_status==='sample_validated_read_only_join'?'تطبیق نمونه‌ای؛ تأیید سراسری نشده':link.evidence_type==='declared_fk'?'کلید خارجی تعریف‌شده':'رابطه احتمالی؛ نیازمند اعتبارسنجی';
   line.textContent=[left.schema,left.table,left.column].filter(Boolean).join('.')+' ←→ '+[right.schema,right.table,right.column].filter(Boolean).join('.')+' | '+status;
   section.append(line)
  }
