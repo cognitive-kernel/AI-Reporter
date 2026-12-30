@@ -90,7 +90,7 @@ def test_semantic_map_keeps_opaque_transaction_shape_as_unlabelled_evidence():
 
 
 def test_semantic_map_persists_unverified_column_roles_from_model_hypotheses(monkeypatch):
-    import app.analysis.semantic_map as semantic_map_module
+    import app.analysis.business_concepts as business_concepts_module
 
     profile = {
         "table_identity_map": {"T1": {"schema": "dbo", "table": "opaque_table"}},
@@ -106,7 +106,7 @@ def test_semantic_map_persists_unverified_column_roles_from_model_hypotheses(mon
         "data_relationships": {"relationships": []},
     }
     monkeypatch.setattr(
-        semantic_map_module,
+        business_concepts_module,
         "discover_business_concepts",
         lambda *args, **kwargs: {
             "hypothesis_count": 1,
