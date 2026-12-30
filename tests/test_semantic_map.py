@@ -31,7 +31,7 @@ def test_builds_persistable_data_first_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v11_inference_rejection_diagnostics"
+    assert result["method"] == "semantic_map_v12_local_catalog_logic_and_column_roles"
     assert result["profile_version"] == "database_wide_profile_v12"
     assert result["tables"][0]["table"] == "X_001"
     assert result["tables"][0]["columns"][0]["semantic_roles"] == []
@@ -86,3 +86,44 @@ def test_semantic_map_keeps_opaque_transaction_shape_as_unlabelled_evidence():
     assert "concept" not in hypothesis
     assert result["business_concept_evidence"]["hypotheses"] == []
     assert result["raw_values_disclosed"] is False
+
+
+
+def test_semantic_map_persists_unverified_column_roles_from_model_hypotheses(monkeypatch):
+    import app.analysis.semantic_map as semantic_map_module
+
+    profile = {
+        "table_identity_map": {"T1": {"schema": "dbo", "table": "opaque_table"}},
+        "tables": [{
+            "table_id": "T1",
+            "schema": "dbo",
+            "table": "opaque_table",
+            "columns": [
+                {"column": "A1", "data_type": "int"},
+                {"column": "B2", "data_type": "decimal"},
+            ],
+        }],
+        "data_relationships": {"relationships": []},
+    }
+    monkeypatch.setattr(
+        semantic_map_module,
+        "discover_business_concepts",
+        lambda *args, **kwargs: {
+            "hypothesis_count": 1,
+            "hypotheses": [{
+                "concept": "event record",
+                "table_id": "T1",
+                "column_ids": ["T1:C0001", "T1:C0002"],
+                "column_roles": [
+                    {"column_id": "T1:C0001", "role": "event_identifier", "confidence": "high"},
+                    {"column_id": "T1:C0002", "role": "event_amount", "confidence": "medium"},
+                ],
+            }],
+        },
+    )
+
+    result = build_semantic_map(profile, {"catalog": {}})
+
+    assert result["tables"][0]["columns"][0]["semantic_roles"][0]["role"] == "event_identifier"
+    assert result["tables"][0]["columns"][1]["semantic_roles"][0]["role"] == "event_amount"
+    assert result["tables"][0]["columns"][0]["semantic_roles"][0]["validated"] is False
