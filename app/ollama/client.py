@@ -100,16 +100,20 @@ class OllamaClient:
             normalized.append(values)
         return normalized
 
-    def chat(self, model, messages, response_format=None, max_output_tokens=1024, timeout_seconds=None):
+    def chat(
+        self, model, messages, response_format=None, max_output_tokens=1024,
+        timeout_seconds=None, think=None,
+    ):
         """Return response text while preserving the established public API."""
         return self.chat_with_metadata(
             model, messages, response_format=response_format,
             max_output_tokens=max_output_tokens, timeout_seconds=timeout_seconds,
+            think=think,
         )["content"]
 
     def chat_with_metadata(
         self, model, messages, response_format=None, max_output_tokens=1024,
-        timeout_seconds=None,
+        timeout_seconds=None, think=None,
     ):
         """Return response text and safe Ollama completion metadata.
 
@@ -138,7 +142,7 @@ class OllamaClient:
                 },
             }
             if is_qwen3:
-                payload["think"] = False
+                payload["think"] = bool(think) if think is not None else False
             if response_format:
                 payload["format"] = response_format
             response = httpx.post(
