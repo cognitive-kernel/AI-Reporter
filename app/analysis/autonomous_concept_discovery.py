@@ -722,7 +722,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v6_local_catalog_logic", "model": model,
+            {"version": "concept-inference-checkpoint-v7_empty_retry_with_graph_evidence", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -766,6 +766,14 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             },
             {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))},
         ]
+        relationship_context = projected.get("relationship_context") or {}
+        independent_context_present = bool(
+            relationship_context.get("relationships")
+            or projected.get("application_logic_context", {}).get("modules")
+            or projected.get("application_logic_context", {}).get("constraints")
+            or projected.get("application_logic_context", {}).get("foreign_keys")
+        )
+        empty_response_retry = False
         if cached_batch is not None:
             if isinstance(cached_batch, dict):
                 parsed = (
@@ -807,7 +815,22 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 chat_with_metadata = getattr(ollama, "chat_with_metadata", None)
                 for attempt in range(_MAX_INVALID_RESPONSE_RETRIES + 1):
                     attempt_messages = messages
-                    if attempt:
+                    if attempt and empty_response_retry:
+                        attempt_messages = [*messages, {
+                            "role": "user",
+                            "content": (
+                                "Your previous JSON was valid but proposed no hypotheses. "
+                                "Re-examine the supplied independent evidence, especially relationship "
+                                "direction, cardinality, shared entity references, SQL projection lineage, "
+                                "and application operations. For each table, state only the most specific "
+                                "concept and column roles that the combined evidence supports. Use the "
+                                "exact opaque IDs supplied. Do not copy generic structural labels when "
+                                "a more specific interpretation is supported. If the evidence truly "
+                                "cannot distinguish any interpretation, return an empty array and state "
+                                "no unsupported business meaning."
+                            ),
+                        }]
+                    elif attempt:
                         rejection_feedback = ""
                         if batch_diagnostics["rejection_reasons"]:
                             rejection_feedback = (
@@ -879,6 +902,25 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                             raise ValueError(
                                 "ollama_concept_response_hypotheses_rejected"
                             )
+                        if (
+                            not parsed
+                            and attempt == 0
+                            and independent_context_present
+                        ):
+                            empty_response_retry = True
+                            if progress_callback:
+                                progress_callback({
+                                    "stage": "concept_inference",
+                                    "event_type": "batch_retry",
+                                    "message": (
+                                        f"بسته {batch_index}: پاسخ مدل فاقد فرضیه بود؛ "
+                                        "با تمرکز بر روابط و منطق مستقل SQL دوباره ارزیابی می‌شود"
+                                    ),
+                                    "batch_index": batch_index,
+                                    "attempt": 2,
+                                    "status": "running",
+                                })
+                            continue
                         break
                     except ValueError as exc:
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
