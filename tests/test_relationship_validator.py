@@ -345,3 +345,34 @@ def test_full_table_validation_fails_closed_on_query_error_and_skips_unvalidated
     )
     assert untouched.calls == []
     assert result["full_table_validation_attempted_count"] == 0
+
+
+
+def test_full_table_validation_uses_static_sql_lineage_to_resolve_sample_fanout():
+    from app.analysis.relationship_validator import validate_full_table_relationships
+
+    _, evidence, snapshot = _evidence()
+    evidence["relationships"][0].update({
+        "validation_status": "ambiguous_shared_value_fanout",
+        "max_shared_value_fanout": 3,
+        "independent_static_sql_join": True,
+        "static_sql_join_evidence": [{
+            "module_schema": "lab",
+            "module_name": "vx",
+            "join_type": "INNER",
+            "select_id": "select:1",
+        }],
+        "from_table": {"schema": "s", "table": "x", "column": "A1"},
+        "to_table": {"schema": "s", "table": "y", "column": "B7"},
+    })
+    cursor = FakeCursor(counts=[(6, 3, 6, 0, 3, 2, 1, 6)])
+
+    result = validate_full_table_relationships(
+        FakeConnection(cursor), evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["full_table_verified"] is True
+    assert link["validation_status"] == "validated_full_scope_read_only_join"
+    assert link["full_table_validation_status"] == "validated"
+    assert len(cursor.calls) == 1
