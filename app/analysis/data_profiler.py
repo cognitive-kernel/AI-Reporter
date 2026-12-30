@@ -730,6 +730,7 @@ class DataProfiler:
         from app.analysis.value_relationships import discover_sample_value_relationships
         from app.analysis.relationship_validator import (
             build_static_sql_join_hypotheses, validate_sample_value_relationships,
+            validate_full_table_relationships,
         )
 
         data_relationships = discover_sample_value_relationships(sample_value_sets)
@@ -765,6 +766,10 @@ class DataProfiler:
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
             timeout=self.query_timeout_seconds, max_relationships=20,
+        )
+        data_relationships = validate_full_table_relationships(
+            connection, data_relationships, snapshot,
+            timeout=self.query_timeout_seconds, max_relationships=3,
         )
         data_relationships["static_sql_join_candidate_count"] = len(static_join_links)
         data_relationships["static_sql_join_validation_candidate_count"] = len(
