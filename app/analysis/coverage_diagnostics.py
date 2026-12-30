@@ -25,7 +25,7 @@ def build_coverage_diagnostics(catalog, unavailable, module_analysis=None):
     if permission.get("view_definition") in (0, False, None):
         limitations.append({
             "code": "view_definition_not_confirmed",
-            "detail": "VIEW DEFINITION permission is absent or could not be confirmed; metadata visibility may be restricted.",
+            "detail": "VIEW DEFINITION permission is absent or could not be confirmed; view/procedure definitions and application rules may be unavailable. A DBA can grant database-scoped VIEW DEFINITION to the existing read-only user.",
         })
     if hidden_modules:
         limitations.append({
