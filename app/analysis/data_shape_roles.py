@@ -27,9 +27,9 @@ def _finite_number(value):
 def _column_shape_candidates(column, sampled_rows, sample_covers_estimated_table=False):
     """Derive generic column roles from bounded statistics, never object names."""
     enough_rows = sampled_rows >= 5 or sample_covers_estimated_table
-    complete_nonnull_sample = sample_covers_estimated_table and nonnull == sampled_rows
     data_type = str(column.get("data_type") or "").casefold()
     nonnull = _finite_number(column.get("sample_non_null_count")) or 0
+    complete_nonnull_sample = sample_covers_estimated_table and nonnull == sampled_rows
     distinct = _finite_number(column.get("sample_distinct_count")) or 0
     ratio = _finite_number(column.get("sample_distinct_ratio"))
     null_ratio = _finite_number(column.get("sample_null_ratio"))
