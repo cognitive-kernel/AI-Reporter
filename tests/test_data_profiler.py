@@ -804,3 +804,41 @@ def test_deep_profile_queue_adds_new_tables_without_reprofiling_completed_ones()
 
 def test_deep_profile_table_checkpoint_keys_do_not_collide_on_dotted_identifiers():
     assert deep_profile_table_key("a.b", "c") != deep_profile_table_key("a", "b.c")
+
+
+
+def test_static_sql_lineage_is_merged_into_duplicate_data_relationship_and_prioritized():
+    from app.analysis.data_profiler import _prioritize_static_sql_join_evidence
+
+    discovered = [
+        {
+            "from_table_id": "T1", "to_table_id": "T2",
+            "from_table": {"column": "A1"},
+            "to_table": {"column": "B7"},
+            "evidence_type": "sampled_value_overlap",
+            "max_shared_value_fanout": 3,
+        },
+        {
+            "from_table_id": "T1", "to_table_id": "T3",
+            "from_table": {"column": "A1"},
+            "to_table": {"column": "C9"},
+            "evidence_type": "sampled_value_overlap",
+        },
+    ]
+    static = [{
+        "from_table_id": "T2", "to_table_id": "T1",
+        "from_table": {"column": "B7"},
+        "to_table": {"column": "A1"},
+        "evidence_type": "static_sql_join",
+        "static_sql_join_evidence": {"module_name": "vx", "join_type": "INNER"},
+    }]
+
+    result, count = _prioritize_static_sql_join_evidence(discovered, static)
+
+    assert count == 1
+    assert result[0] is discovered[0]
+    assert result[0]["independent_static_sql_join"] is True
+    assert result[0]["static_sql_join_evidence"] == [
+        {"module_name": "vx", "join_type": "INNER"},
+    ]
+    assert result[1] is discovered[1]
