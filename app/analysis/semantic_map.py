@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v22_cte_lineage_relationships"
+VERSION = "semantic_map_v23_multi_source_cte_lineage"
 
 
 def build_semantic_map(
