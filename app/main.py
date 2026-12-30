@@ -814,6 +814,7 @@ def _semantic_map_cache_version(profile_version):
     digest = hashlib.sha256(
         json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")
     ).hexdigest()[:12]
+    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
     return f"{SEMANTIC_MAP_VERSION}:{profile_version}:settings-{digest}"
 
 
