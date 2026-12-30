@@ -122,3 +122,8 @@ The confidence returned by the language model is retained only as `model_assesse
 ### Sample assessment coverage and inconclusive results
 
 Quality summaries distinguish columns that were actually assessed from columns whose samples are too small or absent. A zero signal count is not a clean bill of health: when fewer than 8 rows are available for a column, the result is marked `insufficient_sample`; columns with no usable sample are marked `no_sample`. Only columns meeting the minimum sample threshold can be counted as assessed with no detected signal. The UI displays these coverage counts separately so an unassessed column is never presented as a column with no observed quality issue.
+
+
+## Small-table sample coverage
+
+A bounded TOP sample can contain every row of a small table. When the sampled row count reaches the SQL Server catalog row-count estimate for that table, quality and data-shape analysis now records the scope as `sample_matches_catalog_row_estimate` and may assess the available rows even when fewer than eight exist. This is explicitly an estimate-based coverage signal, not a guarantee of a transactionally consistent full-table census; it does not upgrade a business hypothesis to a verified fact. If the estimate exceeds the sampled row count, the existing minimum-sample rule remains in force.
