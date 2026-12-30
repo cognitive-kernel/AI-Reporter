@@ -429,15 +429,19 @@ def validate_full_table_relationships(
         ):
             result = dict(link)
             result["full_table_verified"] = False
-            if index >= max_relationships:
-                if result.get("validation_status") == "sample_validated_read_only_join":
-                    result["full_table_validation_status"] = "not_attempted_limit"
-                results.append(result)
-                continue
             has_static_sql_evidence = bool(
                 result.get("independent_static_sql_join")
                 or result.get("static_sql_join_evidence")
             )
+            eligible_for_full_validation = (
+                result.get("validation_status") == "sample_validated_read_only_join"
+                or has_static_sql_evidence
+            )
+            if index >= max_relationships:
+                if eligible_for_full_validation:
+                    result["full_table_validation_status"] = "not_attempted_limit"
+                results.append(result)
+                continue
             if (
                 result.get("validation_status") != "sample_validated_read_only_join"
                 and not has_static_sql_evidence
