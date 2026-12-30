@@ -41,12 +41,32 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 </section>
 <section class="card"><h2>تنظیمات عمومی مدل و تحلیل</h2>
 <p class="muted">اتصال هر پایگاه داده و رمز آن فقط در بخش «مدیریت چند منبع SQL Server» و به‌صورت مستقل ذخیره می‌شود. این تنظیمات فقط روی Ollama و محدودیت اجرای گزارش اثر دارند.</p>
+<h3>مدل و اتصال Ollama</h3>
 <div class="grid">
-<div><label>مدل Ollama</label><select id="model"><option value="">ابتدا وضعیت محیط را بررسی کنید</option></select></div>
+<div><label>مدل زبانی Ollama</label><select id="model"><option value="">ابتدا وضعیت محیط را بررسی کنید</option></select></div>
 <div><label>نشانی سرویس Ollama</label><input id="ollama_base_url" value="http://127.0.0.1:11434"></div>
-<div><label>مهلت پاسخ Ollama (ثانیه)</label><input id="ollama_timeout_seconds" type="number" value="120"></div>
-<div><label>مهلت اجرای SQL (ثانیه)</label><input id="sql_query_timeout_seconds" type="number" value="30"></div>
-<div><label>حداکثر ردیف خروجی</label><input id="sql_max_rows" type="number" value="500"></div>
+<div><label>مهلت پاسخ Ollama (ثانیه)</label><input id="ollama_timeout_seconds" type="number" min="5" max="600" value="120"></div>
+<div><label>مدل Embedding (اختیاری)</label><input id="ollama_embedding_model" placeholder="مثلاً nomic-embed-text"><p class="muted">برای بازیابی معنایی برداری؛ خالی باشد این قابلیت غیرفعال می‌ماند.</p></div>
+</div>
+<hr>
+<h3>پارامترهای تولید پاسخ مدل</h3>
+<div class="grid">
+<div><label>Temperature (۰ تا ۲)</label><input id="ollama_temperature" type="number" min="0" max="2" step="0.1" value="0"></div>
+<div><label>اندازه پنجره زمینه (num_ctx)</label><input id="ollama_num_ctx" type="number" min="2048" max="131072" step="1024" value="8192"></div>
+<div><label>حداکثر توکن خروجی مدل</label><input id="ollama_max_output_tokens" type="number" min="256" max="8192" step="256" value="8192"></div>
+</div>
+<hr>
+<h3>کنترل استنتاج و تحلیل مفهومی</h3>
+<div class="grid">
+<div><label><input id="concept_inference_enabled" type="checkbox" checked> فعال‌سازی استنتاج مفاهیم با مدل زبانی</label><p class="muted">در حالت خاموش، پروفایل داده، روابط، نقش‌های ساختاری و تحلیل‌های مستقل همچنان اجرا می‌شوند؛ فقط استنتاج مفاهیم با LLM اجرا نمی‌شود.</p></div>
+<div><label><input id="qwen3_thinking_enabled" type="checkbox" checked> فعال‌سازی حالت استدلال Qwen3 در استنتاج مفاهیم</label><p class="muted">فقط برای مدل‌های Qwen3 و فقط در مرحله استنتاج مفهومی اسکن اعمال می‌شود.</p></div>
+<div><label>حداکثر بسته‌های استنتاج در هر اسکن</label><input id="concept_inference_max_batches" type="number" min="0" max="50" value="0"><p class="muted">۰ یعنی تمام جدول‌های واجد شرایط؛ عدد مثبت برای محدودکردن تعداد بسته‌ها.</p></div>
+</div>
+<hr>
+<h3>محدودیت اجرای گزارش و SQL</h3>
+<div class="grid">
+<div><label>مهلت اجرای SQL (ثانیه)</label><input id="sql_query_timeout_seconds" type="number" min="1" max="300" value="30"></div>
+<div><label>حداکثر ردیف خروجی</label><input id="sql_max_rows" type="number" min="1" max="10000" value="500"></div>
 </div>
 <div class="actions"><button id="loadSettings" class="secondary">بارگذاری تنظیمات عمومی</button><button id="saveSettings">ذخیره تنظیمات عمومی</button></div>
 <div id="settingsResult" class="muted"></div>
@@ -86,7 +106,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f7fa;padding:12px;
 </section>
 <script>
 const $=id=>document.getElementById(id);
-const fields=['model','ollama_base_url','ollama_timeout_seconds','sql_query_timeout_seconds','sql_max_rows'];
+const fields=['model','ollama_base_url','ollama_timeout_seconds','ollama_embedding_model','ollama_temperature','ollama_num_ctx','ollama_max_output_tokens','concept_inference_enabled','qwen3_thinking_enabled','concept_inference_max_batches','sql_query_timeout_seconds','sql_max_rows'];
+const checkboxFields=new Set(['concept_inference_enabled','qwen3_thinking_enabled']);
 async function runScanJob(startPath,targetId,body){
  const root=$(targetId);root.replaceChildren();
  const details=document.createElement('details');details.className='scan-live';details.open=true;
@@ -123,8 +144,8 @@ async function runScanJob(startPath,targetId,body){
  }catch(e){root.textContent='خطا در اسکن: '+e.message;throw e}
 }
 async function api(path,body,method){const r=await fetch(path,{method:method||(body?'POST':'GET'),headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});const raw=await r.text();let data;try{data=raw?JSON.parse(raw):{}}catch{data={detail:raw||('پاسخ غیر JSON از سرور (HTTP '+r.status+')')}}if(!r.ok)throw Error(data.detail||data.message||('خطای درخواست (HTTP '+r.status+')'));return data}
-function settingsPayload(){const v={};for(const id of fields)v[id]=id==='model'?$(id).value:Number($(id).value)||$(id).value;return v}
-async function loadSettings(){$('settingsResult').textContent='در حال بارگذاری تنظیمات عمومی...';try{const s=await api('/api/settings');for(const id of fields)if(s[id]!==undefined&&s[id]!==null)$(id).value=s[id];$('settingsResult').textContent='تنظیمات عمومی مدل و تحلیل بارگذاری شد.';return s}catch(e){$('settingsResult').textContent='بارگذاری تنظیمات ناموفق بود: '+e.message;throw e}}
+function settingsPayload(){const v={};for(const id of fields){if(checkboxFields.has(id))v[id]=$(id).checked;else if(id==='model'||id==='ollama_base_url'||id==='ollama_embedding_model')v[id]=$(id).value;else v[id]=Number($(id).value)}return v}
+async function loadSettings(){$('settingsResult').textContent='در حال بارگذاری تنظیمات عمومی...';try{const s=await api('/api/settings');for(const id of fields)if(s[id]!==undefined&&s[id]!==null){if(checkboxFields.has(id))$(id).checked=Boolean(s[id]);else $(id).value=s[id]}$('settingsResult').textContent='تنظیمات عمومی مدل و تحلیل بارگذاری شد.';return s}catch(e){$('settingsResult').textContent='بارگذاری تنظیمات ناموفق بود: '+e.message;throw e}}
 function drawChart(spec,rows){
 $('chart').innerHTML='';
 if(!spec||!rows?.length)return;
