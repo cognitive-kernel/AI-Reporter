@@ -1225,7 +1225,6 @@ def scan_database(request: ConnectionRequest):
         snapshot["module_live_validation"] = validate_view_definitions(
             connection, snapshot, timeout=min(_sql_timeout(), 5)
         )
-        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         scan_stage = "semantic_map_and_concept_inference"
         _scan_progress({"stage": scan_stage, "status": "running"})
         semantic_map, concept_validation = _build_semantic_map_with_inference(
@@ -1436,7 +1435,6 @@ def scan_registered_source(
             connection, profile_data, snapshot, progress_callback=_scan_progress,
             max_batches=max_inference_batches,
         )
-        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         concept_evidence = semantic_map.get("business_concept_evidence") or {}
         lifecycle_evidence = semantic_map.get("document_lifecycle_evidence") or {
             "candidate_count": 0,
@@ -1714,7 +1712,6 @@ def registered_source_knowledge(source_id: str):
     profile_summary = None
     business_concept_evidence = None
     if profile_data is not None:
-        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
         semantic_map_version = _semantic_map_cache_version(profile_data.get("method"))
         semantic_map = store.get_cached_analysis(
             record["id"], "semantic_map", semantic_map_version
@@ -1794,7 +1791,6 @@ def database_profile():
     )
     if profile is None:
         raise HTTPException(status_code=404, detail="No data profile exists for the latest scan")
-    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
     semantic_map_version = _semantic_map_cache_version(profile.get("method"))
     semantic_map = store.get_cached_analysis(
         record["id"], "semantic_map", semantic_map_version
@@ -2065,7 +2061,6 @@ def run_limited_concept_inference(request: ConceptInferenceRequest):
         )
         evidence = semantic_map.get("business_concept_evidence") or {}
         if evidence.get("status") in {"completed", "partial"}:
-            from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
             semantic_map_version = (
                 _semantic_map_cache_version(profile.get("method"))
             )
