@@ -646,7 +646,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v4_sql_logic_first",
+        "method": "scan_time_open_vocabulary_inference_v5_bounded_graph_batches",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -688,7 +688,14 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     )
     from app.analysis.semantic_context import build_contextual_inference_batches
 
-    work_units = build_contextual_inference_batches(selected, relationships)
+    # Connected graphs carry cross-table and SQL-module context. Keep the primary
+# inference unit deliberately small for CPU-hosted local models; one-hop
+# summaries preserve graph-wide evidence without making each prompt huge.
+work_units = build_contextual_inference_batches(
+    selected, relationships,
+    max_tables=2 if relationships else 6,
+    max_context_tables=8 if relationships else 24,
+)
     batches = [(key, tables) for key, tables, _context in work_units]
     context_by_key = {key: context for key, _tables, context in work_units}
     empty["available_batch_count"] = len(batches)
@@ -722,7 +729,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v8_sql_logic_first_rebuild", "model": model,
+            {"version": "concept-inference-checkpoint-v9_bounded_graph_batches", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -863,9 +870,9 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                             ),
                         }]
                     column_total = sum(len(item.get("columns", [])) for item in projected.get("tables", []))
-                    output_budget = min(4096, max(1536, 768 + column_total * 72))
+                    output_budget = min(1536, max(768, 512 + column_total * 48))
                     if attempt:
-                        output_budget = min(6144, output_budget * 2)
+                        output_budget = min(3072, output_budget * 2)
                     attempt_diagnostics = _new_inference_diagnostics()
                     try:
                         if callable(chat_with_metadata):
