@@ -27,11 +27,13 @@ def _qualified_table(table):
 
 
 def _safe_sql(expression, limit=500):
-    """Render SQL evidence after redacting every string literal."""
+    """Render SQL evidence after redacting every string literal, including T-SQL N'...' nodes."""
     safe_expression = expression.copy()
-    for literal in safe_expression.find_all(exp.Literal):
-        if literal.is_string:
-            literal.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
+    for node in list(safe_expression.walk()):
+        if isinstance(node, exp.Literal) and node.is_string:
+            node.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
+        elif type(node).__name__ in {"National", "UnicodeString"}:
+            node.replace(exp.Literal.string("[REDACTED_STRING_LITERAL]"))
     return safe_expression.sql(dialect="tsql")[:limit]
 
 
