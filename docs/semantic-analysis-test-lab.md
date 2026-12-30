@@ -150,3 +150,8 @@ The bounded data-quality profile is now passed to both question routing and SQL 
 ## Relationship-topology table-role inference
 
 The data-shape layer now combines name-independent column statistics with only independently validated data relationships. It can propose generic connected entity/event-header, categorized detail, state/status detail, and numeric adjustment detail shapes when their column-role patterns and relationship degree agree. These remain low-confidence structural candidates; they do not assign a business domain, prove record correctness, or become executable business rules. Unverified overlap-only edges are excluded from this inference.
+
+
+## Retry of empty model inference with independent evidence
+
+A syntactically valid empty hypothesis list is not automatically treated as sufficient analysis when the current batch also contains independent relationship or SQL-logic evidence. The scan makes one bounded second inference request that explicitly re-examines relationship direction, cardinality, CTE/projection lineage and application operations. It still permits an empty result when the evidence cannot support a defensible interpretation; it does not force a business label. The checkpoint fingerprint is versioned so older empty results are recomputed once under this behavior. Batches without independent context retain the single-call path.
