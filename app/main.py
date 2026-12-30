@@ -793,6 +793,27 @@ def _catalog_fingerprint(snapshot):
     return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
+def _semantic_map_cache_version(profile_version):
+    """Bind cached semantic output to every setting that can change its contents."""
+    saved = _saved()
+    relevant = {
+        "model": saved.get("model", ""),
+        "ollama_base_url": saved.get("ollama_base_url", settings.ollama_base_url),
+        "ollama_temperature": saved.get("ollama_temperature", 0.0),
+        "ollama_num_ctx": saved.get("ollama_num_ctx", 8192),
+        "ollama_max_output_tokens": saved.get("ollama_max_output_tokens", 8192),
+        "ollama_embedding_model": saved.get("ollama_embedding_model", settings.ollama_embedding_model),
+        "concept_inference_enabled": saved.get("concept_inference_enabled", True),
+        "qwen3_thinking_enabled": saved.get("qwen3_thinking_enabled", True),
+        "concept_inference_max_batches": saved.get("concept_inference_max_batches", 0),
+    }
+    digest = hashlib.sha256(
+        json.dumps(relevant, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    ).hexdigest()[:12]
+    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+    return f"{SEMANTIC_MAP_VERSION}:{profile_version}:settings-{digest}"
+
+
 def _semantic_map_version_current(index):
     """Avoid reusing semantic evidence produced by an older inference pipeline."""
     if not isinstance(index, dict):
@@ -801,8 +822,7 @@ def _semantic_map_version_current(index):
     profile_version = profile.get("method")
     if not isinstance(profile_version, str) or not profile_version:
         return False
-    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
-    expected = f"{SEMANTIC_MAP_VERSION}:{profile_version}"
+    expected = _semantic_map_cache_version(profile_version)
     return index.get("semantic_map_version") == expected
 
 
@@ -833,12 +853,11 @@ def _has_complete_change_tracking(snapshot):
 
 def _persist_database_index(source, snapshot_id, profile, semantic_map):
     from app.analysis.data_profiler import DataProfiler
-    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
     snapshot_record = store.get_snapshot_record(snapshot_id)
     if not snapshot_record:
         raise RuntimeError("Cannot index a missing database snapshot")
     profile_version = str(profile.get("method") or DataProfiler.VERSION)
-    semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_version}"
+    semantic_map_version = _semantic_map_cache_version(profile_version)
     store.save_database_index(
         source, snapshot_id, profile, semantic_map,
         _catalog_fingerprint(snapshot_record["snapshot"]),
@@ -1229,7 +1248,7 @@ def scan_database(request: ConnectionRequest):
             snapshot_id, "table_profile", DataProfiler.VERSION, profile
         )
 
-        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+        semantic_map_version = _semantic_map_cache_version(profile.get("method"))
         scan_stage = "semantic_map_cache_persistence"
         _scan_progress({
             "stage": scan_stage, "status": "running",
@@ -1419,7 +1438,7 @@ def scan_registered_source(
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile_data
         )
-        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_data.get('method')}"
+        semantic_map_version = _semantic_map_cache_version(profile_data.get("method"))
         _scan_progress({"stage": "semantic_map_cache_persistence", "status": "running", "message": "ذخیره نقشه معنایی و شواهد استنتاج"})
         store.save_cached_analysis(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
