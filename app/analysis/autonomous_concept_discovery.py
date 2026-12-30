@@ -90,7 +90,7 @@ _CONCEPT_RESPONSE_SCHEMA = {
                         "required": ["checks"],
                     },
                 },
-                "required": ["concept", "table_id", "column_ids", "reason", "confidence"],
+                "required": ["concept", "table_id", "column_ids", "column_roles", "reason", "confidence"],
             },
         },
     },
@@ -657,7 +657,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v6_sql_clause_lineage",
+        "method": "scan_time_open_vocabulary_inference_v7_case_aggregate_evidence",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -740,7 +740,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v10_sql_clause_lineage", "model": model,
+            {"version": "concept-inference-checkpoint-v11_case_aggregate_evidence", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -756,26 +756,29 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             })
         prompt = {
             "task": (
-                "Infer plausible domain concepts and individual column roles from all evidence. "
-                "Use observed data distributions, SQL types, relationship direction/cardinality, "
-                "declared constraints, and redacted SQL module AST projections. Treat object names as "
-                "clues only, never as proof. Do not use a predefined business taxonomy. Do not return "
-                "an empty list merely because identifiers are opaque or confidence is low. Analyze SQL "
-                "logic first: trace JOIN keys through CTE projections to physical columns; trace GROUP BY "
-                "keys and aggregate outputs; identify arithmetic operands and signs; trace CASE predicates, "
-                "state comparisons, and WHERE filters to source columns. Combine those operations with "
-                "observed distributions and validated relationship evidence. For each table whose role "
-                "is supported by the combined evidence, return a low-confidence hypothesis with exact "
-                "table_id and relevant column_ids, even when the domain label remains uncertain. Use "
-                "alternative_interpretations and evidence_requirements to express ambiguity. An empty "
-                "list is appropriate only when the evidence genuinely cannot support a table concept or "
-                "column role. Return JSON: {hypotheses:[{concept,table_id,column_ids,column_roles:[{column_id,"
-                "role,reason,confidence}],reason,confidence,evidence_requirements,alternative_interpretations,"
-                "validation_plan:{checks:[{column_id,metric,operator,value}]}]}. Propose at most two "
-                "table concepts per table and include only explainable column roles. Only use IDs present "
-                "in this batch. Statistical checks must be falsifiable and domain-neutral. Allowed metrics: "
-                "nonnull_ratio, distinct_ratio, min, max, mean, stddev. Operators: gte, lte, eq, between "
-                "(lower,upper). Never include raw row values."
+                "Infer domain concepts and column roles from the combined evidence, not from names or "
+                "data types alone. Use observed distributions, SQL types, relationship direction and "
+                "cardinality, constraints, and redacted SQL AST evidence. Do not use a predefined business "
+                "taxonomy. Analyze application logic before assigning table concepts: follow physical column "
+                "lineage through CTEs; connect GROUP BY keys to aggregate outputs; inspect aggregate_evidence "
+                "to identify the actual operands and arithmetic inside aggregates; inspect case_branch_evidence "
+                "to identify columns used as decision predicates, comparison operators, logical combinations, "
+                "and whether branch results are categorical literals or derived expressions. Combine these "
+                "signals with observed value distributions and independently validated joins. JOIN participation "
+                "or high distinctness alone does not make a column an entity identifier and does not establish "
+                "a table's business concept. A numeric type alone does not make a column a measure. Distinguish "
+                "row identifiers, cross-table references, grouping keys, signed operands, adjustment measures, "
+                "state/category attributes, and derived outputs only when their evidence supports that role. "
+                "For every returned table hypothesis, include column_roles for each relevant column; each role "
+                "must cite the specific SQL/data evidence in its reason. Do not force a role where evidence is "
+                "insufficient. Use alternative_interpretations and evidence_requirements to preserve ambiguity. "
+                "Return JSON: {hypotheses:[{concept,table_id,column_ids,column_roles:[{column_id,role,reason,"
+                "confidence}],reason,confidence,evidence_requirements,alternative_interpretations,"
+                "validation_plan:{checks:[{column_id,metric,operator,value}]}]}. Propose at most two table "
+                "concepts per table. Only use IDs present in this batch. Statistical checks must be falsifiable "
+                "and domain-neutral. Allowed metrics: nonnull_ratio, distinct_ratio, min, max, mean, stddev. "
+                "Operators: gte, lte, eq, between (lower,upper). Never include raw row values or literal text "
+                "from SQL definitions."
             ),
             "evidence": projected,
         }
