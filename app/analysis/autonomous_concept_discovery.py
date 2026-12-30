@@ -243,7 +243,7 @@ def _project_batch(tables, relationships, allow_value_terms, allow_catalog_ident
         if allow_catalog_identifiers:
             projected_table["schema"] = str(table.get("schema") or "")[:128]
             projected_table["table"] = str(table.get("table") or "")[:128]
-            for projected_column, original_column in zip(safe_columns, selected):
+            for projected_column, original_column in zip(safe_columns, selected, strict=False):
                 projected_column["name"] = str(original_column[1].get("column") or "")[:128]
         projected.append(projected_table)
     ids = {item["table_id"] for item in projected}
