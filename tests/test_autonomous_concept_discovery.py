@@ -730,3 +730,55 @@ def test_ollama_error_diagnostics_do_not_expose_urls_or_unbounded_payloads():
     assert "secret" not in message
     assert "http://" not in message
     assert len(message) <= 220
+
+
+def test_empty_model_response_is_retried_when_relationship_evidence_exists():
+    class RecoveringOllama(CaptureOllama):
+        def chat(self, model, messages, **kwargs):
+            self.messages.append(messages)
+            self.options.append(kwargs)
+            if len(self.messages) == 1:
+                return json.dumps({"hypotheses": []})
+            return json.dumps({"hypotheses": [{
+                "concept": "connected event record",
+                "table_id": "T00001",
+                "column_ids": ["T00001:C0001"],
+                "reason": "The validated relationship connects this record to a related detail table.",
+            }]})
+
+    profile = _profile()
+    related = dict(profile["tables"][0])
+    related.update({
+        "table_id": "T00002",
+        "table": "OpaqueDetail",
+        "columns": [{
+            "column": "RefX",
+            "data_type": "int",
+            "sample_non_null_count": 32,
+            "sample_distinct_count": 8,
+            "sample_distinct_ratio": 0.25,
+        }],
+    })
+    profile["tables"].append(related)
+    profile["data_relationships"] = {"relationships": [{
+        "from_table_id": "T00001",
+        "to_table_id": "T00002",
+        "from_table": {"column": "AmountX"},
+        "to_table": {"column": "RefX"},
+        "verified": True,
+        "evidence_type": "validated_data_relationship",
+        "validation_status": "validated_full_scope_read_only_join",
+    }]}
+
+    client = RecoveringOllama("")
+    events = []
+    result = discover_open_vocabulary_concepts(
+        profile, client, "test-model", progress_callback=events.append
+    )
+
+    assert len(client.messages) == 2
+    assert "Re-examine the supplied independent evidence" in client.messages[1][-1]["content"]
+    assert result["hypothesis_count"] == 1
+    assert result["hypotheses"][0]["concept"] == "connected event record"
+    assert result["zero_hypothesis_batch_count"] == 0
+    assert any(event.get("event_type") == "batch_retry" for event in events)
