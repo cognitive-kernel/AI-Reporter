@@ -876,6 +876,7 @@ def _cached_scan_response(source):
             "business_concept_successful_batch_count": concept_evidence.get("successful_batch_count", 0),
             "structural_hypothesis_count": semantic_map.get("structural_hypothesis_count", 0),
             "data_shape_hypothesis_count": semantic_map.get("data_shape_hypothesis_count", 0),
+            "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
             "document_lifecycle_candidate_count": lifecycle.get("candidate_count", 0),
             "validated_document_transition_count": lifecycle.get("validated_transition_count", 0),
             "business_rule_candidate_count": 0,
@@ -1224,6 +1225,7 @@ def scan_database(request: ConnectionRequest):
                 "business_concept_successful_batch_count": concept_evidence.get("successful_batch_count", 0),
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
+                "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
                 "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
                 "business_rule_candidate_count": business_rule_candidate_count,
@@ -1392,6 +1394,7 @@ def scan_registered_source(
                 "business_concept_successful_batch_count": concept_evidence.get("successful_batch_count", 0),
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
+                "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
                 "validated_document_transition_count": lifecycle_evidence.get("validated_transition_count", 0),
                 "business_rule_candidate_count": business_rule_candidate_count,
@@ -1652,6 +1655,7 @@ def registered_source_knowledge(source_id: str):
             "data_shape_hypothesis_count": semantic_map.get(
                 "data_shape_hypothesis_count", 0
             ),
+            "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
             "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
             "document_lifecycle_evidence": semantic_map.get("document_lifecycle_evidence", {}),
@@ -1722,6 +1726,7 @@ def database_profile():
             "data_shape_hypothesis_count": semantic_map.get(
                 "data_shape_hypothesis_count", 0
             ),
+            "data_quality_summary": (semantic_map.get("data_quality_evidence") or {}).get("summary", {}),
             "document_lifecycle_candidate_count": semantic_map.get("document_lifecycle_evidence", {}).get("candidate_count", 0),
             "validated_document_transition_count": semantic_map.get("document_lifecycle_evidence", {}).get("validated_transition_count", 0),
             "document_lifecycle_evidence": semantic_map.get("document_lifecycle_evidence", {}),
