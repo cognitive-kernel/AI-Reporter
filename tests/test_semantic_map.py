@@ -34,7 +34,7 @@ def test_builds_persistable_data_first_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v24_validated_relationship_topology"
+    assert result["method"] == "semantic_map_v25_sql_logic_first_concept_inference"
     assert result["profile_version"] == "database_wide_profile_v12"
     assert result["tables"][0]["table"] == "X_001"
     assert result["tables"][0]["columns"][0]["semantic_roles"] == []
