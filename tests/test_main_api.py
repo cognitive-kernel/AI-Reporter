@@ -626,6 +626,10 @@ def test_partial_general_settings_update_preserves_legacy_database_connection(
         "sql_query_timeout_seconds": 60,
     })
     monkeypatch.setattr(main, "preferences", preferences)
+    class FakeVault:
+        def get_password(self, service, username):
+            return None
+    monkeypatch.setattr(main, "_vault", lambda: FakeVault())
     monkeypatch.setattr(main, "OllamaClient", lambda *args, **kwargs: object())
 
     response = client.put("/api/settings", json={
