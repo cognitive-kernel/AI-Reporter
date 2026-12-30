@@ -210,8 +210,8 @@ def _column_lineage(column, sources, aliases, ambiguous_aliases):
     }
 
 
-def _column_lineage_with_ctes(column, sources, aliases, ambiguous_aliases, cte_lineage):
-    """Resolve a CTE output column to its underlying physical source column."""
+def _column_lineages_with_ctes(column, sources, aliases, ambiguous_aliases, cte_lineage):
+    """Resolve a CTE output column to all underlying physical source columns."""
     qualifier = _identifier(column.table).casefold()
     source = aliases.get(qualifier) if qualifier else None
     if source and source.get("source_type") == "cte_reference":
@@ -220,14 +220,19 @@ def _column_lineage_with_ctes(column, sources, aliases, ambiguous_aliases, cte_l
             _identifier(column.name).casefold(),
         ))
         if mapped:
-            return {
-                **mapped,
-                "column": mapped.get("column") or _identifier(column.name),
-                "qualifier": qualifier,
-                "status": "resolved",
-                "lineage_via": "cte_projection",
-            }
-    return _column_lineage(column, sources, aliases, ambiguous_aliases)
+            if isinstance(mapped, dict):
+                mapped = [mapped]
+            return [
+                {
+                    **item,
+                    "column": item.get("column") or _identifier(column.name),
+                    "qualifier": qualifier,
+                    "status": "resolved",
+                    "lineage_via": "cte_projection",
+                }
+                for item in mapped
+            ]
+    return [_column_lineage(column, sources, aliases, ambiguous_aliases)]
 
 
 def _build_cte_column_lineage(statement, cte_names):
@@ -258,8 +263,8 @@ def _build_cte_column_lineage(statement, cte_names):
                 ambiguous_aliases, [], cte_lineage=lineage,
             )
             source_columns = projected.get("source_columns") or []
-            if projected.get("lineage_status") == "resolved" and len(source_columns) == 1:
-                lineage[(cte_name, alias)] = source_columns[0]
+            if projected.get("lineage_status") == "resolved" and source_columns:
+                lineage[(cte_name, alias)] = source_columns
     return lineage
 
 
@@ -281,20 +286,21 @@ def _join_evidence(select, select_id, sources, aliases, ambiguous_aliases, cte_l
                 left, right = equality.this, equality.expression
                 if not isinstance(left, exp.Column) or not isinstance(right, exp.Column):
                     continue
-                left_lineage = _column_lineage_with_ctes(
+                left_lineage = _column_lineages_with_ctes(
                     left, sources, aliases, ambiguous_aliases, cte_lineage
                 )
-                right_lineage = _column_lineage_with_ctes(
+                right_lineage = _column_lineages_with_ctes(
                     right, sources, aliases, ambiguous_aliases, cte_lineage
                 )
                 if (
-                    left_lineage["status"] == "resolved"
-                    and right_lineage["status"] == "resolved"
-                    and left_lineage["source_id"] != right_lineage["source_id"]
+                    len(left_lineage) == 1 and len(right_lineage) == 1
+                    and left_lineage[0]["status"] == "resolved"
+                    and right_lineage[0]["status"] == "resolved"
+                    and left_lineage[0]["source_id"] != right_lineage[0]["source_id"]
                 ):
                     pairs.append({
-                        "left": left_lineage,
-                        "right": right_lineage,
+                        "left": left_lineage[0],
+                        "right": right_lineage[0],
                     })
         side = _identifier(join.args.get("side")).upper()
         kind = _identifier(join.args.get("kind")).upper()
@@ -320,12 +326,11 @@ def _projection_lineage(projection, owner_select, select_id, sources, aliases, a
         column for column in projection.find_all(exp.Column)
         if _column_owner(column, projection, owner_select)
     ]
-    lineage = [
-        _column_lineage_with_ctes(
+    lineage = []
+    for column in columns:
+        lineage.extend(_column_lineages_with_ctes(
             column, sources, aliases, ambiguous_aliases, cte_lineage
-        )
-        for column in columns
-    ]
+        ))
     statuses = {item["status"] for item in lineage}
     if not lineage:
         status = "no_column_lineage"
