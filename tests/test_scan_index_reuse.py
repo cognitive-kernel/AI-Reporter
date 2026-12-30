@@ -52,7 +52,7 @@ def test_scan_reuses_persistent_index_after_confirming_catalog_is_unchanged(monk
     store.save_database_index(
         source, snapshot_id, profile, semantic_map,
         main._catalog_fingerprint(_snapshot(source)), DataProfiler.VERSION,
-        f"{SEMANTIC_MAP_VERSION}:{DataProfiler.VERSION}",
+        main._semantic_map_cache_version(DataProfiler.VERSION),
     )
     monkeypatch.setattr(main, "store", store)
 
