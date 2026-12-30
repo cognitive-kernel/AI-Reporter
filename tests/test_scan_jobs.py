@@ -156,7 +156,10 @@ def test_existing_modern_scan_database_is_migrated_without_losing_original_rows(
     )
     assert current[0] == "modern-job"
     assert json.loads(current[1])["task_payload"] == {"source_id": "source-1"}
-    assert current[2] == 1700000100.0
+    # The copied running job is transitioned to interrupted at store startup,
+    # so its active-record timestamp advances; the untouched archive preserves
+    # the original timestamp asserted above.
+    assert current[2] >= 1700000100.0
 
 
 def test_existing_unknown_scan_database_schema_is_not_modified(tmp_path):
@@ -173,3 +176,43 @@ def test_existing_unknown_scan_database_schema_is_not_modified(tmp_path):
     with sqlite3.connect(path) as database:
         columns = {row[1] for row in database.execute("PRAGMA table_info(scan_jobs)")}
     assert columns == {"id", "details"}
+
+
+
+def test_scan_worker_persists_completed_result(tmp_path, monkeypatch):
+    import app.main as main
+
+    jobs = ScanJobStore(tmp_path / "jobs.sqlite3")
+    monkeypatch.setattr(main, "_scan_jobs", jobs)
+    jobs["completed-job"] = {
+        "job_id": "completed-job", "status": "queued", "stage": "queued",
+    }
+
+    main._run_scan_job("completed-job", lambda: {"snapshot_id": "snapshot-1"})
+
+    job = jobs.get("completed-job")
+    assert job["status"] == "completed"
+    assert job["stage"] == "completed"
+    assert job["result"] == {"snapshot_id": "snapshot-1"}
+    assert job["error"] is None
+
+
+def test_scan_worker_persists_failure(tmp_path, monkeypatch):
+    import app.main as main
+
+    jobs = ScanJobStore(tmp_path / "jobs.sqlite3")
+    monkeypatch.setattr(main, "_scan_jobs", jobs)
+    jobs["failed-job"] = {
+        "job_id": "failed-job", "status": "queued", "stage": "queued",
+    }
+
+    def fail():
+        raise RuntimeError("controlled worker failure")
+
+    main._run_scan_job("failed-job", fail)
+
+    job = jobs.get("failed-job")
+    assert job["status"] == "failed"
+    assert job["stage"] == "failed"
+    assert job["error"] == "controlled worker failure"
+    assert job["error_type"] == "RuntimeError"
