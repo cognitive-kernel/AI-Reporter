@@ -31,12 +31,15 @@ def test_builds_persistable_data_first_semantic_map_without_raw_values():
 
     result = build_semantic_map(profile, {"catalog": {}})
 
-    assert result["method"] == "semantic_map_v12_local_catalog_logic_and_column_roles"
+    assert result["method"] == "semantic_map_v13_sample_quality_signals"
     assert result["profile_version"] == "database_wide_profile_v12"
     assert result["tables"][0]["table"] == "X_001"
     assert result["tables"][0]["columns"][0]["semantic_roles"] == []
     assert result["tables"][0]["columns"][1]["sample_max"] == 950
     assert result["data_relationship_count"] == 1
+    assert result["data_quality_evidence"]["summary"]["tables_analyzed"] == 1
+    assert result["data_quality_evidence"]["summary"]["columns_analyzed"] == 2
+    assert result["data_quality_evidence"]["raw_values_disclosed"] is False
     assert result["raw_values_disclosed"] is False
     assert "secret-sample" not in repr(result)
     assert "sales" not in repr(result)
