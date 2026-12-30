@@ -271,6 +271,98 @@ def discover_data_shape_roles(profile, candidate_ids=None):
         if isinstance(table, dict)
         and (allowed is None or str(table.get("table_id") or "") in allowed)
     ]
+
+    # Use only independently validated data relationships for cross-table roles.
+    # This layer is name-independent and emits structural candidates, never
+    # business-domain facts.
+    table_by_id = {
+        str(item.get("table_id") or ""): item
+        for item in table_shapes if item.get("table_id")
+    }
+    validated_edges = []
+    for edge in relationships:
+        if not isinstance(edge, dict):
+            continue
+        if not (
+            edge.get("verified") is True
+            or edge.get("validation_status") == "validated_full_scope_read_only_join"
+        ):
+            continue
+        left_id = str(edge.get("from_table_id") or "")
+        right_id = str(edge.get("to_table_id") or "")
+        if left_id in table_by_id and right_id in table_by_id and left_id != right_id:
+            validated_edges.append((left_id, right_id))
+    neighbors = defaultdict(set)
+    for left_id, right_id in validated_edges:
+        neighbors[left_id].add(right_id)
+        neighbors[right_id].add(left_id)
+
+    for table_id, shape in table_by_id.items():
+        roles = shape.get("table_role_candidates") or []
+        columns = shape.get("column_role_candidates") or []
+        role_names = {
+            role.get("role")
+            for column in columns
+            for role in (column.get("roles") or [])
+            if isinstance(role, dict)
+        }
+        quantitative_count = sum(
+            "quantitative_measure_candidate" in {
+                role.get("role") for role in (column.get("roles") or [])
+                if isinstance(role, dict)
+            }
+            for column in columns
+        )
+        categorical_count = sum(
+            "categorical_attribute_candidate" in {
+                role.get("role") for role in (column.get("roles") or [])
+                if isinstance(role, dict)
+            }
+            for column in columns
+        )
+        temporal_count = sum(
+            "temporal_attribute_candidate" in {
+                role.get("role") for role in (column.get("roles") or [])
+                if isinstance(role, dict)
+            }
+            for column in columns
+        )
+        key_count = sum(
+            "candidate_key_or_identifier" in {
+                role.get("role") for role in (column.get("roles") or [])
+                if isinstance(role, dict)
+            }
+            for column in columns
+        )
+        degree = len(neighbors.get(table_id, set()))
+        inferred_role = None
+        if degree >= 2 and temporal_count >= 1 and key_count >= 1:
+            inferred_role = "connected_entity_event_header_candidate"
+        elif degree == 1 and quantitative_count >= 1 and categorical_count >= 1:
+            inferred_role = "signed_or_categorized_detail_candidate"
+        elif degree == 1 and quantitative_count == 0 and categorical_count >= 2:
+            inferred_role = "state_or_status_detail_candidate"
+        elif degree == 1 and quantitative_count >= 1 and categorical_count == 0:
+            inferred_role = "numeric_adjustment_detail_candidate"
+        if inferred_role and inferred_role not in {item.get("role") for item in roles}:
+            roles.append({
+                "role": inferred_role,
+                "confidence": "low",
+                "evidence": {
+                    "validated_relationship_degree": degree,
+                    "quantitative_measure_column_count": quantitative_count,
+                    "categorical_attribute_column_count": categorical_count,
+                    "temporal_attribute_column_count": temporal_count,
+                    "candidate_key_column_count": key_count,
+                    "relationship_validation_required": True,
+                },
+                "validated": False,
+                "limitations": [
+                    "This is a structural role inferred from validated relationship topology and sampled column shapes.",
+                    "It does not establish a business domain or the correctness of individual records.",
+                ],
+            })
+            shape["table_role_candidates"] = roles
     column_role_count = sum(
         len(item.get("column_role_candidates") or []) for item in table_shapes
     )
