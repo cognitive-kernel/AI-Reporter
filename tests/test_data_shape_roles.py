@@ -183,3 +183,90 @@ def test_complete_four_row_table_can_produce_generic_shape_candidates():
     assert "categorical_attribute_candidate" in by_column["x4"]
     assert shape["evidence_scope"] == "sample_matches_catalog_row_estimate"
     assert shape["table_role_candidates"][0]["role"] == "fact_or_event_record_candidate"
+
+
+
+def test_validated_relationship_topology_infers_name_independent_table_roles():
+    tables = [
+        {
+            "table_id": "H", "schema": "s", "table": "x1", "sampled_rows": 4,
+            "approximate_row_count": 4,
+            "columns": [
+                {"column": "a", "data_type": "int", "sample_non_null_count": 4,
+                 "sample_distinct_count": 4, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+                {"column": "b", "data_type": "int", "sample_non_null_count": 4,
+                 "sample_distinct_count": 4, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+                {"column": "c", "data_type": "datetime2", "sample_non_null_count": 4,
+                 "sample_distinct_count": 4, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+                {"column": "d", "data_type": "nvarchar", "sample_non_null_count": 4,
+                 "sample_distinct_count": 2, "sample_distinct_ratio": 0.5,
+                 "sample_null_ratio": 0.0},
+            ],
+        },
+        {
+            "table_id": "D", "schema": "s", "table": "x2", "sampled_rows": 6,
+            "approximate_row_count": 6,
+            "columns": [
+                {"column": "a", "data_type": "int", "sample_non_null_count": 6,
+                 "sample_distinct_count": 6, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+                {"column": "b", "data_type": "decimal", "sample_non_null_count": 6,
+                 "sample_distinct_count": 5, "sample_distinct_ratio": 0.83,
+                 "sample_null_ratio": 0.0},
+                {"column": "c", "data_type": "int", "sample_non_null_count": 6,
+                 "sample_distinct_count": 2, "sample_distinct_ratio": 0.33,
+                 "sample_null_ratio": 0.0},
+            ],
+        },
+        {
+            "table_id": "S", "schema": "s", "table": "x3", "sampled_rows": 4,
+            "approximate_row_count": 4,
+            "columns": [
+                {"column": "a", "data_type": "int", "sample_non_null_count": 4,
+                 "sample_distinct_count": 4, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+                {"column": "b", "data_type": "decimal", "sample_non_null_count": 4,
+                 "sample_distinct_count": 2, "sample_distinct_ratio": 0.5,
+                 "sample_null_ratio": 0.0},
+                {"column": "c", "data_type": "nvarchar", "sample_non_null_count": 4,
+                 "sample_distinct_count": 2, "sample_distinct_ratio": 0.5,
+                 "sample_null_ratio": 0.0},
+            ],
+        },
+        {
+            "table_id": "A", "schema": "s", "table": "x4", "sampled_rows": 5,
+            "approximate_row_count": 5,
+            "columns": [
+                {"column": "a", "data_type": "int", "sample_non_null_count": 5,
+                 "sample_distinct_count": 5, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+                {"column": "b", "data_type": "decimal", "sample_non_null_count": 5,
+                 "sample_distinct_count": 5, "sample_distinct_ratio": 1.0,
+                 "sample_null_ratio": 0.0},
+            ],
+        },
+    ]
+    relationships = [
+        {"from_table_id": "H", "to_table_id": "D", "verified": True},
+        {"from_table_id": "H", "to_table_id": "S",
+         "validation_status": "validated_full_scope_read_only_join"},
+        {"from_table_id": "H", "to_table_id": "A", "verified": True},
+    ]
+    result = discover_data_shape_roles({
+        "tables": tables,
+        "data_relationships": {"relationships": relationships},
+    })
+    roles = {
+        item["table_id"]: {
+            role["role"] for role in item["table_role_candidates"]
+        }
+        for item in result["table_shapes"]
+    }
+    assert "connected_entity_event_header_candidate" in roles["H"]
+    assert "signed_or_categorized_detail_candidate" in roles["D"]
+    assert "state_or_status_detail_candidate" in roles["S"]
+    assert "numeric_adjustment_detail_candidate" in roles["A"]
+    assert result["validated_count"] == 0
