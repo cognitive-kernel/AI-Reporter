@@ -106,6 +106,8 @@ def test_scan_time_inference_uses_free_form_concepts_and_only_opaque_references(
     ]
     assert result["concepts"]["unfamiliar operational record stream"][0]["validation_plan"]["checks"]
     assert result["hypotheses"][0]["validated_business_meaning"] is False
+    assert result["hypotheses"][0]["confidence"] == "low"
+    assert result["hypotheses"][0]["model_assessed_confidence"] == "medium"
     assert result["raw_values_disclosed"] is False
 
 
