@@ -124,7 +124,7 @@ def test_index_cache_requires_current_semantic_map_version():
     profile_version = "database_wide_profile_v17_resumable_deep_queue"
     current = {
         "profile": {"method": profile_version},
-        "semantic_map_version": f"{VERSION}:{profile_version}",
+        "semantic_map_version": main._semantic_map_cache_version(profile_version),
     }
     outdated = {
         "profile": {"method": profile_version},
