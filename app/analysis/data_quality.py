@@ -50,6 +50,14 @@ def analyze_profile_quality(profile):
             deep_rows = int(_number(table.get("deep_sampled_rows")) or 0)
             shallow_rows = int(_number(table.get("sampled_rows")) or 0)
             sample_rows = deep_rows or shallow_rows
+            row_estimate = _number(table.get("approximate_row_count"))
+            sample_covers_estimated_table = bool(
+                sample_rows > 0 and row_estimate is not None
+                and row_estimate > 0 and sample_rows >= row_estimate
+            )
+            assessment_eligible = (
+                assessment_eligible or sample_covers_estimated_table
+            )
             if sample_rows <= 0:
                 totals["columns_analyzed"] += 1
                 totals["columns_without_sample"] += 1
@@ -60,13 +68,14 @@ def analyze_profile_quality(profile):
                     "sample_source": "none",
                     "assessment_status": "no_sample",
                     "minimum_required_sample_size": _MIN_SIGNAL_SAMPLE,
+                    "sample_covers_estimated_table": False,
                     "null_ratio": None,
                     "distinct_ratio": None,
                     "signals": [],
                 })
                 continue
             deep = deep_rows > 0
-            assessed = sample_rows >= _MIN_SIGNAL_SAMPLE
+            assessed = assessment_eligible
             totals["assessed_columns" if assessed else "insufficient_sample_columns"] += 1
             prefix = "deep_" if deep else ""
             nonnull = _number(column.get(prefix + "sample_non_null_count"))
@@ -176,6 +185,11 @@ def analyze_profile_quality(profile):
                     else "insufficient_sample"
                 ),
                 "minimum_required_sample_size": _MIN_SIGNAL_SAMPLE,
+                "sample_covers_estimated_table": sample_covers_estimated_table,
+                "assessment_scope": (
+                    "sample_matches_catalog_row_estimate"
+                    if sample_covers_estimated_table else "minimum_sample_threshold"
+                ),
                 "null_ratio": round(null_ratio, 4),
                 "distinct_ratio": (
                     round(distinct_ratio, 4) if distinct_ratio is not None else None
