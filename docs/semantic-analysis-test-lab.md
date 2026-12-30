@@ -132,3 +132,8 @@ A bounded TOP sample can contain every row of a small table. When the sampled ro
 ## Independent SQL JOIN lineage and full-table validation
 
 When a SQL view or procedure contains a parsed equality JOIN that matches a data-overlap candidate, both evidence sources are retained rather than deduplicating away the SQL lineage. These independently supported candidates are prioritized for bounded full-table validation. The sample fan-out ambiguity guard remains in place for overlap-only candidates; it does not block a candidate backed by parsed SQL JOIN lineage, because full-table coverage and row multiplicity are then checked directly. Promotion still requires complete distinct-domain containment and rejects many-to-many cardinality. The SQL module is evidence of intended usage, not proof that the relationship is valid in current data.
+
+
+## CTE column lineage
+
+Visible SQL module analysis now resolves simple CTE output columns back to their physical source columns. JOIN predicates against a CTE alias can therefore become physical-table relationship candidates (for example, `activity.entity_ref` can resolve to its projected source column). Expressions with multiple source columns, unresolved aliases, derived-table scopes, and unsupported transformations remain unresolved rather than receiving guessed lineage. This is static lineage evidence only; live read-only full-table checks are still required before a relationship is marked verified.
