@@ -1598,7 +1598,7 @@ def multi_source_report(request: MultiSourceReportRequest):
                 ),
                 knowledge_store=store,
                 snapshot_id=snapshot_record["id"],
-                embedding_model=settings.ollama_embedding_model,
+                embedding_model=_saved().get("ollama_embedding_model", settings.ollama_embedding_model),
             )
             source_answer = assistant.answer(
                 connection, request.question, snapshot_record["snapshot"]
@@ -1699,7 +1699,7 @@ def registered_source_knowledge(source_id: str):
     business_concept_evidence = None
     if profile_data is not None:
         from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
-        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_data.get('method')}"
+        semantic_map_version = _semantic_map_cache_version(profile_data.get("method"))
         semantic_map = store.get_cached_analysis(
             record["id"], "semantic_map", semantic_map_version
         ) or {}
@@ -1779,7 +1779,7 @@ def database_profile():
     if profile is None:
         raise HTTPException(status_code=404, detail="No data profile exists for the latest scan")
     from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
-    semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+    semantic_map_version = _semantic_map_cache_version(profile.get("method"))
     semantic_map = store.get_cached_analysis(
         record["id"], "semantic_map", semantic_map_version
     ) or {}
@@ -2099,7 +2099,7 @@ def ask_database(request: AskRequest):
             max_rows=_saved().get("sql_max_rows", settings.sql_max_rows),
             timeout=_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds),
             knowledge_store=store, snapshot_id=snapshot_id,
-            embedding_model=settings.ollama_embedding_model)
+            embedding_model=_saved().get("ollama_embedding_model", settings.ollama_embedding_model))
         # Semantic discovery always performs live read-only SQL validation, even
         # when its profiling snapshot and model analysis are cached.
         connection = connect(_credentials(request))
