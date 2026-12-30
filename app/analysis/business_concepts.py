@@ -94,7 +94,7 @@ def discover_business_concepts(
     }
     if ollama is not None and model:
         from app.analysis.autonomous_concept_discovery import discover_open_vocabulary_concepts
-        generated = discover_open_vocabulary_concepts(profile, ollama, model, progress_callback=progress_callback, checkpoint_load=checkpoint_load, checkpoint_save=checkpoint_save, max_batches=max_batches)
+        generated = discover_open_vocabulary_concepts(profile, ollama, model, progress_callback=progress_callback, checkpoint_load=checkpoint_load, checkpoint_save=checkpoint_save, max_batches=max_batches, snapshot=snapshot)
         result.update(generated)
         result["table_profile_evidence"] = table_evidence
         result["document_lifecycle"] = lifecycle
