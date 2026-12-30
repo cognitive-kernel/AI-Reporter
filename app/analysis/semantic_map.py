@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v17_visible_shape_evidence"
+VERSION = "semantic_map_v18_quality_assessment_coverage"
 
 
 def build_semantic_map(
