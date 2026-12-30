@@ -137,3 +137,6 @@ When a SQL view or procedure contains a parsed equality JOIN that matches a data
 ## CTE column lineage
 
 Visible SQL module analysis now resolves simple CTE output columns back to their physical source columns. JOIN predicates against a CTE alias can therefore become physical-table relationship candidates (for example, `activity.entity_ref` can resolve to its projected source column). Expressions with multiple source columns, unresolved aliases, derived-table scopes, and unsupported transformations remain unresolved rather than receiving guessed lineage. This is static lineage evidence only; live read-only full-table checks are still required before a relationship is marked verified.
+
+
+CTE lineage preserves multiple physical inputs for derived expressions as well as single-column join keys. For example, the `derived_position` projection can trace its activity component to both `lab.b29.k7` and `lab.b29.k8`, and its adjustment component to `lab.d53.k15`. Multi-input lineage is retained for formula analysis but is not incorrectly treated as a single-column JOIN key.
