@@ -739,8 +739,18 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                 or str(edge.get("to_table_id") or "") in batch_table_ids
             )
         ]
+        generation_settings = {
+            "temperature": getattr(ollama, "temperature", 0.0),
+            "num_ctx": getattr(ollama, "num_ctx", 8192),
+            "max_output_tokens": getattr(ollama, "max_output_tokens", 8192),
+            "thinking_enabled": (
+                bool(getattr(ollama, "thinking_enabled", True))
+                if str(model).casefold().startswith("qwen3") else False
+            ),
+        }
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v13_qwen3_reasoning_budget", "model": model,
+            {"version": "concept-inference-checkpoint-v14_configurable_generation",
+             "model": model, "generation_settings": generation_settings,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
