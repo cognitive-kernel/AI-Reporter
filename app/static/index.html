@@ -496,7 +496,8 @@ function renderSemanticHypotheses(root,evidence){
   card.append(status);section.append(card);
  });
  const diagnostics=document.createElement('p');diagnostics.className='muted';
- diagnostics.textContent='وضعیت استنتاج: '+(evidence.status||'نامشخص')+' | جدول‌های بررسی‌شده: '+(evidence.candidate_table_count??'—')+' | بسته‌های موفق: '+(evidence.successful_batch_count??'—')+' از '+(evidence.processed_batch_count??'—')+' | فرضیه‌های خام: '+(evidence.raw_hypothesis_count??0)+' | فرضیه‌های ردشده: '+(evidence.rejected_hypothesis_count??0);
+ const inferenceStatusLabels={completed:'تکمیل شد',completed_no_hypotheses:'تکمیل شد؛ مدل فرضیه قابل‌قبولی ارائه نکرد',partial:'ناقص',failed:'ناموفق',unavailable:'مدل در دسترس نیست'};
+ diagnostics.textContent='وضعیت استنتاج: '+(inferenceStatusLabels[evidence.status]||evidence.status||'نامشخص')+' | جدول‌های بررسی‌شده: '+(evidence.candidate_table_count??'—')+' | بسته‌های موفق: '+(evidence.successful_batch_count??'—')+' از '+(evidence.processed_batch_count??'—')+' | فرضیه‌های خام: '+(evidence.raw_hypothesis_count??0)+' | بسته‌های بدون فرضیه: '+(evidence.zero_hypothesis_batch_count??0)+' | فرضیه‌های ردشده: '+(evidence.rejected_hypothesis_count??0);
  section.append(diagnostics);
  if(Array.isArray(evidence.errors)&&evidence.errors.length){
   const errorHeading=document.createElement('strong');errorHeading.textContent='خطاهای استنتاج';section.append(errorHeading);
