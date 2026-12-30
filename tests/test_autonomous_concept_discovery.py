@@ -322,6 +322,8 @@ def test_concept_inference_uses_structured_json_schema():
     assert schema["type"] == "object"
     assert "hypotheses" in schema["required"]
     assert schema["properties"]["hypotheses"]["type"] == "array"
+    item_schema = schema["properties"]["hypotheses"]["items"]
+    assert "column_roles" in item_schema["required"]
 
 
 def test_concept_inference_retries_once_when_model_returns_invalid_structure():
@@ -681,6 +683,8 @@ def test_local_ollama_receives_bounded_catalog_and_redacted_application_logic_co
     assert "SUM([AmountX])" in sent
     assert "WHERE [AmountX] > 0" in sent
     assert "logic_evidence" in sent
+    assert "case_branch_evidence" in sent
+    assert "aggregate_evidence" in sent
     assert "PK_SecretLedger" in sent
     assert "raw_sql_definitions_included" in sent
     assert "raw_row_values_included" in sent
