@@ -188,3 +188,10 @@ Scan-time concept inference first uses the configured Ollama read timeout. If a 
 SQL projection analysis now emits bounded, literal-free structural facts for CASE branches and aggregate expressions. CASE evidence identifies predicate source columns, comparison and logical operators, result source columns, and result literal *types* without sending literal contents. Aggregate evidence identifies the aggregate function, physical operand columns, and arithmetic operators inside the aggregate (for example, a SUM over a multiplication). These facts are passed to local Ollama together with CTE lineage, GROUP BY evidence, observed distributions, and validated relationship topology.
 
 The inference prompt requires explicit column-role proposals for each supported table hypothesis and directs the model not to infer entity identity from JOIN participation or distinctness alone. This is still model-generated hypothesis evidence, not ground truth; independent SQL validation and benchmark scoring remain required. The semantic-map and inference-checkpoint versions are advanced so earlier generic hypotheses are not reused.
+
+
+## Model reasoning mode for semantic inference
+
+The shared Ollama client keeps Qwen3 thinking disabled by default for routine low-latency calls. Scan-time semantic concept inference now opts into Qwen3 reasoning mode because this task requires multi-step synthesis across validated relationship topology, observed distributions, SQL expression lineage, CASE decision branches, and aggregate operands. The setting is per request and does not change ordinary chat/report calls or non-Qwen3 models. The semantic-map and inference-checkpoint versions are advanced so prior low-reasoning hypotheses are not reused.
+
+This change does not establish that Qwen3:8b is the best model for the workload. Model quality must be compared on the independent semantic-lab ground truth, including precision, recall, F1, false positives, and processing time. A larger model should only become the default after a reproducible local comparison on the target hardware.
