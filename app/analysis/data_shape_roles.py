@@ -24,8 +24,10 @@ def _finite_number(value):
     return number if number == number and abs(number) != float("inf") else None
 
 
-def _column_shape_candidates(column, sampled_rows):
+def _column_shape_candidates(column, sampled_rows, sample_covers_estimated_table=False):
     """Derive generic column roles from bounded statistics, never object names."""
+    enough_rows = sampled_rows >= 5 or sample_covers_estimated_table
+    complete_nonnull_sample = sample_covers_estimated_table and nonnull == sampled_rows
     data_type = str(column.get("data_type") or "").casefold()
     nonnull = _finite_number(column.get("sample_non_null_count")) or 0
     distinct = _finite_number(column.get("sample_distinct_count")) or 0
@@ -35,13 +37,13 @@ def _column_shape_candidates(column, sampled_rows):
     value_kinds = set(kinds) if isinstance(kinds, dict) else set()
     roles = []
 
-    if sampled_rows >= 5 and nonnull >= 5 and ratio is not None and ratio >= 0.95:
+    if enough_rows and (nonnull >= 5 or complete_nonnull_sample) and ratio is not None and ratio >= 0.95:
         roles.append({
             "role": "candidate_key_or_identifier",
             "confidence": "medium" if ratio >= 0.99 else "low",
             "evidence": {"sample_distinct_ratio": ratio, "sample_non_null_count": int(nonnull)},
         })
-    if (sampled_rows >= 5 and distinct >= 2 and distinct <= 50
+    if (enough_rows and distinct >= 2 and distinct <= 50
             and ratio is not None and ratio <= 0.5):
         roles.append({
             "role": "categorical_attribute_candidate",
@@ -69,7 +71,7 @@ def _column_shape_candidates(column, sampled_rows):
             "confidence": "medium",
             "evidence": {"sample_null_ratio": null_ratio},
         })
-    if sampled_rows >= 5 and nonnull >= 5 and distinct <= 1:
+    if enough_rows and (nonnull >= 5 or complete_nonnull_sample) and distinct <= 1:
         roles.append({
             "role": "constant_or_near_constant_candidate",
             "confidence": "medium",
@@ -81,11 +83,17 @@ def _column_shape_candidates(column, sampled_rows):
 def _derive_table_shape(table):
     """Return a name-independent structural summary from column-level profiles."""
     columns = [item for item in table.get("columns", []) if isinstance(item, dict)]
-    sampled_rows = int(table.get("sampled_rows") or 0)
+    sampled_rows = int(table.get("deep_sampled_rows") or table.get("sampled_rows") or 0)
+    row_estimate = _finite_number(table.get("approximate_row_count"))
+    sample_covers_estimated_table = bool(
+        sampled_rows > 0 and row_estimate is not None
+        and row_estimate > 0 and sampled_rows >= row_estimate
+    )
+    enough_rows = sampled_rows >= 5 or sample_covers_estimated_table
     role_counts = defaultdict(int)
     column_roles = []
     for column in columns:
-        roles = _column_shape_candidates(column, sampled_rows)
+        roles = _column_shape_candidates(column, sampled_rows, sample_covers_estimated_table)
         for role in roles:
             role_counts[role["role"]] += 1
         if roles:
@@ -99,7 +107,7 @@ def _derive_table_shape(table):
     categories = role_counts["categorical_attribute_candidate"]
     keys = role_counts["candidate_key_or_identifier"]
     candidates = []
-    if sampled_rows >= 5 and temporal and measures >= 2 and categories:
+    if enough_rows and temporal and measures >= 2 and categories:
         candidates.append({
             "role": "fact_or_event_record_candidate",
             "confidence": "low",
@@ -109,7 +117,7 @@ def _derive_table_shape(table):
                 "categorical_column_candidates": categories,
             },
         })
-    if sampled_rows >= 5 and keys and categories and measures == 0:
+    if enough_rows and keys and categories and measures == 0:
         candidates.append({
             "role": "reference_or_lookup_structure_candidate",
             "confidence": "low",
@@ -126,7 +134,10 @@ def _derive_table_shape(table):
         "approximate_row_count": table.get("approximate_row_count"),
         "column_role_candidates": column_roles,
         "table_role_candidates": candidates,
-        "evidence_scope": "bounded_profile_sample",
+        "evidence_scope": (
+            "sample_matches_catalog_row_estimate"
+            if sample_covers_estimated_table else "bounded_profile_sample"
+        ),
         "validated": False,
     }
 
