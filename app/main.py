@@ -371,6 +371,7 @@ def _run_scan_job(job_id, runner):
                 })
                 _scan_jobs.save(job_id, _scan_jobs[job_id])
     except Exception as exc:
+        logger.exception("Scan job %s failed", job_id)
         detail = getattr(exc, "detail", None)
         with _scan_jobs_lock:
             if job_id in _scan_jobs:
@@ -1130,23 +1131,58 @@ def scan_database(request: ConnectionRequest):
             "raw_values_disclosed": False,
         }
         scan_stage = "snapshot_persistence"
-        _scan_progress({"stage": scan_stage, "status": "running"})
+        _scan_progress({
+            "stage": scan_stage, "status": "running",
+            "message": "ذخیره تصویر ساختار و پروفایل دیتابیس",
+        })
         snapshot_id = store.save_snapshot(snapshot)
+
         scan_stage = "business_rule_discovery"
+        _scan_progress({
+            "stage": scan_stage, "status": "running",
+            "message": "استخراج و ذخیره نامزدهای قواعد تجاری",
+        })
         business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
             snapshot["source"], snapshot, profile
         )
+
         scan_stage = "profile_cache_persistence"
+        _scan_progress({
+            "stage": scan_stage, "status": "running",
+            "message": "ذخیره پروفایل جدول‌ها",
+        })
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile
         )
+
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
         scan_stage = "semantic_map_cache_persistence"
+        _scan_progress({
+            "stage": scan_stage, "status": "running",
+            "message": "ذخیره نقشه معنایی و شواهد استنتاج",
+        })
         store.save_cached_analysis(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
+
+        scan_stage = "database_index_persistence"
+        _scan_progress({
+            "stage": scan_stage, "status": "running",
+            "message": "انتشار ایندکس نهایی دیتابیس",
+        })
         _persist_database_index(snapshot["source"], snapshot_id, profile, semantic_map)
+
+        scan_stage = "incremental_checkpoint_persistence"
+        _scan_progress({
+            "stage": scan_stage, "status": "running",
+            "message": "ثبت نقطه بازیابی همگام‌سازی افزایشی",
+        })
         _save_incremental_sync_checkpoint(snapshot["source"], snapshot)
+
+        _scan_progress({
+            "stage": "scan_finalizing", "status": "running",
+            "message": "مراحل اسکن تکمیل شد؛ ثبت نتیجه نهایی",
+        })
         return {"snapshot_id": snapshot_id, "source": snapshot["source"],
             "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
             "incremental_sync": incremental_plan,
