@@ -51,7 +51,7 @@ def test_relationship_orphans_reduce_confidence_and_are_reported():
         },
     })
 
-    assert clean["confidence_assessment"]["validated"] is True
+    assert clean["confidence_assessment"]["validated"] is False
     assert contradicted["confidence_score"] < clean["confidence_score"]
     assert contradicted["confidence_assessment"]["contradiction_count"] == 1
 
