@@ -25,6 +25,9 @@ def test_builds_persistable_data_first_semantic_map_without_raw_values():
         "data_relationships": {"relationships": [{
             "from_table_id": "T1", "to_table_id": "T2",
             "evidence_type": "sampled_value_overlap", "verified": True,
+            "full_table_verified": True,
+            "full_table_validation_status": "validated",
+            "full_table_validation": {"scope": "all_non_null_rows_on_both_tables"},
             "raw_values": ["secret-sample"],
         }], "raw_values_disclosed": False},
     }
@@ -37,6 +40,10 @@ def test_builds_persistable_data_first_semantic_map_without_raw_values():
     assert result["tables"][0]["columns"][0]["semantic_roles"] == []
     assert result["tables"][0]["columns"][1]["sample_max"] == 950
     assert result["data_relationship_count"] == 1
+    relationship = result["data_relationship_evidence"]["relationships"][0]
+    assert relationship["full_table_verified"] is True
+    assert relationship["full_table_validation"]["scope"] == "all_non_null_rows_on_both_tables"
+    assert result["data_relationship_evidence"]["full_table_validation_method"] is None
     assert result["data_quality_evidence"]["summary"]["tables_analyzed"] == 1
     assert result["data_quality_evidence"]["summary"]["columns_analyzed"] == 2
     assert result["data_quality_evidence"]["raw_values_disclosed"] is False
