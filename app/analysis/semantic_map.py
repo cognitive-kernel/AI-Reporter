@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v11_inference_rejection_diagnostics"
+VERSION = "semantic_map_v12_local_catalog_logic_and_column_roles"
 
 
 def build_semantic_map(
@@ -20,10 +20,11 @@ def build_semantic_map(
         for column in item.get("columns", []):
             if not isinstance(column, dict):
                 continue
+            column_id = f"{table_id}:C{len(columns) + 1:04d}"
             columns.append({
                 "column": column.get("column"),
                 "data_type": column.get("data_type"),
-                "semantic_roles": [],
+                "semantic_roles": column_roles_by_id.get(column_id, []),
                 "sample_value_semantics": column.get("sample_value_semantics", {}),
                 "sample_value_kinds": column.get("sample_value_kinds", {}),
                 "sample_non_null_count": column.get("sample_non_null_count"),
@@ -54,6 +55,19 @@ def build_semantic_map(
 
     concepts = discover_business_concepts(profile, snapshot, ollama=ollama, model=model, progress_callback=progress_callback, checkpoint_load=checkpoint_load, checkpoint_save=checkpoint_save,
         max_batches=max_batches)
+    column_roles_by_id = {}
+    for hypothesis in concepts.get("hypotheses", []):
+        if not isinstance(hypothesis, dict):
+            continue
+        for role in hypothesis.get("column_roles", []):
+            if isinstance(role, dict) and role.get("column_id") and role.get("role"):
+                column_roles_by_id.setdefault(str(role["column_id"]), []).append({
+                    "role": str(role["role"])[:100],
+                    "confidence": role.get("confidence") or "low",
+                    "reason": str(role.get("reason") or "")[:500],
+                    "source": "local_ollama_hypothesis",
+                    "validated": False,
+                })
     structural = discover_structural_roles(profile, snapshot)
     data_shapes = discover_data_shape_roles(profile)
     from app.analysis.document_lifecycle import discover_document_lifecycle
