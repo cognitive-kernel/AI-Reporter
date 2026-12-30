@@ -738,30 +738,44 @@ class DataProfiler:
         static_join_links = build_static_sql_join_hypotheses(
             snapshot.get("module_analysis"), identity_map, sample_value_sets,
         )
-        # Reserve a deterministic part of the validation budget for SQL JOINs
-        # already present in database modules; overlap-only candidates cannot
-        # consume the entire budget before these independent structural clues.
-        selected_data_links = discovered_links[:10]
-        selected_keys = {
-            tuple(sorted((
-                (str(item.get("from_table_id")), str((item.get("from_table") or {}).get("column") or "").casefold()),
-                (str(item.get("to_table_id")), str((item.get("to_table") or {}).get("column") or "").casefold()),
+        # Preserve SQL JOIN lineage even when the same pair was independently
+        # discovered from overlapping values. Dropping duplicate static evidence
+        # makes high-fanout but legitimate joins impossible to validate.
+        def relationship_key(item):
+            return tuple(sorted((
+                (str(item.get("from_table_id")),
+                 str((item.get("from_table") or {}).get("column") or "").casefold()),
+                (str(item.get("to_table_id")),
+                 str((item.get("to_table") or {}).get("column") or "").casefold()),
             )))
-            for item in selected_data_links
+
+        discovered_by_key = {
+            relationship_key(item): item for item in discovered_links
         }
         selected_static_links = []
+        static_keys = set()
         for item in static_join_links:
-            key = tuple(sorted((
-                (str(item.get("from_table_id")), str((item.get("from_table") or {}).get("column") or "").casefold()),
-                (str(item.get("to_table_id")), str((item.get("to_table") or {}).get("column") or "").casefold()),
-            )))
-            if key not in selected_keys:
-                selected_static_links.append(item)
-                selected_keys.add(key)
+            key = relationship_key(item)
+            if key in static_keys:
+                continue
+            static_keys.add(key)
+            existing = discovered_by_key.get(key)
+            evidence = item.get("static_sql_join_evidence")
+            if existing is not None:
+                existing.setdefault("static_sql_join_evidence", []).append(evidence)
+                existing["independent_static_sql_join"] = True
+                selected_static_links.append(existing)
+            else:
+                static_item = dict(item)
+                static_item["static_sql_join_evidence"] = [evidence] if evidence else []
+                static_item["independent_static_sql_join"] = True
+                selected_static_links.append(static_item)
             if len(selected_static_links) >= 10:
                 break
         data_relationships["relationships"] = (
-            selected_data_links + selected_static_links + discovered_links[10:]
+            selected_static_links
+            + [item for item in discovered_links
+               if relationship_key(item) not in static_keys]
         )
         data_relationships = validate_sample_value_relationships(
             connection, sample_value_sets, data_relationships, snapshot,
