@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v12_local_catalog_logic_and_column_roles"
+VERSION = "semantic_map_v13_sample_quality_signals"
 
 
 def build_semantic_map(
@@ -51,6 +51,7 @@ def build_semantic_map(
     from app.analysis.business_concepts import discover_business_concepts
     from app.analysis.structural_roles import discover_structural_roles
     from app.analysis.data_shape_roles import discover_data_shape_roles
+    from app.analysis.data_quality import analyze_profile_quality
 
     concepts = discover_business_concepts(profile, snapshot, ollama=ollama, model=model, progress_callback=progress_callback, checkpoint_load=checkpoint_load, checkpoint_save=checkpoint_save,
         max_batches=max_batches)
@@ -78,6 +79,7 @@ def build_semantic_map(
     data_shapes = discover_data_shape_roles(profile)
     from app.analysis.document_lifecycle import discover_document_lifecycle
     document_lifecycle = discover_document_lifecycle(profile, snapshot)
+    data_quality = analyze_profile_quality(profile)
     source_relationships = profile.get("data_relationships") or {}
     relationship_fields = (
         "from_table_id", "to_table_id", "from_table", "to_table",
@@ -119,6 +121,7 @@ def build_semantic_map(
         "structural_role_evidence": structural,
         "data_shape_evidence": data_shapes,
         "document_lifecycle_evidence": document_lifecycle,
+        "data_quality_evidence": data_quality,
         "data_relationship_evidence": data_relationships,
         "table_count": len(tables),
         "business_concept_hypothesis_count": concepts.get("hypothesis_count", 0),
