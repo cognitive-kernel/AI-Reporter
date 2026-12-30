@@ -799,6 +799,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             or projected.get("application_logic_context", {}).get("foreign_keys")
         )
         empty_response_retry = False
+        timeout_retry_seconds = None
         if cached_batch is not None:
             if isinstance(cached_batch, dict):
                 parsed = (
@@ -882,15 +883,19 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         }]
                     column_total = sum(len(item.get("columns", [])) for item in projected.get("tables", []))
                     output_budget = min(1536, max(768, 512 + column_total * 48))
-                    if attempt:
+                    if attempt and timeout_retry_seconds is None:
                         output_budget = min(3072, output_budget * 2)
                     attempt_diagnostics = _new_inference_diagnostics()
                     try:
                         if callable(chat_with_metadata):
+                            chat_options = {
+                                "response_format": _CONCEPT_RESPONSE_SCHEMA,
+                                "max_output_tokens": output_budget,
+                            }
+                            if timeout_retry_seconds is not None:
+                                chat_options["timeout_seconds"] = timeout_retry_seconds
                             response_data = chat_with_metadata(
-                                model, attempt_messages,
-                                response_format=_CONCEPT_RESPONSE_SCHEMA,
-                                max_output_tokens=output_budget,
+                                model, attempt_messages, **chat_options,
                             )
                             raw = response_data["content"]
                             response_metrics = {
@@ -953,6 +958,37 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
                             raise
                         retry_reason = _safe_inference_error(exc)
+                    except Exception as exc:
+                        is_read_timeout = (
+                            type(exc).__name__ == "OllamaError"
+                            and "model response exceeded the configured read timeout"
+                            in str(exc).casefold()
+                        )
+                        if (
+                            not is_read_timeout or attempt >= _MAX_INVALID_RESPONSE_RETRIES
+                            or not callable(chat_with_metadata)
+                        ):
+                            raise
+                        configured_timeout = getattr(ollama, "timeout", 120)
+                        try:
+                            configured_timeout = int(configured_timeout)
+                        except (TypeError, ValueError):
+                            configured_timeout = 120
+                        timeout_retry_seconds = min(600, max(300, configured_timeout * 2))
+                        if progress_callback:
+                            progress_callback({
+                                "stage": "concept_inference",
+                                "event_type": "batch_retry",
+                                "message": (
+                                    f"بسته {batch_index}: زمان پاسخ مدل کافی نبود؛ "
+                                    f"تلاش مجدد با مهلت {timeout_retry_seconds} ثانیه"
+                                ),
+                                "batch_index": batch_index,
+                                "attempt": attempt + 2,
+                                "timeout_seconds": timeout_retry_seconds,
+                                "status": "running",
+                            })
+                        continue
                         if progress_callback:
                             progress_callback({
                                 "stage": "concept_inference",
