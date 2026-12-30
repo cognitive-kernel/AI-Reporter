@@ -103,3 +103,11 @@ A relationship inferred from overlapping sample values remains a hypothesis. The
 The application therefore records successful checks as `sample_validated_read_only_join`, sets `sample_validation_passed=true`, and keeps `verified=false`. Relationship graphs and confidence scoring must not promote these sample-only checks to full verification. A relationship may be marked fully verified only after an explicitly full-table validation reports `validation_scope=full_table` and `validation_status=validated_full_scope_read_only_join`.
 
 Full-table validation is a separate capability still to be implemented. Until then, inferred joins must remain visibly provisional and must not be used as unquestioned facts for financial or operational calculations.
+
+## Name-independent data-shape inference
+
+The semantic map now derives generic column and table-role candidates from bounded profile statistics, independently of table and column names. Signals include sampled distinctness and null ratios, SQL data types, numeric bounds/means, temporal value kinds, categorical cardinality, and the combination of temporal, quantitative, and categorical attributes.
+
+Current candidates include identifier/key-like columns, categorical attributes, quantitative measures, temporal attributes, high-null-rate warnings, constant/near-constant columns, generic fact/event-shaped tables, and reference/lookup-shaped tables. These are structural candidates only: an identifier candidate is not proof of global uniqueness, a numeric measure is not proof of currency or quantity, and a fact/event shape does not establish a sales, purchase, or finance domain.
+
+Every inference records its scope as a bounded profile sample and remains unvalidated. It must not be used as a final business fact or as the sole basis for a financial calculation. Question-specific report generation still requires independent read-only SQL checks over the actual calculation scope, reconciliation of totals, and explicit handling of missing, duplicate, inconsistent, and outlier records.
