@@ -24,7 +24,7 @@ def build_semantic_map(
             columns.append({
                 "column": column.get("column"),
                 "data_type": column.get("data_type"),
-                "semantic_roles": column_roles_by_id.get(column_id, []),
+                "semantic_roles": [],
                 "sample_value_semantics": column.get("sample_value_semantics", {}),
                 "sample_value_kinds": column.get("sample_value_kinds", {}),
                 "sample_non_null_count": column.get("sample_non_null_count"),
@@ -68,6 +68,11 @@ def build_semantic_map(
                     "source": "local_ollama_hypothesis",
                     "validated": False,
                 })
+    for table in tables:
+        table_id = str(table.get("table_id") or "")
+        for column_index, column in enumerate(table.get("columns", []), start=1):
+            column_id = f"{table_id}:C{column_index:04d}"
+            column["semantic_roles"] = column_roles_by_id.get(column_id, [])
     structural = discover_structural_roles(profile, snapshot)
     data_shapes = discover_data_shape_roles(profile)
     from app.analysis.document_lifecycle import discover_document_lifecycle
