@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v29_qwen3_reasoning_case_aggregate"
+VERSION = "semantic_map_v30_qwen3_reasoning_budget_case_aggregate"
 
 
 def build_semantic_map(
