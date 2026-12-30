@@ -885,6 +885,7 @@ def _cached_scan_response(source):
         },
         "coverage": snapshot.get("coverage", {}),
         "catalog_summary": snapshot.get("catalog_summary", {}),
+        "module_analysis_summary": (snapshot.get("module_analysis") or {}).get("summary", {}),
         "constraint_validation": snapshot.get("constraint_validation", {}),
         "catalog_counts": {
             key: len(value) for key, value in (snapshot.get("catalog") or {}).items()
@@ -1232,6 +1233,7 @@ def scan_database(request: ConnectionRequest):
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
+        "module_analysis_summary": (snapshot.get("module_analysis") or {}).get("summary", {}),
             "constraint_validation": snapshot.get("constraint_validation", {}),
             "catalog_counts": {key: len(value) for key, value in snapshot["catalog"].items()},
             "unavailable": snapshot.get("unavailable", [])}
@@ -1399,6 +1401,7 @@ def scan_registered_source(
             },
             "coverage": snapshot["coverage"],
             "catalog_summary": snapshot.get("catalog_summary", {}),
+        "module_analysis_summary": (snapshot.get("module_analysis") or {}).get("summary", {}),
             "constraint_validation": snapshot.get("constraint_validation", {}),
             "catalog_counts": {key: len(value) for key, value in snapshot["catalog"].items()},
             "unavailable": snapshot.get("unavailable", []),
