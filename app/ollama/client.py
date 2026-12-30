@@ -150,8 +150,8 @@ class OllamaClient:
                 "messages": messages,
                 "stream": False,
                 "options": {
-                    "temperature": 0,
-                    "num_ctx": 8192,
+                    "temperature": self.temperature,
+                    "num_ctx": self.num_ctx,
                     "num_predict": max_output_tokens,
                 },
             }
