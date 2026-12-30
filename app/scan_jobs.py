@@ -90,13 +90,29 @@ class ScanJobStore:
                 columns = {
                     row[1] for row in legacy.execute("PRAGMA table_info(scan_jobs)").fetchall()
                 }
-                required = {"job_id", "payload", "updated"}
-                if not required.issubset(columns):
-                    logger.warning("Legacy scan history has an unsupported schema; source data was left untouched")
+                legacy_columns = {"job_id", "payload", "updated"}
+                modern_columns = {
+                    "job_id", "source_key", "status", "payload_json",
+                    "created_at", "updated_at",
+                }
+                if legacy_columns.issubset(columns):
+                    rows = legacy.execute(
+                        "SELECT job_id, payload, updated FROM scan_jobs"
+                    ).fetchall()
+                elif modern_columns.issubset(columns):
+                    # Older releases stored the complete job document in payload_json
+                    # and kept indexed status/source metadata in separate columns.
+                    # Import only the serialized payload; the legacy DB stays read-only.
+                    rows = legacy.execute(
+                        "SELECT job_id, payload_json, updated_at FROM scan_jobs"
+                    ).fetchall()
+                else:
+                    logger.warning(
+                        "Legacy scan history has an unsupported schema "
+                        "(columns=%s); source data was left untouched",
+                        ",".join(sorted(columns)),
+                    )
                     return
-                rows = legacy.execute(
-                    "SELECT job_id, payload, updated FROM scan_jobs"
-                ).fetchall()
             valid_rows = []
             for job_id, payload, updated in rows:
                 try:
