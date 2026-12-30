@@ -180,7 +180,7 @@ async function loadSavedScan(){
   }
   const catalog=snapshot.catalog||{},counts={};
   Object.entries(catalog).forEach(([key,value])=>counts[key]=Array.isArray(value)?value.length:0);
-  renderScanResult({source:snapshot.source,catalog_summary:snapshot.catalog_summary||{},catalog_counts:counts,coverage:snapshot.coverage||{unavailable_count:(snapshot.unavailable||[]).length,limitations:[]},profile_summary,snapshot_id:snapshot.snapshot_id||'ذخیره‌شده'},target);
+  renderScanResult({source:snapshot.source,catalog_summary:snapshot.catalog_summary||{},catalog_counts:counts,coverage:snapshot.coverage||{unavailable_count:(snapshot.unavailable||[]).length,limitations:[]},profile_summary,business_concept_evidence:snapshot.business_concept_evidence,module_analysis_summary:(snapshot.module_analysis||{}).summary||{},snapshot_id:snapshot.snapshot_id||'ذخیره‌شده'},target);
   const p=document.createElement('p');p.className='status';
   p.textContent='ساختار و پروفایل ذخیره‌شده همین منبع بارگذاری شد؛ برای استفاده نیازی به اسکن مجدد نیست.';
   $(target).prepend(p);
