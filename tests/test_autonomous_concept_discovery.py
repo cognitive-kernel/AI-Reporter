@@ -181,7 +181,7 @@ def test_scan_time_inference_covers_every_profiled_table_not_only_first_24():
     assert result["selection"]["analyzed_tables"] == 30
     assert result["selection"]["omitted_profiled_tables"] == 0
     assert result["selection"]["full_profile_coverage"] is True
-    assert result["status"] == "completed"
+    assert result["status"] == "completed_no_hypotheses"
 
 
 def test_scan_time_inference_reports_explicit_batch_limit_as_partial_coverage():
@@ -777,7 +777,7 @@ def test_empty_model_response_is_retried_when_relationship_evidence_exists():
     )
 
     assert len(client.messages) == 2
-    assert "Re-examine the supplied independent evidence" in client.messages[1][-1]["content"]
+    assert "Trace aggregate inputs, arithmetic signs, CASE branches" in client.messages[1][-1]["content"]
     assert result["hypothesis_count"] == 1
     assert result["hypotheses"][0]["concept"] == "connected event record"
     assert result["zero_hypothesis_batch_count"] == 0
