@@ -1,9 +1,9 @@
-"""Bounded, name-blind, open-vocabulary concept inference during database scans.
+"""Bounded, open-vocabulary concept inference during database scans.
 
-The model receives only an allow-listed projection of database-derived profiles:
-opaque table/column IDs, SQL type families, aggregate statistics, and (only for
-loopback Ollama) filtered low-cardinality tokens extracted from actual values.
-No catalog identifiers, SQL fragments, raw rows, or raw text samples are sent.
+All models receive allow-listed data-shape evidence and opaque references. Only a
+loopback Ollama instance additionally receives bounded catalog identifiers,
+constraints, and literal-redacted SQL AST projections. Raw rows, complete SQL
+module definitions, and raw text samples are never sent.
 """
 from __future__ import annotations
 
@@ -316,18 +316,18 @@ def _project_application_logic_context(snapshot, tables):
                 {"schema": str(item.get("schema") or "")[:128],
                  "table": str(item.get("table") or "")[:128],
                  "name": str(item.get("name") or "")[:128]}
-                for item in module.get("columns", [])[:80] if isinstance(item, dict)
+                for item in module.get("columns", [])[:60] if isinstance(item, dict)
             ],
             "projections": [
                 {
                     "alias": str(item.get("alias") or "")[:128],
                     "expression": str(item.get("expression") or "")[:500],
                     "expression_facts": item.get("expression_facts") or {},
-                    "source_tables": item.get("source_tables") or [],
-                    "source_columns": item.get("source_columns") or [],
+                    "source_tables": (item.get("source_tables") or [])[:20],
+                    "source_columns": (item.get("source_columns") or [])[:40],
                     "lineage_status": item.get("lineage_status"),
                 }
-                for item in module.get("projections", [])[:40] if isinstance(item, dict)
+                for item in module.get("projections", [])[:24] if isinstance(item, dict)
             ],
             "joins": [
                 {
@@ -336,11 +336,11 @@ def _project_application_logic_context(snapshot, tables):
                     "equality_pairs": item.get("equality_pairs") or [],
                     "declared_fk_match_status": item.get("declared_fk_match_status"),
                 }
-                for item in module.get("join_evidence", [])[:30] if isinstance(item, dict)
+                for item in module.get("join_evidence", [])[:16] if isinstance(item, dict)
             ],
-            "catalog_dependencies": module.get("catalog_dependencies") or [],
+            "catalog_dependencies": (module.get("catalog_dependencies") or [])[:40],
         })
-        if len(modules) >= 12:
+        if len(modules) >= 8:
             break
 
     catalog = snapshot.get("catalog") or {}
@@ -371,7 +371,7 @@ def _project_application_logic_context(snapshot, tables):
                     "is_included_column", "filter_definition",
                 ) if key in item
             })
-            if len(selected) >= 80:
+            if len(selected) >= 60:
                 break
         if selected:
             constraints[area] = selected
@@ -399,7 +399,7 @@ def _project_application_logic_context(snapshot, tables):
                 "is_disabled", "is_not_trusted",
             ) if key in item
         })
-        if len(foreign_keys) >= 80:
+        if len(foreign_keys) >= 40:
             break
 
     return {
