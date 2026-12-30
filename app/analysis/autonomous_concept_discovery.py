@@ -958,6 +958,21 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                         if attempt >= _MAX_INVALID_RESPONSE_RETRIES:
                             raise
                         retry_reason = _safe_inference_error(exc)
+                        if progress_callback:
+                            progress_callback({
+                                "stage": "concept_inference",
+                                "event_type": "batch_retry",
+                                "message": (
+                                    f"بسته {batch_index}: پاسخ مدل معتبر نبود "
+                                    f"({retry_reason})؛ تلاش مجدد"
+                                ),
+                                "batch_index": batch_index,
+                                "attempt": attempt + 2,
+                                "rejection_reasons": dict(
+                                    batch_diagnostics["rejection_reasons"]
+                                ),
+                                "status": "running",
+                            })
                     except Exception as exc:
                         is_read_timeout = (
                             type(exc).__name__ == "OllamaError"
@@ -989,21 +1004,6 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 "status": "running",
                             })
                         continue
-                        if progress_callback:
-                            progress_callback({
-                                "stage": "concept_inference",
-                                "event_type": "batch_retry",
-                                "message": (
-                                    f"بسته {batch_index}: پاسخ مدل معتبر نبود "
-                                    f"({retry_reason})؛ تلاش مجدد"
-                                ),
-                                "batch_index": batch_index,
-                                "attempt": attempt + 2,
-                                "rejection_reasons": dict(
-                                    batch_diagnostics["rejection_reasons"]
-                                ),
-                                "status": "running",
-                            })
                 _merge_inference_diagnostics(empty, batch_diagnostics)
                 diagnostics_merged = True
                 if not parsed:
