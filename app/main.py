@@ -207,7 +207,7 @@ def _profile_database_incrementally(connection, snapshot, source, force_rebuild=
             tracked_tables,
             previous_state.get("current_version"),
             batch_size=100,
-            timeout=min(settings.sql_query_timeout_seconds, 10),
+            timeout=min(_sql_timeout(), 10),
         )
         plan = build_incremental_plan(
             snapshot,
@@ -430,6 +430,8 @@ class ConnectionRequest(BaseModel):
     username: str = Field(min_length=1, max_length=128)
     password: str | None = Field(default=None, max_length=1024)
     driver: str = Field(default="ODBC Driver 18 for SQL Server", max_length=128)
+    encrypt: bool | None = None
+    trust_server_certificate: bool | None = None
     force_rebuild: bool = False
     max_inference_batches: int | None = Field(default=None, ge=1, le=50)
 
@@ -553,6 +555,13 @@ def _saved():
     return preferences.load()
 
 
+def _sql_timeout():
+    try:
+        return max(1, min(300, int(_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds))))
+    except (TypeError, ValueError):
+        return settings.sql_query_timeout_seconds
+
+
 def _password(explicit=None):
     if explicit:
         return explicit
@@ -569,9 +578,9 @@ def _credentials(request):
         raise HTTPException(status_code=400, detail="رمز عبور وارد یا در تنظیمات ذخیره نشده است.")
     return SqlServerCredentials(host=request.host, port=request.port,
         database=request.database, username=request.username, password=password,
-        driver=request.driver, encrypt=saved.get("encrypt", settings.sql_encrypt),
-        trust_server_certificate=saved.get("trust_server_certificate",
-            settings.sql_trust_server_certificate))
+        driver=request.driver,
+        encrypt=(request.encrypt if request.encrypt is not None else saved.get("encrypt", settings.sql_encrypt)),
+        trust_server_certificate=(request.trust_server_certificate if request.trust_server_certificate is not None else saved.get("trust_server_certificate", settings.sql_trust_server_certificate)))
 
 
 def _database_identity(request):
@@ -616,14 +625,14 @@ def _build_semantic_map_with_inference(
     connection, profile, snapshot, progress_callback=None, max_batches=None,
 ):
     """Run bounded scan-time concept inference and independent SQL validation."""
-    global ollama
     saved_settings = _saved()
+    ollama_client = ollama
     if saved_settings.get("ollama_base_url"):
-        ollama = OllamaClient(
+        ollama_client = OllamaClient(
             saved_settings["ollama_base_url"],
             saved_settings.get("ollama_timeout_seconds", settings.ollama_timeout_seconds),
         )
-    ollama_status = ollama.health()
+    ollama_status = ollama_client.health()
     installed_models = {
         item.get("name") for item in ollama_status.get("models", [])
         if isinstance(item, dict) and item.get("name")
@@ -651,7 +660,7 @@ def _build_semantic_map_with_inference(
         )
     semantic_map = build_semantic_map(
         profile, snapshot,
-        ollama=ollama if ollama_status.get("available") else None,
+        ollama=ollama_client if ollama_status.get("available") else None,
         model=scan_model,
         progress_callback=progress_callback,
         checkpoint_load=load_checkpoint,
@@ -678,7 +687,7 @@ def _build_semantic_map_with_inference(
             from app.analysis.business_concept_validator import validate_business_concept_candidates
             validation = validate_business_concept_candidates(
                 connection, concept_evidence, profile, snapshot,
-                timeout=min(settings.sql_query_timeout_seconds, 30),
+                timeout=min(_sql_timeout(), 30),
                 max_candidates=100, max_elapsed_seconds=180,
             )
             concept_evidence["independent_validation"] = validation
@@ -1032,7 +1041,8 @@ def get_preferences():
 @app.put("/api/settings")
 def save_preferences(request: PreferencesRequest):
     global ollama
-    values = request.model_dump(exclude={"password"})
+    values = request.model_dump(exclude={"password"}, exclude_unset=True)
+    values = {**_saved(), **values}
     if request.password:
         vault = _vault()
         try:
@@ -1088,7 +1098,7 @@ def scan_database(request: ConnectionRequest):
         scan_stage = "constraint_validation"
         _scan_progress({"stage": scan_stage, "status": "running"})
         snapshot["constraint_validation"] = validate_database_constraints(
-            connection, snapshot, timeout=settings.sql_query_timeout_seconds,
+            connection, snapshot, timeout=_sql_timeout(),
         )
         snapshot["source"] = _database_identity(request)
         if not request.force_rebuild:
@@ -1292,7 +1302,7 @@ def scan_registered_source(
         snapshot = inspect_database(connection)
         _scan_progress({"stage": "constraint_validation", "status": "running"})
         snapshot["constraint_validation"] = validate_database_constraints(
-            connection, snapshot, timeout=settings.sql_query_timeout_seconds,
+            connection, snapshot, timeout=_sql_timeout(),
         )
         snapshot["source"] = _database_identity(profile)
         if not force_rebuild:
@@ -1313,9 +1323,11 @@ def scan_registered_source(
             connection, snapshot, source_identity, force_rebuild=force_rebuild,
         )
         from app.sqlserver.module_validation import validate_view_definitions
+        _scan_progress({"stage": "module_live_validation", "status": "running"})
         snapshot["module_live_validation"] = validate_view_definitions(
-            connection, snapshot, timeout=min(settings.sql_query_timeout_seconds, 5)
+            connection, snapshot, timeout=min(_sql_timeout(), 5)
         )
+        _scan_progress({"stage": "semantic_map_and_concept_inference", "status": "running"})
         semantic_map, concept_validation = _build_semantic_map_with_inference(
             connection, profile_data, snapshot, progress_callback=_scan_progress,
             max_batches=max_inference_batches,
@@ -1328,23 +1340,30 @@ def scan_registered_source(
             "transitions": [],
             "raw_values_disclosed": False,
         }
+        _scan_progress({"stage": "snapshot_persistence", "status": "running", "message": "ذخیره تصویر ساختار و پروفایل دیتابیس"})
         snapshot_id = store.save_snapshot(snapshot)
+        _scan_progress({"stage": "business_rule_discovery", "status": "running", "message": "استخراج و ذخیره نامزدهای قواعد تجاری"})
         business_rule_candidate_count = _discover_and_persist_business_rule_candidates(
             snapshot["source"], snapshot, profile_data
         )
+        _scan_progress({"stage": "profile_cache_persistence", "status": "running", "message": "ذخیره پروفایل جدول‌ها"})
         store.save_cached_analysis(
             snapshot_id, "table_profile", DataProfiler.VERSION, profile_data
         )
         semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile_data.get('method')}"
+        _scan_progress({"stage": "semantic_map_cache_persistence", "status": "running", "message": "ذخیره نقشه معنایی و شواهد استنتاج"})
         store.save_cached_analysis(
             snapshot_id, "semantic_map", semantic_map_version, semantic_map
         )
+        _scan_progress({"stage": "database_index_persistence", "status": "running", "message": "انتشار ایندکس نهایی دیتابیس"})
         _persist_database_index(snapshot["source"], snapshot_id, profile_data, semantic_map)
+        _scan_progress({"stage": "incremental_checkpoint_persistence", "status": "running", "message": "ثبت نقطه بازیابی همگام‌سازی افزایشی"})
         _save_incremental_sync_checkpoint(snapshot["source"], snapshot)
+        _scan_progress({"stage": "scan_finalizing", "status": "running", "message": "مراحل اسکن تکمیل شد؛ ثبت نتیجه نهایی"})
         return {
             "snapshot_id": snapshot_id,
             "source": snapshot["source"],
-            "business_concept_evidence": concept_evidence,
+            "business_concept_evidence": _public_business_concept_evidence(concept_evidence),
             "incremental_sync": incremental_plan,
             "profile_summary": {
                 "indexed_table_count": profile_data["indexed_table_count"],
@@ -1362,6 +1381,9 @@ def scan_registered_source(
                 "business_concept_inference_status": concept_evidence.get("inference_status", "unavailable"),
                 "business_concept_validation_status": concept_evidence.get("validation_status", "not_required"),
                 "business_concept_validation_candidate_count": concept_validation.get("candidate_count", 0),
+                "business_concept_candidate_table_count": concept_evidence.get("candidate_table_count", 0),
+                "business_concept_attempted_batch_count": concept_evidence.get("attempted_batch_count", 0),
+                "business_concept_successful_batch_count": concept_evidence.get("successful_batch_count", 0),
                 "structural_hypothesis_count": semantic_map["structural_hypothesis_count"],
                 "data_shape_hypothesis_count": semantic_map["data_shape_hypothesis_count"],
                 "document_lifecycle_candidate_count": lifecycle_evidence.get("candidate_count", 0),
