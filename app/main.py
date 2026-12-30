@@ -740,6 +740,9 @@ def _public_business_concept_evidence(evidence):
         "hypothesis_count", "validated_concept_count", "raw_values_disclosed",
         "attempted_batch_count", "successful_batch_count", "candidate_table_count",
         "available_batch_count", "processed_batch_count",
+        "raw_hypothesis_count", "rejected_hypothesis_count", "rejection_reasons",
+        "zero_hypothesis_batch_count", "rejected_only_batch_count",
+        "truncated_response_count", "prompt_eval_token_count", "response_eval_token_count",
         "selection", "limitations", "errors", "independent_validation",
         "inference_status", "validation_status",
     )
