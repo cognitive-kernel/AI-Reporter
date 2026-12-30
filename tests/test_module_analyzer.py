@@ -515,3 +515,34 @@ def test_cte_projection_lineage_resolves_physical_join_columns_from_semantic_lab
         frozenset((("c41", "k10"), ("a17", "k1"))),
         frozenset((("d53", "k14"), ("a17", "k2"))),
     }.issubset(candidate_pairs)
+
+
+
+def test_analyzer_extracts_redacted_filter_grouping_and_having_lineage():
+    result = analyze_module_definitions([{
+        "schema_name": "dbo",
+        "name": "p_summary",
+        "type_desc": "SQL_STORED_PROCEDURE",
+        "definition": """
+            CREATE PROCEDURE dbo.p_summary AS
+            SELECT entity_id, SUM(amount) AS total_amount
+            FROM dbo.Activity
+            WHERE state_code = 'OPEN' AND amount > 0
+            GROUP BY entity_id
+            HAVING SUM(amount) > 0
+        """,
+    }])
+    module = result["modules"][0]
+    assert module["parse_status"] == "parsed"
+    clauses = {item["clause"]: item for item in module["logic_evidence"]}
+    assert {"where", "group_by", "having"}.issubset(clauses)
+    where = clauses["where"]
+    assert "state_code" in where["expression"]
+    assert "amount" in where["expression"]
+    assert "OPEN" not in where["expression"]
+    assert "[REDACTED_STRING_LITERAL]" in where["expression"]
+    assert {item["column"] for item in where["source_columns"]} == {
+        "state_code", "amount"
+    }
+    assert clauses["group_by"]["source_columns"][0]["column"] == "entity_id"
+    assert "SUM" in clauses["having"]["expression_facts"]["aggregate_functions"]
