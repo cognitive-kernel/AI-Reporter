@@ -66,3 +66,8 @@ The expected values are listed in the ground-truth JSON. The default stored-proc
 ## Limits of this benchmark
 
 This small fixture checks correctness on known cases; it does not prove general accuracy on arbitrary production databases. It also does not test discovery from a separately deployed application's source code. Later benchmarks should add more fixtures, including misleading overlaps, null-heavy columns, many-to-many links, shared/bridge tables, ambiguous identifiers, and concepts that only emerge after multiple application operations.
+
+
+## Scan-job progress after semantic validation
+
+Semantic inference and independent hypothesis validation are not the final scan stages. After validation, the scan persists the snapshot, discovers business-rule candidates, stores table-profile and semantic-map caches, publishes the database index, and saves the incremental-sync checkpoint. Each of these stages emits a progress event so the UI does not remain on the last inference event while final persistence is running. Worker exceptions are written to the application log and the durable job record is transitioned to `failed`.
