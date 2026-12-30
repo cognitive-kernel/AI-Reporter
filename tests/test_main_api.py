@@ -671,6 +671,7 @@ def test_general_settings_expose_and_persist_model_and_inference_controls(
 ):
     preferences = SettingsStore(tmp_path / "model-settings.sqlite3")
     monkeypatch.setattr(main, "preferences", preferences)
+    monkeypatch.setattr(main, "ollama", main.ollama)
     monkeypatch.setattr(main, "OllamaClient", lambda *args, **kwargs: object())
 
     payload = {
