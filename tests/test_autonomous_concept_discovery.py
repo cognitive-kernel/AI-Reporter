@@ -408,7 +408,7 @@ def test_concept_inference_retries_truncated_ollama_output_with_larger_budget():
 
     assert result["status"] == "completed_no_hypotheses"
     assert result["successful_batch_count"] == 1
-    assert client.budgets == [768, 1536]
+    assert client.budgets == [3072, 6144]
     assert client.thinking == [True, True]
     retry = next(event for event in events if event.get("event_type") == "batch_retry")
     assert "ollama_concept_response_truncated_at_token_limit" in retry["message"]
