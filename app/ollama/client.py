@@ -11,11 +11,25 @@ class OllamaError(RuntimeError):
 
 class OllamaClient:
     """Standalone Ollama HTTP client; independent from other repositories."""
-    def __init__(self, base_url="http://127.0.0.1:11434", timeout=120):
+    def __init__(
+        self, base_url="http://127.0.0.1:11434", timeout=120,
+        temperature=0.0, num_ctx=8192, max_output_tokens=8192,
+        thinking_enabled=False,
+    ):
         parsed = urlparse(base_url)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username:
             raise ValueError("OLLAMA_BASE_URL must be an absolute HTTP(S) URL without credentials")
+        if isinstance(temperature, bool) or not isinstance(temperature, (int, float)) or not 0 <= float(temperature) <= 2:
+            raise ValueError("temperature must be between 0 and 2")
+        if isinstance(num_ctx, bool) or not isinstance(num_ctx, int) or not 2048 <= num_ctx <= 131072:
+            raise ValueError("num_ctx must be between 2048 and 131072")
+        if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int) or not 256 <= max_output_tokens <= 8192:
+            raise ValueError("max_output_tokens must be between 256 and 8192")
         self.base_url, self.timeout = base_url.rstrip("/"), timeout
+        self.temperature = float(temperature)
+        self.num_ctx = num_ctx
+        self.max_output_tokens = max_output_tokens
+        self.thinking_enabled = bool(thinking_enabled)
 
     @staticmethod
     def _http_error_message(operation, exc):
@@ -124,7 +138,7 @@ class OllamaClient:
             raise ValueError("A model and at least one message are required")
         if isinstance(max_output_tokens, bool) or not isinstance(max_output_tokens, int):
             raise ValueError("max_output_tokens must be an integer")
-        max_output_tokens = max(64, min(max_output_tokens, 8192))
+        max_output_tokens = max(64, min(max_output_tokens, self.max_output_tokens, 8192))
         is_qwen3 = model.casefold().startswith("qwen3")
         read_timeout = self.timeout if timeout_seconds is None else timeout_seconds
         if isinstance(read_timeout, bool) or not isinstance(read_timeout, (int, float)):
