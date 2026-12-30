@@ -17,10 +17,10 @@ def build_semantic_map(
         table_id = str(item.get("table_id") or "")
         identity = identities.get(table_id, {})
         columns = []
-        for column in item.get("columns", []):
+        for column_index, column in enumerate(item.get("columns", []), start=1):
             if not isinstance(column, dict):
                 continue
-            column_id = f"{table_id}:C{len(columns) + 1:04d}"
+            column_id = f"{table_id}:C{column_index:04d}"
             columns.append({
                 "column": column.get("column"),
                 "data_type": column.get("data_type"),
