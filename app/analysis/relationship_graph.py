@@ -125,9 +125,12 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
         if not isinstance(link, dict):
             continue
         status = link.get("validation_status")
+        full_scope_validated = (
+            status == "validated_full_scope_read_only_join"
+            and link.get("validation_scope") == "full_table"
+        )
         evidence_type = (
-            "validated_read_only_join" if link.get("verified") is True
-            or status == "validated_read_only_join"
+            "validated_full_scope_read_only_join" if full_scope_validated
             else "probable_sample_value_overlap"
         )
         add_edge({
@@ -135,7 +138,7 @@ def build_relationship_evidence(snapshot, id_by_identity, candidate_ids,
             "to_table_id": str(link.get("to_table_id") or ""),
             "direction": evidence_type,
             "evidence_type": evidence_type,
-            "verified": evidence_type == "validated_read_only_join",
+            "verified": full_scope_validated,
             "confidence": link.get("confidence", "low"),
             "validation_status": status or "not_validated",
             "from_table": link.get("from_table"),
