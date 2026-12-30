@@ -434,7 +434,14 @@ def validate_full_table_relationships(
                     result["full_table_validation_status"] = "not_attempted_limit"
                 results.append(result)
                 continue
-            if result.get("validation_status") != "sample_validated_read_only_join":
+            has_static_sql_evidence = bool(
+                result.get("independent_static_sql_join")
+                or result.get("static_sql_join_evidence")
+            )
+            if (
+                result.get("validation_status") != "sample_validated_read_only_join"
+                and not has_static_sql_evidence
+            ):
                 results.append(result)
                 continue
 
@@ -452,7 +459,10 @@ def validate_full_table_relationships(
                 result["full_table_validation_status"] = "rejected_catalog_identity"
                 results.append(result)
                 continue
-            if int(result.get("max_shared_value_fanout") or 0) > max_shared_value_fanout:
+            if (
+                not has_static_sql_evidence
+                and int(result.get("max_shared_value_fanout") or 0) > max_shared_value_fanout
+            ):
                 result["full_table_validation_status"] = "ambiguous_shared_value_fanout"
                 results.append(result)
                 continue
