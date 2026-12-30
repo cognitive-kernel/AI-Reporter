@@ -20,7 +20,6 @@ def build_semantic_map(
         for column_index, column in enumerate(item.get("columns", []), start=1):
             if not isinstance(column, dict):
                 continue
-            column_id = f"{table_id}:C{column_index:04d}"
             columns.append({
                 "column": column.get("column"),
                 "data_type": column.get("data_type"),
