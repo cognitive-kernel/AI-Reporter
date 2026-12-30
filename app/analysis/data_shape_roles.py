@@ -120,6 +120,8 @@ def _derive_table_shape(table):
         })
     return {
         "table_id": str(table.get("table_id") or ""),
+        "schema": table.get("schema"),
+        "table": table.get("table"),
         "sampled_rows": sampled_rows,
         "approximate_row_count": table.get("approximate_row_count"),
         "column_role_candidates": column_roles,
