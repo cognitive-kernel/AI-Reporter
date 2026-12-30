@@ -51,6 +51,19 @@ _CONCEPT_RESPONSE_SCHEMA = {
                     "concept": {"type": "string"},
                     "table_id": {"type": "string"},
                     "column_ids": {"type": "array", "items": {"type": "string"}},
+                    "column_roles": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "column_id": {"type": "string"},
+                                "role": {"type": "string"},
+                                "reason": {"type": "string"},
+                                "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
+                            },
+                            "required": ["column_id", "role"],
+                        },
+                    },
                     "reason": {"type": "string"},
                     "confidence": {"type": "string", "enum": ["low", "medium", "high"]},
                     "evidence_requirements": {"type": "array", "items": {"type": "string"}},
@@ -200,7 +213,7 @@ def _stable_inference_batches(tables):
     return sorted(batches, key=lambda item: item[0])
 
 
-def _project_batch(tables, relationships, allow_value_terms):
+def _project_batch(tables, relationships, allow_value_terms, allow_catalog_identifiers=False):
     projected = []
     column_lookup = {}
     for table in tables:
@@ -218,7 +231,7 @@ def _project_batch(tables, relationships, allow_value_terms):
             column_id = f"{table_id}:C{original_index:04d}"
             column_lookup[(table_id, str(column.get("column") or "").casefold())] = column_id
             safe_columns.append(_safe_column(column, column_id, allow_value_terms))
-        projected.append({
+        projected_table = {
             "table_id": table_id,
             "sampled_rows": int(_finite(table.get("sampled_rows")) or 0),
             "approximate_row_count": int(_finite(table.get("approximate_row_count")) or 0),
@@ -226,7 +239,13 @@ def _project_batch(tables, relationships, allow_value_terms):
             "profiled_column_count": len(columns),
             "relationship_count": int(_finite(table.get("relationship_count")) or 0),
             "columns": safe_columns,
-        })
+        }
+        if allow_catalog_identifiers:
+            projected_table["schema"] = str(table.get("schema") or "")[:128]
+            projected_table["table"] = str(table.get("table") or "")[:128]
+            for projected_column, original_column in zip(safe_columns, selected):
+                projected_column["name"] = str(original_column[1].get("column") or "")[:128]
+        projected.append(projected_table)
     ids = {item["table_id"] for item in projected}
     edges = []
     for edge in relationships:
@@ -238,7 +257,7 @@ def _project_batch(tables, relationships, allow_value_terms):
             continue
         left_column = (edge.get("from_table") or {}).get("column")
         right_column = (edge.get("to_table") or {}).get("column")
-        edges.append({
+        edge_projection = {
             "from_table_id": left,
             "to_table_id": right,
             "from_column_id": column_lookup.get((left, str(left_column or "").casefold())),
@@ -251,9 +270,146 @@ def _project_batch(tables, relationships, allow_value_terms):
             ),
             "smaller_sample_coverage": _finite(edge.get("smaller_sample_coverage")),
             "larger_sample_coverage": _finite(edge.get("larger_sample_coverage")),
-        })
+        }
+        if allow_catalog_identifiers:
+            edge_projection["from_column"] = str(left_column or "")[:128]
+            edge_projection["to_column"] = str(right_column or "")[:128]
+        edges.append(edge_projection)
     return {"tables": projected, "relationships": edges}
 
+
+
+def _project_application_logic_context(snapshot, tables):
+    """Project bounded, literal-redacted SQL AST evidence for local model reasoning."""
+    if not isinstance(snapshot, dict):
+        return {}
+    targets = {
+        (str(item.get("schema") or "").casefold(), str(item.get("table") or "").casefold())
+        for item in tables if isinstance(item, dict)
+    }
+    module_analysis = snapshot.get("module_analysis") or {}
+    modules = []
+    for module in module_analysis.get("modules", []):
+        if not isinstance(module, dict):
+            continue
+        references = {
+            (str(item.get("schema") or "").casefold(), str(item.get("name") or "").casefold())
+            for item in module.get("tables", []) if isinstance(item, dict)
+        }
+        if targets and not (targets & references):
+            continue
+        modules.append({
+            "schema": str(module.get("schema") or "")[:128],
+            "name": str(module.get("name") or "")[:128],
+            "type_desc": str(module.get("type_desc") or "")[:64],
+            "definition_status": module.get("definition_status"),
+            "parse_status": module.get("parse_status"),
+            "statement_count": int(module.get("statement_count") or 0),
+            "select_count": int(module.get("select_count") or 0),
+            "join_count": int(module.get("join_count") or 0),
+            "tables": [
+                {"schema": str(item.get("schema") or "")[:128],
+                 "name": str(item.get("name") or "")[:128]}
+                for item in module.get("tables", [])[:40] if isinstance(item, dict)
+            ],
+            "columns": [
+                {"schema": str(item.get("schema") or "")[:128],
+                 "table": str(item.get("table") or "")[:128],
+                 "name": str(item.get("name") or "")[:128]}
+                for item in module.get("columns", [])[:80] if isinstance(item, dict)
+            ],
+            "projections": [
+                {
+                    "alias": str(item.get("alias") or "")[:128],
+                    "expression": str(item.get("expression") or "")[:500],
+                    "expression_facts": item.get("expression_facts") or {},
+                    "source_tables": item.get("source_tables") or [],
+                    "source_columns": item.get("source_columns") or [],
+                    "lineage_status": item.get("lineage_status"),
+                }
+                for item in module.get("projections", [])[:40] if isinstance(item, dict)
+            ],
+            "joins": [
+                {
+                    "join_type": item.get("join_type"),
+                    "target_table": item.get("target_table"),
+                    "equality_pairs": item.get("equality_pairs") or [],
+                    "declared_fk_match_status": item.get("declared_fk_match_status"),
+                }
+                for item in module.get("join_evidence", [])[:30] if isinstance(item, dict)
+            ],
+            "catalog_dependencies": module.get("catalog_dependencies") or [],
+        })
+        if len(modules) >= 12:
+            break
+
+    catalog = snapshot.get("catalog") or {}
+    specifications = {
+        "primary_keys": ("schema_name", "table_name"),
+        "unique_constraints": ("schema_name", "table_name"),
+        "check_constraints": ("schema_name", "table_name"),
+        "default_constraints": ("schema_name", "table_name"),
+        "indexes": ("schema_name", "table_name"),
+    }
+    constraints = {}
+    for area, (schema_field, table_field) in specifications.items():
+        selected = []
+        for item in catalog.get(area, []):
+            if not isinstance(item, dict):
+                continue
+            identity = (
+                str(item.get(schema_field) or "").casefold(),
+                str(item.get(table_field) or "").casefold(),
+            )
+            if identity not in targets:
+                continue
+            selected.append({
+                key: item[key] for key in (
+                    schema_field, table_field, "constraint_name", "column_name",
+                    "key_ordinal", "name", "definition", "index_name", "type_desc",
+                    "is_unique", "is_primary_key", "is_disabled", "is_not_trusted",
+                    "is_included_column", "filter_definition",
+                ) if key in item
+            })
+            if len(selected) >= 80:
+                break
+        if selected:
+            constraints[area] = selected
+
+    foreign_keys = []
+    for item in catalog.get("foreign_keys", []):
+        if not isinstance(item, dict):
+            continue
+        parent = (
+            str(item.get("parent_schema") or "").casefold(),
+            str(item.get("parent_table") or "").casefold(),
+        )
+        referenced = (
+            str(item.get("referenced_schema") or "").casefold(),
+            str(item.get("referenced_table") or "").casefold(),
+        )
+        if parent not in targets and referenced not in targets:
+            continue
+        foreign_keys.append({
+            key: item[key] for key in (
+                "parent_schema", "parent_table", "parent_column",
+                "referenced_schema", "referenced_table", "referenced_column",
+                "foreign_key_name", "constraint_column_id",
+                "delete_referential_action_desc", "update_referential_action_desc",
+                "is_disabled", "is_not_trusted",
+            ) if key in item
+        })
+        if len(foreign_keys) >= 80:
+            break
+
+    return {
+        "module_summary": module_analysis.get("summary") or {},
+        "modules": modules,
+        "constraints": constraints,
+        "foreign_keys": foreign_keys,
+        "raw_sql_definitions_included": False,
+        "raw_row_values_included": False,
+    }
 
 def _safe_plan(plan, allowed_ids):
     if not isinstance(plan, dict) or not isinstance(plan.get("checks"), list):
@@ -406,6 +562,23 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
         if not concept or concept.casefold() in {"unknown", "none", "n/a"}:
             _record_hypothesis_rejection(diagnostics, "empty_concept")
             continue
+        raw_roles = item.get("column_roles")
+        safe_roles = []
+        if isinstance(raw_roles, list):
+            for role_item in raw_roles[:32]:
+                if not isinstance(role_item, dict):
+                    continue
+                role_column_id = role_item.get("column_id")
+                role_name = " ".join(str(role_item.get("role") or "").split())[:100]
+                if role_column_id not in allowed_ids or role_column_id not in column_ids or not role_name:
+                    continue
+                safe_roles.append({
+                    "column_id": role_column_id,
+                    "role": role_name,
+                    "reason": str(role_item.get("reason") or "")[:500],
+                    "confidence": role_item.get("confidence")
+                    if role_item.get("confidence") in {"low", "medium", "high"} else "low",
+                })
         result.append({
             "concept": concept,
             "table_id": table_id,
@@ -426,19 +599,20 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
             "validated": False,
             "validated_business_meaning": False,
             "validation_status": "hypothesis_pending_independent_validation",
-            "source": "scan_time_open_vocabulary_model_inference_over_opaque_data_evidence",
+            "column_roles": safe_roles,
+            "source": "scan_time_open_vocabulary_model_inference_with_local_catalog_context",
         })
     return result
 
 
-def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None, checkpoint_load=None, checkpoint_save=None):
+def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, progress_callback=None, checkpoint_load=None, checkpoint_save=None, snapshot=None):
     """Infer free-form concepts across the complete profiled catalog.
 
     ``max_batches`` is an explicit test/operator override. Normal database scans
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v2_stable_batches",
+        "method": "scan_time_open_vocabulary_inference_v3_local_catalog_logic",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -473,6 +647,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     except ValueError:
         hostname = ""
     allow_value_terms = hostname in {"127.0.0.1", "localhost", "::1"}
+    allow_catalog_identifiers = bool(snapshot) and allow_value_terms
     relationships = (
         (profile.get("data_relationships") or {}).get("relationships", [])
         if isinstance(profile, dict) else []
@@ -494,9 +669,16 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         progress_callback({"stage": "concept_inference", "total_tables": len(selected), "total_batches": len(batches), "completed_tables": 0, "completed_batches": 0, "status": "running"})
     for batch_index, (batch_key, batch) in enumerate(batches, start=1):
         batch_started_at = time.monotonic()
-        projected = _project_batch(batch, relationships, allow_value_terms)
+        projected = _project_batch(
+            batch, relationships, allow_value_terms,
+            allow_catalog_identifiers=allow_catalog_identifiers,
+        )
         contextual_evidence = context_by_key.get(batch_key) or {}
         projected["relationship_context"] = contextual_evidence
+        if allow_catalog_identifiers:
+            projected["application_logic_context"] = _project_application_logic_context(
+                snapshot, batch
+            )
         batch_table_ids = {str(item.get("table_id") or "") for item in batch}
         related_edges = [
             edge for edge in relationships if isinstance(edge, dict)
@@ -506,7 +688,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v5_contextual_graph", "model": model,
+            {"version": "concept-inference-checkpoint-v6_local_catalog_logic", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -523,15 +705,18 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         prompt = {
             "task": (
                 "Infer any distinct, plausible domain concepts represented by these structures. "
-                "Use only observed data shapes, distributions, SQL types, repeated category tokens, "
-                "and relationship evidence. Do not infer from identifiers. Concepts are unrestricted "
-                "free text; do not use a predefined business taxonomy. Do not force a label when "
-                "evidence is weak. Return JSON: {hypotheses:[{concept,table_id,column_ids,reason,"
-                "confidence,evidence_requirements,alternative_interpretations,validation_plan:{checks:"
-                "[{column_id,metric,operator,value}]}]}]}. Propose at most two hypotheses per table. "
-                "Only use IDs present in this batch. Statistical checks must be falsifiable and "
-                "domain-neutral. Allowed metrics: nonnull_ratio, distinct_ratio, min, max, mean, "
-                "stddev. Operators: gte, lte, eq, between (lower,upper). No raw row values."
+                "Infer table concepts and individual column roles from the combined database evidence. "
+                "Use observed data shapes, distributions, SQL types, relationship evidence, declared "
+                "constraints, and (when present) redacted SQL module AST projections. Local catalog "
+                "names and module names are useful clues but are not proof; never assign meaning from "
+                "a name alone. Do not use a predefined business taxonomy or force labels when evidence "
+                "is weak. Return JSON: {hypotheses:[{concept,table_id,column_ids,column_roles:[{column_id,"
+                "role,reason,confidence}],reason,confidence,evidence_requirements,alternative_interpretations,"
+                "validation_plan:{checks:[{column_id,metric,operator,value}]}]}]}. Propose at most two "
+                "table concepts per table and include a column_roles entry for each column whose role "
+                "can be explained. Only use IDs present in this batch. Statistical checks must be "
+                "falsifiable and domain-neutral. Allowed metrics: nonnull_ratio, distinct_ratio, min, max, "
+                "mean, stddev. Operators: gte, lte, eq, between (lower,upper). Never include raw row values."
             ),
             "evidence": projected,
         }
@@ -539,10 +724,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             {
                 "role": "system",
                 "content": (
-                    "You are an independent database discovery analyst. Object identifiers are "
-                    "opaque references, never semantic evidence. Infer open-vocabulary concepts "
-                    "from actual database-derived evidence only. Distinguish hypotheses from facts. "
-                    "Do not invent missing evidence. Return valid JSON only."
+                    "You are an independent database analyst. Use every supplied evidence layer, "
+                    "including locally available catalog names and redacted application-logic ASTs, "
+                    "but treat names as clues rather than proof. Distinguish table concepts from "
+                    "column roles, preserve uncertainty, and never invent missing evidence. Return valid JSON only."
                 ),
             },
             {"role": "user", "content": json.dumps(prompt, ensure_ascii=False, separators=(",", ":"))},
@@ -611,7 +796,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 + rejection_feedback
                             ),
                         }]
-                    output_budget = 1024 if attempt == 0 else 2048
+                    column_total = sum(len(item.get("columns", [])) for item in projected.get("tables", []))
+                    output_budget = min(4096, max(1536, 768 + column_total * 72))
+                    if attempt:
+                        output_budget = min(6144, output_budget * 2)
                     attempt_diagnostics = _new_inference_diagnostics()
                     try:
                         if callable(chat_with_metadata):
@@ -790,9 +978,12 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             "batch_size": _BATCH_SIZE,
             "maximum_columns_per_table": _MAX_COLUMNS_PER_TABLE,
             "value_terms_sent": allow_value_terms,
+            "catalog_identifiers_sent": allow_catalog_identifiers,
+            "application_logic_context_sent": allow_catalog_identifiers,
         },
         "limitations": [
             "Every profiled table is submitted for inference unless an explicit max_batches override is supplied.",
+            "Catalog identifiers and redacted module AST context are supplied only to loopback Ollama; remote Ollama receives opaque references.",
             "Unprofiled or truncated columns remain outside the inference evidence.",
             "A missing hypothesis is not evidence that a concept is absent.",
             "Model proposals remain unverified until independent SQL aggregates are executed.",
