@@ -278,7 +278,7 @@ def discover_data_shape_roles(profile, candidate_ids=None):
         len(item.get("table_role_candidates") or []) for item in table_shapes
     )
     return {
-        "method": "name_independent_profiled_data_shape_v2",
+        "method": "name_independent_profiled_data_shape_v3_catalog_coverage_aware",
         "hypotheses": hypotheses,
         "hypothesis_count": len(hypotheses),
         "table_shapes": table_shapes,
