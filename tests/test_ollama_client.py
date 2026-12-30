@@ -81,6 +81,27 @@ def test_chat_rejects_empty_response(monkeypatch):
         OllamaClient().chat("local-model", [{"role": "user", "content": "hello"}])
 
 
+def test_qwen3_thinking_only_response_preserves_metadata_for_retry(monkeypatch):
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: FakeResponse({
+        "message": {"content": "", "thinking": "private reasoning"},
+        "done_reason": "length",
+        "prompt_eval_count": 7000,
+        "eval_count": 3072,
+    }))
+
+    result = OllamaClient().chat_with_metadata(
+        "qwen3:8b", [{"role": "user", "content": "analyze"}],
+        max_output_tokens=3072, think=True,
+    )
+
+    assert result == {
+        "content": "",
+        "done_reason": "length",
+        "prompt_eval_count": 7000,
+        "eval_count": 3072,
+    }
+
+
 def test_chat_includes_http_status_and_ollama_error_body(monkeypatch):
     request = httpx.Request("POST", "http://127.0.0.1:11434/api/chat")
     response = httpx.Response(400, request=request, text='{"error":"context length exceeded"}')
@@ -143,7 +164,7 @@ def test_chat_reports_read_timeout_as_model_response_timeout(monkeypatch):
         )
 
 
-def test_chat_clamps_unreasonably_large_output_budget(monkeypatch):
+def test_chat_clamps_unreasonably_large_output_budget_to_safe_limit(monkeypatch):
     captured = {}
     monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
         captured.update(kwargs["json"]) or FakeResponse({
@@ -154,7 +175,7 @@ def test_chat_clamps_unreasonably_large_output_budget(monkeypatch):
         "local-model", [{"role": "user", "content": "hello"}],
         max_output_tokens=9000,
     )
-    assert captured["options"]["num_predict"] == 2048
+    assert captured["options"]["num_predict"] == 8192
 
 
 def test_embed_posts_batch_and_returns_finite_vectors(monkeypatch):
