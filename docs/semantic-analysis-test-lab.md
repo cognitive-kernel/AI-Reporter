@@ -164,3 +164,10 @@ A semantic-map version change is required whenever inference behavior changes; c
 The model prompt now directs the local analyst to trace JOIN keys through CTEs, aggregate/grouping inputs, arithmetic signs, CASE branches, and filters back to physical columns before proposing table concepts and column roles. Opaque identifiers or low confidence alone are not reasons to omit an evidence-backed low-confidence hypothesis. The model must still leave unsupported tables unresolved and may not invent business facts.
 
 A full scan that successfully calls the model but receives no acceptable hypotheses is reported as `completed_no_hypotheses`, not `completed`. This distinguishes successful execution from successful semantic discovery. The UI also reports the count of batches that returned no hypotheses.
+
+
+## CPU-friendly graph-aware semantic inference
+
+Connected-table inference uses at most two primary tables per Ollama request on the normal scan path. Each request still receives bounded one-hop summaries and relationship evidence from the connected graph, so reducing prompt size does not discard cross-table context. Disconnected catalogs retain the existing stable six-table batching. The model output budget is also bounded more tightly; the semantic-map and inference-checkpoint versions are advanced so prior results cannot mask this change.
+
+This is a performance safeguard, not a semantic shortcut: concepts remain open-vocabulary model hypotheses, SQL projection lineage and observed relationships remain available as evidence, and business meaning still requires independent validation. A timeout remains an explicit inference failure rather than being reported as a successful empty result.
