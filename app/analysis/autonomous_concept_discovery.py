@@ -582,8 +582,9 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
                     "column": column_names_by_id.get(role_column_id, ""),
                     "role": role_name,
                     "reason": str(role_item.get("reason") or "")[:500],
-                    "confidence": role_item.get("confidence")
+                    "model_assessed_confidence": role_item.get("confidence")
                     if role_item.get("confidence") in {"low", "medium", "high"} else "low",
+                    "confidence": "low",
                 })
         result.append({
             "concept": concept,
@@ -592,9 +593,10 @@ def _parse_response(raw, profile, allowed_columns_by_table, diagnostics=None):
             "table": str(table.get("table") or "")[:128],
             "column_ids": column_ids,
             "reason": str(item.get("reason") or "")[:1000],
-            "confidence": item.get("confidence")
+            "model_assessed_confidence": item.get("confidence")
             if isinstance(item.get("confidence"), str)
             and item.get("confidence") in {"low", "medium", "high"} else "low",
+            "confidence": "low",
             "evidence_requirements": [
                 str(value)[:300] for value in (item.get("evidence_requirements") or [])[:8]
                 if isinstance(value, str)
