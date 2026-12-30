@@ -585,6 +585,10 @@ def _effective_inference_batches(requested=None):
     return configured if configured > 0 else None
 
 
+# Load persisted model settings during application startup, not only after /api/health.
+ollama = _ollama_client_from_preferences()
+
+
 def _sql_timeout():
     try:
         return max(1, min(300, int(_saved().get("sql_query_timeout_seconds", settings.sql_query_timeout_seconds))))
@@ -2051,7 +2055,7 @@ def run_limited_concept_inference(request: ConceptInferenceRequest):
         if evidence.get("status") in {"completed", "partial"}:
             from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
             semantic_map_version = (
-                f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+                _semantic_map_cache_version(profile.get("method"))
             )
             store.save_cached_analysis(
                 snapshot_record["id"], "semantic_map",
