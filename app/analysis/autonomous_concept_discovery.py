@@ -646,7 +646,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v3_local_catalog_logic",
+        "method": "scan_time_open_vocabulary_inference_v4_sql_logic_first",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -722,7 +722,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v7_empty_retry_with_graph_evidence", "model": model,
+            {"version": "concept-inference-checkpoint-v8_sql_logic_first_rebuild", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
@@ -738,19 +738,26 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
             })
         prompt = {
             "task": (
-                "Infer any distinct, plausible domain concepts represented by these structures. "
-                "Infer table concepts and individual column roles from the combined database evidence. "
-                "Use observed data shapes, distributions, SQL types, relationship evidence, declared "
-                "constraints, and (when present) redacted SQL module AST projections. Local catalog "
-                "names and module names are useful clues but are not proof; never assign meaning from "
-                "a name alone. Do not use a predefined business taxonomy or force labels when evidence "
-                "is weak. Return JSON: {hypotheses:[{concept,table_id,column_ids,column_roles:[{column_id,"
+                "Infer plausible domain concepts and individual column roles from all evidence. "
+                "Use observed data distributions, SQL types, relationship direction/cardinality, "
+                "declared constraints, and redacted SQL module AST projections. Treat object names as "
+                "clues only, never as proof. Do not use a predefined business taxonomy. Do not return "
+                "an empty list merely because identifiers are opaque or confidence is low. Analyze SQL "
+                "logic first: trace JOIN keys through CTE projections to physical columns; trace GROUP BY "
+                "keys and aggregate outputs; identify arithmetic operands and signs; trace CASE predicates, "
+                "state comparisons, and WHERE filters to source columns. Combine those operations with "
+                "observed distributions and validated relationship evidence. For each table whose role "
+                "is supported by the combined evidence, return a low-confidence hypothesis with exact "
+                "table_id and relevant column_ids, even when the domain label remains uncertain. Use "
+                "alternative_interpretations and evidence_requirements to express ambiguity. An empty "
+                "list is appropriate only when the evidence genuinely cannot support a table concept or "
+                "column role. Return JSON: {hypotheses:[{concept,table_id,column_ids,column_roles:[{column_id,"
                 "role,reason,confidence}],reason,confidence,evidence_requirements,alternative_interpretations,"
-                "validation_plan:{checks:[{column_id,metric,operator,value}]}]}]}. Propose at most two "
-                "table concepts per table and include a column_roles entry for each column whose role "
-                "can be explained. Only use IDs present in this batch. Statistical checks must be "
-                "falsifiable and domain-neutral. Allowed metrics: nonnull_ratio, distinct_ratio, min, max, "
-                "mean, stddev. Operators: gte, lte, eq, between (lower,upper). Never include raw row values."
+                "validation_plan:{checks:[{column_id,metric,operator,value}]}]}. Propose at most two "
+                "table concepts per table and include only explainable column roles. Only use IDs present "
+                "in this batch. Statistical checks must be falsifiable and domain-neutral. Allowed metrics: "
+                "nonnull_ratio, distinct_ratio, min, max, mean, stddev. Operators: gte, lte, eq, between "
+                "(lower,upper). Never include raw row values."
             ),
             "evidence": projected,
         }
@@ -822,12 +829,14 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                                 "Your previous JSON was valid but proposed no hypotheses. "
                                 "Re-examine the supplied independent evidence, especially relationship "
                                 "direction, cardinality, shared entity references, SQL projection lineage, "
-                                "and application operations. For each table, state only the most specific "
-                                "concept and column roles that the combined evidence supports. Use the "
-                                "exact opaque IDs supplied. Do not copy generic structural labels when "
-                                "a more specific interpretation is supported. If the evidence truly "
-                                "cannot distinguish any interpretation, return an empty array and state "
-                                "no unsupported business meaning."
+                                "and application operations. Trace aggregate inputs, arithmetic signs, CASE branches, "
+                                "filters and CTE lineage back to physical table/column IDs. Identify what "
+                                "each table contributes to the final operation and assign supported column "
+                                "roles. Return low-confidence, evidence-backed hypotheses rather than "
+                                "omitting them solely because the domain name is uncertain. Use exact IDs "
+                                "supplied; never invent IDs or business facts. If a table has no defensible "
+                                "interpretation from the supplied evidence, leave only that table without "
+                                "a hypothesis."
                             ),
                         }]
                     elif attempt:
@@ -1037,6 +1046,10 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
         "processed_batch_count": empty["processed_batch_count"],
         "status": (
             "completed" if (
+                empty["successful_batch_count"] == len(batches)
+                and sum(len(batch) for _, batch in batches) == len(selected)
+                and bool(hypotheses)
+            ) else "completed_no_hypotheses" if (
                 empty["successful_batch_count"] == len(batches)
                 and sum(len(batch) for _, batch in batches) == len(selected)
             ) else "partial" if empty["successful_batch_count"] else "failed"
