@@ -906,7 +906,9 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                             # shared client for fast routine calls. Semantic inference
                             # needs multi-step reasoning over graph and SQL evidence.
                             if str(model).casefold().startswith("qwen3"):
-                                chat_options["think"] = True
+                                chat_options["think"] = bool(
+                                    getattr(ollama, "thinking_enabled", True)
+                                )
                             if timeout_retry_seconds is not None:
                                 chat_options["timeout_seconds"] = timeout_retry_seconds
                             response_data = chat_with_metadata(
