@@ -181,3 +181,10 @@ Visible module analysis now exports bounded, literal-redacted evidence for WHERE
 ### Recovery from local-model inference timeouts
 
 Scan-time concept inference first uses the configured Ollama read timeout. If a local model exceeds it, the same bounded evidence batch is retried once with a per-request read timeout of at least 300 seconds and at most 600 seconds. The configured application timeout is not changed. The retry is restricted to read-timeout failures; invalid model output and other Ollama errors retain their existing failure handling. Progress events expose the retry and its timeout so the scan does not silently report an empty inference result.
+
+
+## SQL decision and aggregate evidence
+
+SQL projection analysis now emits bounded, literal-free structural facts for CASE branches and aggregate expressions. CASE evidence identifies predicate source columns, comparison and logical operators, result source columns, and result literal *types* without sending literal contents. Aggregate evidence identifies the aggregate function, physical operand columns, and arithmetic operators inside the aggregate (for example, a SUM over a multiplication). These facts are passed to local Ollama together with CTE lineage, GROUP BY evidence, observed distributions, and validated relationship topology.
+
+The inference prompt requires explicit column-role proposals for each supported table hypothesis and directs the model not to infer entity identity from JOIN participation or distinctness alone. This is still model-generated hypothesis evidence, not ground truth; independent SQL validation and benchmark scoring remain required. The semantic-map and inference-checkpoint versions are advanced so earlier generic hypotheses are not reused.
