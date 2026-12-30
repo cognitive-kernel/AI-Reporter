@@ -140,3 +140,8 @@ Visible SQL module analysis now resolves simple CTE output columns back to their
 
 
 CTE lineage preserves multiple physical inputs for derived expressions as well as single-column join keys. For example, the `derived_position` projection can trace its activity component to both `lab.b29.k7` and `lab.b29.k8`, and its adjustment component to `lab.d53.k15`. Multi-input lineage is retained for formula analysis but is not incorrectly treated as a single-column JOIN key.
+
+
+## Data-quality evidence in query planning
+
+The bounded data-quality profile is now passed to both question routing and SQL generation for the currently selected table candidates. It contains sample sizes, assessment scope, quality signal codes and conservative normalization guidance, but no raw cell values. The model is instructed not to treat a sample warning as proof of invalid records, silently discard rows, impute missing values, or rewrite values. Text-to-number/date conversions must be validated over the full relevant query scope and disclose unconverted counts. Empty strings, mixed formats, NULLs and candidate keys remain explicit uncertainties until validated.
