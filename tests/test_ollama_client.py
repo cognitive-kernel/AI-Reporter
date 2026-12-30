@@ -243,3 +243,32 @@ def test_chat_with_metadata_accepts_bounded_per_request_read_timeout(monkeypatch
     )
 
     assert captured["timeout"].read == 300
+
+
+
+def test_qwen3_chat_can_enable_reasoning_per_request(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({
+            "message": {"content": '{"ok":true}'}
+        })
+    ))
+    OllamaClient().chat_with_metadata(
+        "qwen3:8b", [{"role": "user", "content": "analyze evidence"}],
+        think=True,
+    )
+    assert captured["think"] is True
+
+
+def test_non_qwen3_chat_ignores_reasoning_flag(monkeypatch):
+    captured = {}
+    monkeypatch.setattr(httpx, "post", lambda *args, **kwargs: (
+        captured.update(kwargs["json"]) or FakeResponse({
+            "message": {"content": "ok"}
+        })
+    ))
+    OllamaClient().chat_with_metadata(
+        "gemma4:12b", [{"role": "user", "content": "analyze evidence"}],
+        think=True,
+    )
+    assert "think" not in captured
