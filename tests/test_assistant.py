@@ -2210,5 +2210,8 @@ def test_data_quality_context_is_bounded_and_contains_no_raw_values():
     assert result["summary"]["signals"] == 1
     assert result["tables"][0]["columns"][0]["sample_covers_estimated_table"] is True
     assert result["tables"][0]["columns"][0]["signals"][0]["code"] == "high_null_ratio"
+    assert "Do not impute or discard NULL rows automatically" in (
+        result["tables"][0]["columns"][0]["normalization_guidance"][0]
+    )
     assert "must-not-appear" not in repr(result)
     assert DatabaseAssistant._data_quality_context(evidence, {"T2"})["tables"] == []
