@@ -37,7 +37,8 @@ def assess_relationship_hypothesis(link):
     status = link.get("validation_status")
     validated = (
         link.get("verified") is True
-        or status == "validated_read_only_join"
+        and link.get("validation_scope") == "full_table"
+        and status == "validated_full_scope_read_only_join"
     )
     contradictions = []
     if int(link.get("max_shared_value_fanout") or 0) > 2:
