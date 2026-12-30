@@ -792,3 +792,48 @@ def test_empty_model_response_is_retried_when_relationship_evidence_exists():
     assert result["hypotheses"][0]["concept"] == "connected event record"
     assert result["zero_hypothesis_batch_count"] == 0
     assert any(event.get("event_type") == "batch_retry" for event in events)
+
+
+
+def test_scan_time_inference_retries_read_timeout_with_bounded_extended_timeout():
+    response = {
+        "hypotheses": [{
+            "concept": "transactional record",
+            "table_id": "T00001",
+            "column_ids": ["T00001:C0001"],
+            "reason": "The numeric distribution supports a transactional measure.",
+            "confidence": "low",
+        }]
+    }
+
+    class OllamaError(Exception):
+        pass
+
+    class TimeoutThenReadyOllama:
+        base_url = "http://127.0.0.1:11434"
+        timeout = 120
+
+        def __init__(self):
+            self.calls = []
+
+        def chat_with_metadata(self, model, messages, **kwargs):
+            self.calls.append(kwargs)
+            if len(self.calls) == 1:
+                raise OllamaError(
+                    "model response exceeded the configured read timeout"
+                )
+            return {
+                "content": json.dumps(response),
+                "done_reason": "stop",
+                "prompt_eval_count": 100,
+                "eval_count": 50,
+            }
+
+    client = TimeoutThenReadyOllama()
+    result = discover_open_vocabulary_concepts(_profile(), client, "test-model")
+
+    assert len(client.calls) == 2
+    assert "timeout_seconds" not in client.calls[0]
+    assert client.calls[1]["timeout_seconds"] == 300
+    assert result["hypothesis_count"] == 1
+    assert result["status"] == "completed"
