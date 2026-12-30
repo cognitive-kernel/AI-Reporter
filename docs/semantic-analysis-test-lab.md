@@ -80,9 +80,9 @@ When the configured Ollama endpoint is loopback-only (`localhost`, `127.0.0.1`, 
 SQL Server may return NULL module definitions when the connected database principal lacks metadata visibility or when a module is encrypted. The scan does not infer which cause applies. For complete view/procedure and application-rule analysis, ask the database administrator to grant database-scoped metadata visibility to the existing read-only database user:
 
 ```sql
-GRANT VIEW DEFINITION TO [AIReporter_ReadOnly];
+GRANT VIEW DEFINITION TO [DatabaseUserName];
 ```
 
-This grants visibility into object definitions; it does not grant INSERT, UPDATE, DELETE, or DDL rights. Do not apply it automatically from AI-Reporter. The actual database principal name must be confirmed by the DBA before execution.
+This grants visibility into object definitions; it does not grant INSERT, UPDATE, DELETE, or DDL rights. Do not apply it automatically from AI-Reporter. Replace `DatabaseUserName` with the exact database principal shown by the scan (for example, the test source may use a different principal). The DBA must confirm it before execution.
 
 The UI reports the effective `VIEW DEFINITION`, `VIEW DATABASE STATE`, and `VIEW ANY DEFINITION` checks from the active scan. A missing permission or hidden module definition is a coverage limitation, not evidence that the database has no business rules.
