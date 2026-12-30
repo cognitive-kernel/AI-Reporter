@@ -259,3 +259,89 @@ def test_static_sql_join_candidate_builder_rejects_external_database_and_missing
                {"table_id": "T2", "schema": "s", "table": "y", "column": "B7"}]
 
     assert build_static_sql_join_hypotheses(module_analysis, identities, sampled) == []
+
+
+
+def test_full_table_validation_promotes_complete_subset_relationship():
+    from app.analysis.relationship_validator import validate_full_table_relationships
+
+    sampled, evidence, snapshot = _evidence()
+    evidence["relationships"][0].update({
+        "from_table": {"schema": "s", "table": "x", "column": "A1"},
+        "to_table": {"schema": "s", "table": "y", "column": "B7"},
+        "validation_status": "sample_validated_read_only_join",
+        "sample_validation_passed": True,
+    })
+    cursor = FakeCursor(counts=[(6, 3, 6, 0, 3, 2, 1, 6)])
+    connection = FakeConnection(cursor)
+
+    result = validate_full_table_relationships(connection, evidence, snapshot)
+
+    link = result["relationships"][0]
+    assert link["verified"] is True
+    assert link["full_table_verified"] is True
+    assert link["validation_scope"] == "full_table"
+    assert link["validation_status"] == "validated_full_scope_read_only_join"
+    assert link["full_table_validation"]["left_to_right_distinct_coverage"] == 1.0
+    assert link["full_table_validation"]["right_to_left_distinct_coverage"] == 0.5
+    assert result["full_table_validated_relationship_count"] == 1
+    assert len(cursor.calls) == 1
+    sql, params = cursor.calls[0]
+    assert "FULL OUTER JOIN" in sql
+    assert "GROUP BY" in sql
+    assert params == ()
+    assert "101" not in repr(result)
+    assert connection.timeout == 5
+    assert cursor.closed is True
+
+
+def test_full_table_validation_does_not_promote_partial_or_many_to_many_links():
+    from app.analysis.relationship_validator import validate_full_table_relationships
+
+    _, evidence, snapshot = _evidence()
+    evidence["relationships"][0].update({
+        "validation_status": "sample_validated_read_only_join",
+        "from_table": {"schema": "s", "table": "x", "column": "A1"},
+        "to_table": {"schema": "s", "table": "y", "column": "B7"},
+    })
+    cursor = FakeCursor(counts=[(5, 3, 3, 1, 1, 4, 3, 2)])
+
+    result = validate_full_table_relationships(
+        FakeConnection(cursor), evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is False
+    assert link["full_table_verified"] is False
+    assert link["full_table_validation_status"] == "many_to_many_ambiguous"
+    assert result["full_table_validated_relationship_count"] == 0
+
+
+def test_full_table_validation_fails_closed_on_query_error_and_skips_unvalidated():
+    from app.analysis.relationship_validator import validate_full_table_relationships
+
+    _, evidence, snapshot = _evidence()
+    evidence["relationships"][0].update({
+        "validation_status": "sample_validated_read_only_join",
+        "from_table": {"schema": "s", "table": "x", "column": "A1"},
+        "to_table": {"schema": "s", "table": "y", "column": "B7"},
+    })
+    cursor = FakeCursor(fail=True)
+
+    result = validate_full_table_relationships(
+        FakeConnection(cursor), evidence, snapshot,
+    )
+
+    link = result["relationships"][0]
+    assert link["verified"] is False
+    assert link["full_table_validation_status"] == "query_failed"
+    assert link["full_table_validation_error_type"] == "RuntimeError"
+    assert cursor.closed is True
+
+    evidence["relationships"][0]["validation_status"] = "probable_only_live_join_not_confirmed"
+    untouched = FakeCursor()
+    result = validate_full_table_relationships(
+        FakeConnection(untouched), evidence, snapshot,
+    )
+    assert untouched.calls == []
+    assert result["full_table_validation_attempted_count"] == 0
