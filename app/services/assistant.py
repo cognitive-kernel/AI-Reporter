@@ -160,6 +160,26 @@ class DatabaseAssistant:
         self.knowledge_store, self.snapshot_id = knowledge_store, snapshot_id
         self.embedding_model = str(embedding_model or "").strip()
 
+    def _semantic_map_cache_version(self, snapshot, profile):
+        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+        fallback = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+        if not self.knowledge_store or self.snapshot_id is None:
+            return fallback
+        source = (snapshot or {}).get("source")
+        if not source:
+            return fallback
+        try:
+            index = self.knowledge_store.get_database_index(source)
+            if (
+                isinstance(index, dict)
+                and str(index.get("snapshot_id")) == str(self.snapshot_id)
+                and index.get("semantic_map_version")
+            ):
+                return index["semantic_map_version"]
+        except Exception:
+            pass
+        return fallback
+
     def _semantic_memory_context(self, source):
         if not self.knowledge_store or not source:
             return []
@@ -583,8 +603,7 @@ class DatabaseAssistant:
         semantic_map_context = {}
         if profile and self.knowledge_store and self.snapshot_id is not None:
             try:
-                from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
-                semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+                semantic_map_version = self._semantic_map_cache_version(snapshot, profile)
                 semantic_map = self.knowledge_store.get_cached_analysis(
                     self.snapshot_id, "semantic_map", semantic_map_version
                 )
@@ -855,8 +874,8 @@ class DatabaseAssistant:
                 context_payload["user_approved_business_rules"] = (
                     approved_business_rules_context
                 )
-                from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
-                semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+                from app.analysis.semantic_map import build_semantic_map
+                semantic_map_version = self._semantic_map_cache_version(schema_snapshot, profile)
                 semantic_map = (
                     self.knowledge_store.get_cached_analysis(
                         self.snapshot_id, "semantic_map", semantic_map_version
@@ -2138,8 +2157,8 @@ class DatabaseAssistant:
                 "data": {"validation": "profile_missing", "scan_required": True},
                 "chart": None,
             }
-        from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION, build_semantic_map
-        semantic_map_version = f"{SEMANTIC_MAP_VERSION}:{profile.get('method')}"
+        from app.analysis.semantic_map import build_semantic_map
+        semantic_map_version = self._semantic_map_cache_version(snapshot, profile)
         semantic_map = (
             self.knowledge_store.get_cached_analysis(
                 self.snapshot_id, "semantic_map", semantic_map_version
