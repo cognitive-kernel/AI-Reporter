@@ -357,6 +357,25 @@ def _projection_lineage(projection, owner_select, select_id, sources, aliases, a
 
 
 
+
+def _logic_clause_lineage(expression, clause, owner_select, select_id,
+                          sources, aliases, ambiguous_aliases, cte_lineage=None):
+    """Expose redacted filter/grouping logic with physical column lineage."""
+    lineage = _projection_lineage(
+        expression, owner_select, select_id, sources, aliases,
+        ambiguous_aliases, [], cte_lineage=cte_lineage,
+    )
+    return {
+        "select_id": select_id,
+        "clause": clause,
+        "expression": _safe_sql(expression),
+        "expression_facts": _projection_facts(expression),
+        "source_tables": lineage["source_tables"],
+        "source_columns": lineage["source_columns"],
+        "lineage_status": lineage["lineage_status"],
+    }
+
+
 def _declared_fk_evidence(join_evidence, foreign_keys):
     """Match complete FK column sets to AST equality pairs without inferring FKs."""
     grouped = {}
@@ -461,6 +480,7 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
             "columns": [],
             "functions": [],
             "projections": [],
+            "logic_evidence": [],
             "join_evidence": [],
             "catalog_dependencies": dependency_index.get(_object_key(schema, name), []),
             "parse_error": None,
@@ -491,6 +511,7 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
         column_refs = {}
         function_names = set()
         projections = []
+        logic_evidence = []
         join_evidence = []
         select_sequence = 0
 
@@ -544,6 +565,27 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
                         **lineage,
                     })
 
+                for clause_key, clause_label in (
+                    ("where", "where"),
+                    ("group", "group_by"),
+                    ("having", "having"),
+                    ("order", "order_by"),
+                ):
+                    clause_node = select.args.get(clause_key)
+                    if clause_node is None:
+                        continue
+                    clause_expressions = (
+                        clause_node.expressions
+                        if isinstance(clause_node, exp.Group)
+                        else [clause_node]
+                    )
+                    for clause_expression in clause_expressions:
+                        logic_evidence.append(_logic_clause_lineage(
+                            clause_expression, clause_label, select, select_id,
+                            sources, aliases, ambiguous_aliases,
+                            cte_lineage=cte_lineage,
+                        ))
+
             for table in statement.find_all(exp.Table):
                 table_name = _identifier(table.name)
                 if not table_name or table_name.casefold() in cte_names:
@@ -593,6 +635,7 @@ def analyze_module_definitions(modules, dependencies=None, foreign_keys=None):
         )
         item["functions"] = sorted(function_names, key=str.casefold)
         item["projections"] = projections[:200]
+        item["logic_evidence"] = logic_evidence[:300]
         _declared_fk_evidence(join_evidence, foreign_keys)
         item["join_evidence"] = join_evidence[:200]
         totals["parsed_modules"] += 1
