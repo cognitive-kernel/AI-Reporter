@@ -1,6 +1,6 @@
 """Versioned, persistent semantic map assembled from database evidence."""
 
-VERSION = "semantic_map_v14_sample_validation_scope"
+VERSION = "semantic_map_v15_data_shape_inference"
 
 
 def build_semantic_map(
