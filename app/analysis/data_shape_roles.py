@@ -32,7 +32,6 @@ def _column_shape_candidates(column, sampled_rows):
     ratio = _finite_number(column.get("sample_distinct_ratio"))
     null_ratio = _finite_number(column.get("sample_null_ratio"))
     kinds = column.get("sample_value_kinds") or {}
-    semantics = column.get("sample_value_semantics") or {}
     value_kinds = set(kinds) if isinstance(kinds, dict) else set()
     roles = []
 
