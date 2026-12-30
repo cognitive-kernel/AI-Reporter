@@ -382,7 +382,8 @@ def _full_scope_relationship_metrics(cursor, left, right):
         "SUM(CASE WHEN R.[join_value] IS NOT NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
         "SUM(CASE WHEN L.[join_value] IS NOT NULL AND R.[join_value] IS NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
         "SUM(CASE WHEN R.[join_value] IS NOT NULL AND L.[join_value] IS NULL THEN CONVERT(bigint, 1) ELSE CONVERT(bigint, 0) END), "
-        "MAX(L.[row_count]), MAX(R.[row_count]), "
+        "MAX(CASE WHEN L.[join_value] IS NOT NULL AND R.[join_value] IS NOT NULL THEN L.[row_count] ELSE CONVERT(bigint, 0) END), "
+        "MAX(CASE WHEN L.[join_value] IS NOT NULL AND R.[join_value] IS NOT NULL THEN R.[row_count] ELSE CONVERT(bigint, 0) END), "
         "SUM(CASE WHEN L.[join_value] IS NOT NULL AND R.[join_value] IS NOT NULL "
         "THEN L.[row_count] * R.[row_count] ELSE CONVERT(bigint, 0) END) "
         "FROM [L] FULL OUTER JOIN [R] ON L.[join_value] = R.[join_value]"
@@ -460,12 +461,12 @@ def validate_full_table_relationships(
                 if cursor is None:
                     cursor = connection.cursor()
                 connection.timeout = timeout
+                attempted += 1
                 metrics = _full_scope_relationship_metrics(
                     cursor,
                     {**left, "column": left_column},
                     {**right, "column": right_column},
                 )
-                attempted += 1
                 left_count = metrics["left_distinct_value_count"]
                 right_count = metrics["right_distinct_value_count"]
                 left_coverage = (
