@@ -575,8 +575,8 @@ def _ollama_client_from_preferences(values=None):
 
 
 def _effective_inference_batches(requested=None):
-    if requested is not None:
-        return requested or None
+    if requested is not None and requested > 0:
+        return requested
     configured = _saved().get("concept_inference_max_batches", 0)
     try:
         configured = int(configured)
