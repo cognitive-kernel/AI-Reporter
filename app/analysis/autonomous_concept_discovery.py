@@ -885,9 +885,16 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
                             ),
                         }]
                     column_total = sum(len(item.get("columns", [])) for item in projected.get("tables", []))
-                    output_budget = min(1536, max(768, 512 + column_total * 48))
+                    is_qwen3_reasoning = str(model).casefold().startswith("qwen3")
+                    if is_qwen3_reasoning:
+                        # Thinking tokens and the final structured answer share
+                        # Ollama's num_predict budget. Small budgets can produce
+                        # reasoning without leaving any tokens for JSON content.
+                        output_budget = min(4096, max(3072, 1024 + column_total * 128))
+                    else:
+                        output_budget = min(1536, max(768, 512 + column_total * 48))
                     if attempt and timeout_retry_seconds is None:
-                        output_budget = min(3072, output_budget * 2)
+                        output_budget = min(8192 if is_qwen3_reasoning else 3072, output_budget * 2)
                     attempt_diagnostics = _new_inference_diagnostics()
                     try:
                         if callable(chat_with_metadata):
