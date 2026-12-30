@@ -69,7 +69,7 @@ class OllamaClient:
                 self.base_url + "/api/embed",
                 json={"model": model.strip(), "input": texts},
                 timeout=httpx.Timeout(
-                    connect=10.0, read=read_timeout, write=30.0, pool=10.0
+                    connect=10.0, read=self.timeout, write=30.0, pool=10.0
                 ),
             )
             response.raise_for_status()
@@ -145,7 +145,7 @@ class OllamaClient:
                 self.base_url + "/api/chat",
                 json=payload,
                 timeout=httpx.Timeout(
-                    connect=10.0, read=self.timeout, write=30.0, pool=10.0
+                    connect=10.0, read=read_timeout, write=30.0, pool=10.0
                 ),
             )
             response.raise_for_status()
