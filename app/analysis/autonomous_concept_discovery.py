@@ -329,6 +329,17 @@ def _project_application_logic_context(snapshot, tables):
                 }
                 for item in module.get("projections", [])[:24] if isinstance(item, dict)
             ],
+            "logic_evidence": [
+                {
+                    "clause": str(item.get("clause") or "")[:24],
+                    "expression": str(item.get("expression") or "")[:500],
+                    "expression_facts": item.get("expression_facts") or {},
+                    "source_tables": (item.get("source_tables") or [])[:20],
+                    "source_columns": (item.get("source_columns") or [])[:40],
+                    "lineage_status": item.get("lineage_status"),
+                }
+                for item in module.get("logic_evidence", [])[:40] if isinstance(item, dict)
+            ],
             "joins": [
                 {
                     "join_type": item.get("join_type"),
@@ -646,7 +657,7 @@ def discover_open_vocabulary_concepts(profile, ollama, model, max_batches=None, 
     process every batch instead of silently limiting inference to 24 tables.
     """
     empty = {
-        "method": "scan_time_open_vocabulary_inference_v5_bounded_graph_batches",
+        "method": "scan_time_open_vocabulary_inference_v6_sql_clause_lineage",
         "hypotheses": [],
         "concepts": {},
         "hypothesis_count": 0,
@@ -729,7 +740,7 @@ work_units = build_contextual_inference_batches(
             )
         ]
         input_fingerprint = hashlib.sha256(json.dumps(
-            {"version": "concept-inference-checkpoint-v9_bounded_graph_batches", "model": model,
+            {"version": "concept-inference-checkpoint-v10_sql_clause_lineage", "model": model,
              "evidence": projected, "related_relationships": related_edges},
             ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str,
         ).encode("utf-8")).hexdigest()
