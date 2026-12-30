@@ -269,7 +269,7 @@ def test_scan_time_inference_reuses_completed_batch_checkpoint_without_model_cal
     assert second["attempted_batch_count"] == 0
     assert second["successful_batch_count"] == 1
     assert second_client.messages == []
-    assert second["status"] == "completed"
+    assert second["status"] == "completed_no_hypotheses"
 
 
 def test_inference_progress_contains_human_readable_batch_events():
