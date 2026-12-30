@@ -88,4 +88,42 @@ def test_does_not_infer_quality_from_too_small_or_empty_samples():
     result = analyze_profile_quality(profile)
 
     assert result["summary"]["signals"] == 0
+    assert result["summary"]["insufficient_sample_columns"] == 1
+    assert result["summary"]["assessed_columns"] == 0
+    assert result["status"] == "partially_assessed"
+    assert result["tables"][0]["columns"][0]["assessment_status"] == "insufficient_sample"
     assert result["tables"][0]["columns"][0]["signals"] == []
+
+
+
+def test_distinguishes_assessed_clean_sample_from_insufficient_sample():
+    profile = {
+        "tables": [{
+            "table_id": "T4", "schema": "lab", "table": "mixed",
+            "sampled_rows": 12,
+            "columns": [
+                {
+                    "column": "observed", "data_type": "int",
+                    "sample_non_null_count": 12, "sample_null_ratio": 0,
+                    "sample_distinct_count": 5, "sample_distinct_ratio": 5 / 12,
+                    "sample_value_kinds": {"numeric": 12},
+                },
+                {
+                    "column": "not_sampled", "data_type": "nvarchar",
+                    "sample_non_null_count": 0, "sample_null_ratio": 0,
+                    "sample_distinct_count": 0, "sample_distinct_ratio": 0,
+                    "sample_value_kinds": {},
+                },
+            ],
+        }],
+    }
+
+    result = analyze_profile_quality(profile)
+    columns = {item["column"]: item for item in result["tables"][0]["columns"]}
+
+    assert result["status"] == "partially_assessed"
+    assert columns["observed"]["assessment_status"] == "assessed_no_signal_detected"
+    assert columns["not_sampled"]["assessment_status"] == "no_sample"
+    assert result["summary"]["assessed_columns"] == 1
+    assert result["summary"]["columns_without_detected_signals"] == 1
+    assert result["summary"]["columns_without_sample"] == 1
