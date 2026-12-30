@@ -880,16 +880,29 @@ def _cached_scan_response(source):
         legacy = store.latest_snapshot_record_for_source(source)
         if legacy:
             from app.analysis.data_profiler import DataProfiler
-                legacy_profile = store.get_cached_analysis(
+            legacy_profile = store.get_cached_analysis(
                 legacy["id"], "table_profile", DataProfiler.VERSION
             )
             if legacy_profile is not None:
-                legacy_semantic_version = (
-                    f"{SEMANTIC_MAP_VERSION}:{legacy_profile.get('method')}"
+                legacy_semantic_version = _semantic_map_cache_version(
+                    legacy_profile.get("method")
                 )
                 legacy_semantic_map = store.get_cached_analysis(
                     legacy["id"], "semantic_map", legacy_semantic_version
                 )
+                if legacy_semantic_map is None:
+                    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+                    previous_version = (
+                        f"{SEMANTIC_MAP_VERSION}:{legacy_profile.get('method')}"
+                    )
+                    legacy_semantic_map = store.get_cached_analysis(
+                        legacy["id"], "semantic_map", previous_version
+                    )
+                    if legacy_semantic_map is not None:
+                        store.save_cached_analysis(
+                            legacy["id"], "semantic_map",
+                            legacy_semantic_version, legacy_semantic_map,
+                        )
                 if legacy_semantic_map is not None:
                     store.save_database_index(
                         source, legacy["id"], legacy_profile, legacy_semantic_map,
