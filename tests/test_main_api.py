@@ -658,3 +658,66 @@ def test_home_ui_separates_registered_database_connections_from_general_settings
     assert 'id="sourceDetails"' in response.text
     assert 'id="host"' not in response.text
     assert 'id="password"' not in response.text
+
+
+
+def test_registered_source_knowledge_returns_data_shape_metrics_and_evidence(
+    client, tmp_path, monkeypatch,
+):
+    from app.analysis.semantic_map import VERSION as SEMANTIC_MAP_VERSION
+    from app.sources import SourceRegistry
+
+    registry = SourceRegistry(tmp_path / "sources.sqlite3")
+    created = registry.add({
+        "display_name": "Opaque benchmark",
+        "host": "sql01",
+        "port": 1433,
+        "database": "OpaqueLab",
+        "username": "reader",
+        "driver": "ODBC Driver 18 for SQL Server",
+        "encrypt": True,
+        "trust_server_certificate": False,
+    })
+    monkeypatch.setattr(main, "sources", registry)
+    source = {"host": "sql01", "port": 1433, "database": "OpaqueLab"}
+    snapshot_id = main.store.save_snapshot({
+        "source": source, "catalog": {"table_details": []},
+    })
+    profile = {
+        "method": main.DataProfiler.VERSION,
+        "indexed_table_count": 4,
+        "profiled_table_count": 4,
+        "tables": [],
+    }
+    semantic_map = {
+        "method": SEMANTIC_MAP_VERSION,
+        "data_shape_hypothesis_count": 1,
+        "data_shape_evidence": {
+            "table_shape_count": 4,
+            "column_role_candidate_count": 15,
+            "table_role_candidate_count": 1,
+        },
+        "data_relationship_evidence": {
+            "relationships": [{"verified": True}],
+        },
+        "business_concept_evidence": {"hypotheses": []},
+    }
+    main.store.save_cached_analysis(
+        snapshot_id, "table_profile", main.DataProfiler.VERSION, profile,
+    )
+    main.store.save_cached_analysis(
+        snapshot_id, "semantic_map",
+        f"{SEMANTIC_MAP_VERSION}:{main.DataProfiler.VERSION}", semantic_map,
+    )
+
+    response = client.get(
+        f"/api/sources/{created['source_id']}/knowledge"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["profile_summary"]["data_shape_table_count"] == 4
+    assert body["profile_summary"]["data_shape_column_role_candidate_count"] == 15
+    assert body["profile_summary"]["data_shape_table_role_candidate_count"] == 1
+    assert body["data_shape_evidence"]["table_shape_count"] == 4
+    assert body["data_relationship_evidence"]["relationships"][0]["verified"] is True
