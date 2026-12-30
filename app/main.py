@@ -1631,6 +1631,15 @@ def registered_source_knowledge(source_id: str):
             "business_concept_hypothesis_count": semantic_map.get(
                 "business_concept_hypothesis_count", 0
             ),
+            "business_concept_candidate_table_count": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("candidate_table_count", 0),
+            "business_concept_attempted_batch_count": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("attempted_batch_count", 0),
+            "business_concept_successful_batch_count": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("successful_batch_count", 0),
             "business_concept_inference_status": (
                 semantic_map.get("business_concept_evidence") or {}
             ).get("inference_status", "not_run"),
@@ -1698,6 +1707,15 @@ def database_profile():
             "business_concept_hypothesis_count": semantic_map.get(
                 "business_concept_hypothesis_count", 0
             ),
+            "business_concept_candidate_table_count": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("candidate_table_count", 0),
+            "business_concept_attempted_batch_count": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("attempted_batch_count", 0),
+            "business_concept_successful_batch_count": (
+                semantic_map.get("business_concept_evidence") or {}
+            ).get("successful_batch_count", 0),
             "structural_hypothesis_count": semantic_map.get(
                 "structural_hypothesis_count", 0
             ),
