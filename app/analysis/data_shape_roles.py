@@ -300,12 +300,6 @@ def discover_data_shape_roles(profile, candidate_ids=None):
     for table_id, shape in table_by_id.items():
         roles = shape.get("table_role_candidates") or []
         columns = shape.get("column_role_candidates") or []
-        role_names = {
-            role.get("role")
-            for column in columns
-            for role in (column.get("roles") or [])
-            if isinstance(role, dict)
-        }
         quantitative_count = sum(
             "quantitative_measure_candidate" in {
                 role.get("role") for role in (column.get("roles") or [])
