@@ -17,7 +17,7 @@ def build_semantic_map(
         table_id = str(item.get("table_id") or "")
         identity = identities.get(table_id, {})
         columns = []
-        for column_index, column in enumerate(item.get("columns", []), start=1):
+        for column in item.get("columns", []):
             if not isinstance(column, dict):
                 continue
             columns.append({
