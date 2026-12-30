@@ -189,9 +189,42 @@ class DatabaseAssistant:
             if allowed is not None and table_id not in allowed:
                 continue
             columns = []
+            guidance_by_code = {
+                "high_null_ratio": (
+                    "Do not impute or discard NULL rows automatically; preserve the denominator "
+                    "and disclose missingness."
+                ),
+                "null_values_present": (
+                    "Keep NULL handling explicit; do not silently replace missing values."
+                ),
+                "empty_text_values": (
+                    "Count empty strings separately; convert them to NULL only when their "
+                    "business meaning is established."
+                ),
+                "mixed_text_formats": (
+                    "Do not apply one blind cast. Classify formats, parse only unambiguous "
+                    "values, and report unparsed rows."
+                ),
+                "text_encoded_numeric_or_date": (
+                    "Validate TRY_CONVERT coverage over the full relevant scope and report "
+                    "conversion failures before using the converted value in calculations."
+                ),
+                "candidate_key": (
+                    "Do not use as a join key until full-table uniqueness and relationship "
+                    "coverage are validated."
+                ),
+                "constant_column": (
+                    "Do not infer business meaning from a constant sample alone."
+                ),
+            }
             for column in table.get("columns", [])[:max(1, int(max_columns))]:
                 if not isinstance(column, dict):
                     continue
+                signals = [
+                    signal for signal in column.get("signals", [])[:8]
+                    if isinstance(signal, dict)
+                ]
+                codes = {str(signal.get("code") or "") for signal in signals}
                 columns.append({
                     key: column.get(key) for key in (
                         "column", "data_type", "sample_size", "sample_source",
@@ -207,8 +240,11 @@ class DatabaseAssistant:
                                 "observed_distinct_count", "message",
                             ) if key in signal
                         }
-                        for signal in column.get("signals", [])[:8]
-                        if isinstance(signal, dict)
+                        for signal in signals
+                    ],
+                    "normalization_guidance": [
+                        guidance_by_code[code] for code in sorted(codes)
+                        if code in guidance_by_code
                     ],
                 })
             tables.append({
